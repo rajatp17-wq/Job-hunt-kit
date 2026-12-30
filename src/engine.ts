@@ -1,0 +1,435 @@
+import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
+import { evaluate, keysOf, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
+import { buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { renderBriefing, renderMail, type Mail } from './render';
+import { applyDetail, feedUrl, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
+import { clean, has, payLabel, yearlyUsd } from './text';
+import { Tracker, type Grid } from './tracker';
+
+export interface Env {
+  now(): number;
+  local(ms: number, tz: string): { day: string; hour: number };
+  get<T>(k: string): T | null;
+  set(k: string, v: unknown): void;
+  loadJobs(): Rec[];
+  saveJobs(changed: Rec[]): void;
+  http: Http;
+  mail(query: string, includeTrash: boolean): Email[];
+  send(m: Mail): void; // always to the owner
+  grid(sheetId: string, tab: string): Grid;
+  mutex<T>(fn: () => T): T;
+  sleep(ms: number): void;
+  provider: Provider;
+}
+
+export interface Rec {
+  ref: string; job: Job; seen: number; state: 'queued' | 'scored' | 'rejected' | 'expired'; rank: number;
+  miss?: string; score?: number; tier?: Tier | null; reason?: string; gaps?: string; about?: string;
+  tries?: number; shown?: string; change?: string; ver?: string; parked?: string; dirty?: boolean;
+}
+interface Decision { action: 'applied' | 'skip' | 'later'; at: number; until?: number; reason?: string }
+interface RulesLog { v: number; at: number; rules: Rules }
+export interface Briefing {
+  day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[];
+  stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number };
+  errors: string[]; cap?: string; modelError?: string; weekly?: unknown;
+}
+export interface Item { ref: string; tier?: string; score?: number; title: string; company: string; location: string; url: string; pay?: string; unverified?: boolean; reason?: string; gaps?: string; about?: string; miss?: string; change?: string }
+interface Run {
+  day: string; started: number; phase: 'alerts' | 'scan' | 'score' | 'done'; boards: Board[]; cursor: number; calls: number; v: number;
+  stats: Briefing['stats']; errors: string[]; cap?: string; modelError?: string; preview?: boolean; notified?: boolean; doneAt?: number; crashes?: number;
+}
+
+const MIN = 60e3, DAY = 864e5;
+const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400;
+const FIX: Record<string, string> = {
+  auth: 'The model API rejected the key. Create a new key and save it on the settings page.',
+  credit: 'The model API account is out of credit or hit its limit. Add credit in the provider console.',
+  fatal: 'The model API refused the request. The pinned model may have changed; check for a kit update.',
+  outage: 'The model API failed on three attempts in a row. Scoring resumes tomorrow.',
+};
+
+export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, score: r.score, title: r.job.title, company: r.job.company,
+  location: r.job.location, url: r.job.url, pay: r.job.payText || undefined, unverified: r.job.verified ? undefined : true,
+  reason: r.reason, gaps: r.gaps || undefined, about: r.about || undefined, miss: r.miss, change: r.change });
+
+export class Kit {
+  constructor(public env: Env) {}
+  settings(): Settings { return { ...DEFAULT_SETTINGS, ...(this.env.get<Settings>('settings') || {}) }; }
+  rulesLog(): RulesLog[] { return this.env.get<RulesLog[]>('rules') || []; }
+  rules(): RulesLog { const l = this.rulesLog(); return l[l.length - 1] || { v: 0, at: 0, rules: DEFAULT_RULES }; }
+  setRules(patch: unknown, replace = false) {
+    return this.env.mutex(() => {
+      const cur = this.rules();
+      const next = { v: cur.v + 1, at: this.env.now(), rules: parseRules(patch, replace ? DEFAULT_RULES : cur.rules) };
+      this.env.set('rules', this.rulesLog().concat(next).slice(-10));
+      return next;
+    });
+  }
+  revertRules() {
+    const l = this.rulesLog();
+    if (l.length < 2) throw new Error('No earlier rules to restore');
+    return this.setRules(l[l.length - 2].rules, true);
+  }
+  today() { return this.env.local(this.env.now(), this.settings().timeZone); }
+  caps(): Caps {
+    const first = this.env.get<number>('liveAt');
+    return this.env.get<Caps>('caps') || (first && this.env.now() - first > 14 * DAY ? CAPS_LATER : CAPS_EARLY);
+  }
+  ledger(): Ledger { return rollLedger(this.env.get<Ledger>('ledger'), this.today().day); }
+  stopped() { return !!this.env.get('killed'); }
+  private tracker(s = this.settings(), readOnly = false) {
+    return s.tracker ? new Tracker(this.env.grid(s.tracker.sheetId, s.tracker.tab), s.tracker, readOnly || s.shadow !== false) : null;
+  }
+
+  alert(issue: string, subject: string, lines: string[], b?: Briefing) {
+    const day = this.today().day;
+    const sent = this.env.mutex(() => {
+      const a = this.env.get<{ day: string; sent: string[] }>('alertsSent');
+      const cur = a && a.day === day ? a : { day, sent: [] };
+      if (cur.sent.indexOf(issue) >= 0) return true;
+      cur.sent.push(issue); this.env.set('alertsSent', cur); return false;
+    });
+    if (!sent) this.env.send(renderMail('Job kit: ' + subject, lines, b));
+  }
+
+  /** Run lease so two runs never overlap, without blocking decisions or the kill switch. */
+  private leased<T>(fn: () => T): T | 'busy' {
+    const id = this.env.now() + ':' + Math.random();
+    const got = this.env.mutex(() => {
+      const l = this.env.get<{ id: string; until: number }>('lease');
+      if (l && l.until > this.env.now()) return false;
+      this.env.set('lease', { id, until: this.env.now() + 7 * MIN }); return true;
+    });
+    if (!got) return 'busy';
+    try { return fn(); } finally { this.env.mutex(() => { if (this.env.get<any>('lease')?.id === id) this.env.set('lease', null); }); }
+  }
+
+  /** Called by the 15-minute trigger. */
+  tick(): string {
+    if (this.stopped() || !this.env.get('live')) return 'off';
+    const run = this.env.get<Run>('run'), { day, hour } = this.today();
+    if (run && run.day === day && run.phase === 'done') return this.watchdog(run);
+    if ((!run || run.day !== day) && hour < this.settings().hour) return 'idle';
+    return String(this.leased(() => {
+      try { return this.advance(); } catch (e) {
+        const r = this.env.get<Run>('run');
+        if (r && r.day === day) { r.crashes = (r.crashes || 0) + 1; if (r.crashes >= 3) { r.phase = 'done'; r.notified = true; } this.env.set('run', r); }
+        this.alert('crash', 'daily run failed', ['The run hit an error: ' + clean((e as Error).message, 300), 'It retries on the next 15-minute check, up to three times.']);
+        throw e;
+      }
+    }));
+  }
+
+  private watchdog(run: Run) {
+    if (run.notified || this.env.now() < Math.max(run.started + 150 * MIN, (run.doneAt || 0) + 60 * MIN)) return 'idle';
+    const b = this.env.get<Briefing>('briefing');
+    run.notified = true; this.env.set('run', run);
+    if (b && b.day === run.day && b.picked.length) this.alert('agent', 'your agent did not pick up today’s briefing', ['Check the daily timer in your agent workspace. Here is the briefing:'], b);
+    return 'fallback';
+  }
+
+  private newRun(preview = false): Run {
+    const { v, rules } = this.rules();
+    if (!v) throw new Error('No rules saved yet');
+    const key = (b: Board) => b.kind + ':' + b.slug;
+    const watch = this.env.get<string[]>('watch') || [];
+    const dir = rules.useDirectory ? DIRECTORY.filter((b) => !rules.boards.some((x) => key(x) === key(b))) : [];
+    const hot = dir.filter((b) => watch.indexOf(key(b)) >= 0);
+    const rest = dir.filter((b) => hot.indexOf(b) < 0);
+    const fit = (b: Board) => (b.tags || []).filter((t) => rules.keywords.some((k) => has(k, t) || has(t, k))).length;
+    const off = rest.length ? (Math.floor(this.env.now() / DAY) * Math.max(1, rules.boardsPerDay)) % rest.length : 0;
+    const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b) => fit(b) - fit(a)).slice(0, rules.boardsPerDay);
+    const boards = rules.boards.concat(hot, rot).filter((b) => !rules.excludeCompanies.some((c) => has(b.company, c)));
+    return { day: this.today().day, started: this.env.now(), phase: 'alerts', boards: preview ? boards.slice(0, 6) : boards, cursor: 0, calls: 0, v,
+      stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 }, errors: [], preview };
+  }
+
+  private advance(): string {
+    const t0 = this.env.now(), s = this.settings(), day = this.today().day;
+    let run = this.env.get<Run>('run');
+    if (run && run.day === day && run.phase === 'done') return 'idle';
+    if (!run || run.day !== day) { run = this.newRun(); this.env.set('run', run); }
+    const rules = (this.rulesLog().find((r) => r.v === run!.v) || this.rules()).rules;
+    const jobs = this.env.loadJobs();
+    const save = () => { this.env.saveJobs(jobs.filter((j) => j.dirty).map((j) => { delete j.dirty; return j; })); this.env.set('run', run); };
+    const timeLeft = () => this.env.now() - t0 < SLICE && !this.stopped();
+    this.work(run, rules, s, jobs, save, timeLeft);
+    if (this.stopped()) { save(); return 'stopped'; }
+    if (run.phase !== 'done') { save(); return 'checkpoint'; }
+    this.finish(run, s, jobs, save);
+    return 'done';
+  }
+
+  private work(run: Run, rules: Rules, s: Settings, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
+    const now = this.env.now();
+    if (run.phase === 'alerts' || run.phase === 'scan') {
+      let tracked: ReturnType<Tracker['jobs']> = [];
+      try { tracked = this.tracker(s, true)?.jobs() || []; } catch (e) { if (run.phase === 'alerts') run.errors.push('Tracker unreadable: ' + clean((e as Error).message, 150)); }
+      const index = new Map<string, Rec>();
+      for (const r of jobs) for (const k of keysOf(r.job)) index.set(k, r);
+      const recent = jobs.filter((r) => now - r.seen < 90 * DAY);
+      let seq = jobs.reduce((m, r) => Math.max(m, parseInt(r.ref.slice(1), 10) || 0), 0);
+      const ingest = (list: Job[]) => {
+        for (const j of list) {
+          run.stats.found++;
+          const dup = keysOf(j).map((k) => index.get(k)).find(Boolean) || recent.find((r) => sameJob(r.job, j));
+          if (dup) { this.merge(dup, j, rules); for (const k of keysOf(dup.job)) index.set(k, dup); continue; }
+          if (tracked.some((t) => sameJob(t, j))) continue;
+          const v = evaluate(j, rules);
+          if (!v.ok) continue;
+          const r: Rec = { ref: 'J' + ++seq, job: j, seen: now, state: 'queued', rank: prerank(j, rules, v.miss), miss: v.miss, dirty: true };
+          jobs.push(r); recent.push(r); for (const k of keysOf(j)) index.set(k, r);
+          run.stats.fresh++;
+        }
+      };
+      if (run.phase === 'alerts') {
+        const since = run.preview ? now - 3 * DAY : Math.max(now - 3 * DAY, (this.env.get<number>('mailSince') || now - 2 * DAY) - 60 * MIN);
+        try {
+          let bad = 0;
+          for (const e of this.env.mail(gmailQuery(s.forwarders, since), s.includeTrash)) {
+            if (!isAlert(e, s.forwarders)) continue;
+            const found = parseLinkedIn(e, s.forwarders);
+            run.stats.alerts++;
+            if (!found.length && /jobs\/view/i.test(e.text + e.html)) bad++;
+            ingest(found);
+          }
+          if (bad) run.errors.push(`${bad} LinkedIn alert email(s) could not be read`);
+          run.stats.sources++;
+          if (!run.preview) this.env.set('mailSince', now);
+        } catch (e) { run.errors.push('Gmail alerts: ' + clean((e as Error).message, 150)); }
+        run.phase = 'scan'; save();
+      }
+      while (run.cursor < run.boards.length && timeLeft()) {
+        const batch = run.boards.slice(run.cursor, run.cursor + 5);
+        this.env.http(batch.map((b) => ({ url: feedUrl(b) }))).forEach((res, i) => {
+          try {
+            if (res.status !== 200) throw new Error(res.status ? 'HTTP ' + res.status : 'no response');
+            ingest(parseFeed(batch[i], res.body, (t) => titleMatches(t, rules)));
+            run.stats.sources++;
+          } catch (e) { run.errors.push(`${batch[i].company}: ${clean((e as Error).message, 100)}`); }
+        });
+        run.cursor += batch.length; save();
+      }
+      if (run.cursor < run.boards.length) return;
+      const q = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
+      q.forEach((r, i) => { if (i >= MAX_QUEUE || now - r.seen > 3 * DAY) Object.assign(r, { state: 'expired', dirty: true, job: { ...r.job, description: undefined } }); });
+      run.phase = 'score'; save();
+    }
+    if (run.phase === 'score') this.score(run, rules, jobs, save, timeLeft);
+  }
+
+  private merge(r: Rec, j: Job, rules: Rules) {
+    const known = keysOf(r.job), add = keysOf(j).filter((k) => known.indexOf(k) < 0);
+    const old = r.job.pay, nw = j.pay;
+    const rise = old && nw && (yearlyUsd(nw.max, nw.currency, nw.period) || 0) > (yearlyUsd(old.max, old.currency, old.period) || Infinity) * 1.1;
+    if (add.length) { r.job.aliases = (r.job.aliases || []).concat(add).slice(-6); r.dirty = true; }
+    if (!r.job.verified && j.verified) {
+      r.job = { ...j, aliases: (r.job.aliases || []).concat(known).slice(-6), description: r.state === 'queued' ? j.description : undefined };
+      r.dirty = true;
+      if (r.state === 'queued') { const v = evaluate(r.job, rules); r.miss = v.miss; if (!v.ok) Object.assign(r, { state: 'rejected', reason: v.why }); }
+    }
+    if (rise && r.shown && r.state === 'scored') {
+      Object.assign(r, { state: 'queued', change: 'Pay raised to ' + payLabel(nw), shown: undefined, seen: this.env.now(), tries: 0, dirty: true });
+      r.job = { ...r.job, pay: nw, payText: j.payText, description: j.description, detailUrl: j.detailUrl };
+    }
+  }
+
+  private score(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
+    const p = this.env.provider, caps = this.caps(), key = this.env.get<string>('apiKey');
+    const limit = run.preview ? 5 : Infinity;
+    const queue = () => jobs.filter((r) => r.state === 'queued' && r.parked !== run.day).sort((a, b) => b.rank - a.rank);
+    if (!key && queue().length) { run.modelError = 'auth'; run.phase = 'done'; return; }
+    while (timeLeft()) {
+      const l = this.ledger();
+      if (run.stats.scored >= limit) break;
+      let batch = queue().slice(0, Math.min(BATCH, limit - run.stats.scored));
+      if (!batch.length) break;
+      if (l.tripped) { run.modelError = l.tripped; break; }
+      // Fetch full descriptions only for jobs about to be scored, then recheck hard rules.
+      const need = batch.filter((r) => r.job.detailUrl);
+      if (need.length) this.env.http(need.map((r) => ({ url: r.job.detailUrl! }))).forEach((res, i) => {
+        const r = need[i]; r.dirty = true;
+        if (res.status === 404) { Object.assign(r, { state: 'rejected', reason: 'closed' }); return; }
+        try { if (res.status === 200) applyDetail(r.job, res.body); } catch { /* score without details */ }
+        delete r.job.detailUrl;
+      });
+      batch = batch.filter((r) => {
+        if (r.state !== 'queued') return false;
+        const v = evaluate(r.job, rules);
+        if (!v.ok) { Object.assign(r, { state: 'rejected', reason: v.why, dirty: true }); r.job.description = undefined; return false; }
+        r.miss = v.miss; return true;
+      });
+      const calls: { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number }[] = [];
+      for (const r of batch) {
+        const q = buildPrompt(r.job, rules, r.miss), cost = maxCost(p, q);
+        const cap = reserve(l, caps, cost, run.calls, !r.tries);
+        if (cap) { run.cap = cap; break; }
+        run.calls++; calls.push({ r, q, cost });
+      }
+      if (!calls.length) { if (run.cap) break; continue; }
+      this.env.set('ledger', l); // persisted before any call
+      const results = this.env.http(calls.map((c) => p.request(key!, c.q.system, c.q.user)));
+      let okCount = 0, retry = false, trip = '';
+      calls.forEach((c, i) => {
+        const res = results[i] || { status: 0, body: '' }, r = c.r;
+        r.dirty = true;
+        let actual = c.cost;
+        if (res.status === 200) {
+          try {
+            const u = p.parse(res.body);
+            if (isFinite(u.cost)) actual = u.cost;
+            const sc = parseScore(u.text);
+            const miss = r.miss || sc.miss || undefined;
+            Object.assign(r, { state: 'scored', score: sc.score, reason: sc.violates ? 'Excluded: ' + sc.violates : sc.reason, gaps: sc.gaps,
+              about: r.job.description ? sc.about : '', miss, tier: sc.violates ? null : tierOf(sc.score, miss), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
+            r.job.description = undefined;
+            run.stats.scored++; okCount++;
+          } catch { r.tries = (r.tries || 0) + 1; retry = true; }
+        } else {
+          const kind = p.classify(res);
+          if (res.status >= 400 && res.status < 500) actual = 0;
+          if (kind === 'retry') { r.tries = (r.tries || 0) + 1; retry = true; } else trip = kind;
+        }
+        if (r.state === 'queued' && (r.tries || 0) > 2) { r.tries = 0; r.parked = run.day; } // 1 try + 2 retries
+        settle(l, c.cost, actual); run.stats.usd += actual;
+      });
+      record(l, okCount > 0, trip); // one strike per parallel batch
+      this.env.set('ledger', l); save();
+      if (l.tripped) { run.modelError = l.tripped; break; }
+      if (run.cap) break;
+      if (retry && !okCount) this.env.sleep(2000 * l.fails);
+    }
+    if (run.cap || run.modelError || !queue().length || run.stats.scored >= limit) run.phase = 'done';
+  }
+
+  private decisions() { return this.env.get<Record<string, Decision>>('decisions') || {}; }
+
+  private brief(run: Run, s: Settings, jobs: Rec[]): Briefing {
+    const dec = this.decisions(), now = this.env.now();
+    const open = jobs.filter((r) => {
+      if (r.state !== 'scored' || !r.tier) return false;
+      const d = dec[r.ref];
+      if (d) return d.action === 'later' && (d.until || 0) <= now;
+      return !r.shown && now - r.seen < 7 * DAY;
+    });
+    const { picked, more } = select(open);
+    const queued = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
+    run.stats.queued = queued.length;
+    run.stats.usd = Math.round(run.stats.usd * 10000) / 10000;
+    return { day: run.day, at: now, shadow: s.shadow !== false, preview: run.preview || undefined, picked: picked.map(item), more: more.slice(0, 30).map(item),
+      unscored: run.cap || run.modelError || queued.some((r) => r.parked) ? queued.slice(0, 5).map(item) : [],
+      stats: run.stats, errors: run.errors.slice(0, 20), cap: run.cap, modelError: run.modelError ? FIX[run.modelError] : undefined };
+  }
+
+  private finish(run: Run, s: Settings, jobs: Rec[], save: () => void) {
+    const b = this.brief(run, s, jobs);
+    const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
+    try {
+      this.env.mutex(() => this.tracker(this.settings())?.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
+        notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).join(' ') })), sameJob));
+    } catch (e) { b.errors.push('Tracker write failed: ' + clean((e as Error).message, 150)); }
+    for (const r of picked) { r.shown = run.day; r.dirty = true; }
+    this.env.mutex(() => { const d = this.decisions(); let ch = false; for (const k of refs) if (d[k]?.action === 'later') { delete d[k]; ch = true; } if (ch) this.env.set('decisions', d); });
+
+    const watch = this.env.get<string[]>('watch') || [];
+    for (const r of picked) { const bd = DIRECTORY.find((x) => x.company === r.job.company && x.kind === r.job.source); if (bd && watch.indexOf(bd.kind + ':' + bd.slug) < 0) watch.push(bd.kind + ':' + bd.slug); }
+    this.env.set('watch', watch);
+
+    const hist = (this.env.get<any[]>('history') || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: b.stats.scored, picked: b.picked.length, usd: b.stats.usd, cap: b.cap, queued: b.stats.queued }).slice(-30);
+    this.env.set('history', hist);
+    if (hist.length % 7 === 0) {
+      const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY && (r.state === 'expired' || (r.state === 'scored' && !r.tier)));
+      b.weekly = { days: wk.length, scored: wk.reduce((a, h) => a + h.scored, 0), usd: +wk.reduce((a, h) => a + h.usd, 0).toFixed(2),
+        capDays: wk.filter((h) => h.cap).length, unscoredOnCapDays: wk.reduce((a, h) => a + (h.cap ? h.queued : 0), 0),
+        sample: sample.filter((_, i) => i % Math.max(1, Math.floor(sample.length / 5)) === 0).slice(0, 5).map(item) };
+    }
+    this.env.set('briefing', b);
+    run.doneAt = this.env.now();
+    const wait = s.agentSync && s.notify === 'email' && b.picked.length > 0;
+    run.notified = !wait;
+    save();
+    if (b.modelError) this.alert('model', 'scoring stopped', [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [] });
+    if (b.errors.length) this.alert('source', 'some sources failed', b.errors.concat('Results below are partial.'), wait || s.notify === 'none' ? b : undefined);
+    if (!wait && s.notify === 'email' && (b.picked.length || (b.cap && b.unscored.length))) this.env.send(renderBriefing(b));
+  }
+
+  /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
+  preview(): Briefing {
+    if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
+    const out = this.leased(() => {
+      const t0 = this.env.now(), run = this.newRun(true), s = { ...this.settings(), shadow: true };
+      const old = this.env.loadJobs().map((r) => ({ ...r, state: r.state === 'queued' ? 'expired' as const : r.state, shown: r.shown || 'x' }));
+      const jobs = old.slice();
+      this.work(run, this.rules().rules, s, jobs, () => {}, () => this.env.now() - t0 < 3 * MIN && !this.stopped());
+      const b = this.brief(run, s, jobs.slice(old.length));
+      this.env.set('preview', b);
+      return b;
+    });
+    if (out === 'busy') throw new Error('A run is in progress. Try again in a few minutes.');
+    return out;
+  }
+  testEmail() {
+    const b = this.env.get<Briefing>('preview');
+    if (!b) throw new Error('Run a preview first');
+    this.env.send(renderMail('Job kit: test briefing', [`Next: if this looks right, press Go live. Runs start at ${this.settings().hour}:00 ${this.settings().timeZone}.`], b));
+  }
+
+  // ---- sync endpoint ----
+  sync(req: any): unknown {
+    switch (req?.action) {
+      case 'status': {
+        const run = this.env.get<Run>('run'), l = this.ledger(), s = this.settings();
+        return { live: !!this.env.get('live'), stopped: this.stopped(), shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v,
+          lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
+          spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps() };
+      }
+      case 'briefing': {
+        const b = this.env.get<Briefing>('briefing');
+        if (!b) return { briefing: null };
+        const dec = this.decisions(), keep = (i: Item) => !dec[i.ref];
+        this.pickedUp(b);
+        return { ...b, ageHours: Math.round((this.env.now() - b.at) / 36e5), picked: b.picked.filter(keep), moreCount: b.more.length, more: req.more === true ? b.more.filter(keep) : undefined };
+      }
+      case 'applied': case 'skip': case 'later': return this.decide(req);
+      case 'get_rules': return this.rules();
+      case 'set_rules': case 'revert_rules': {
+        if (req.confirmed !== true) throw new Error('Rule changes need user confirmation');
+        if (req.action === 'set_rules' && req.version !== this.rules().v) throw new Error('Rules changed; fetch them again');
+        const r = req.action === 'set_rules' ? this.setRules(req.patch) : this.revertRules();
+        return { version: r.v, appliesFrom: 'next run' };
+      }
+      default: throw new Error('Unknown action');
+    }
+  }
+
+  private pickedUp(b: Briefing) {
+    const send = this.env.mutex(() => {
+      const run = this.env.get<Run>('run');
+      if (!run || run.day !== b.day || run.phase !== 'done' || run.notified) return false;
+      run.notified = true; this.env.set('run', run); return true;
+    });
+    const s = this.settings();
+    if (send && s.notify === 'email') this.env.send(renderMail(`Job kit: ${b.picked.length} new role(s)`, [`${b.picked.length} new role(s) are waiting in your agent workspace.`, s.workspaceUrl].filter(Boolean)));
+  }
+
+  private decide(req: any) {
+    const ref = String(req.ref || ''), reason = clean(req.reason, 300);
+    if (req.action === 'skip' && !reason) throw new Error('A skip needs a reason');
+    const days = req.action === 'later' ? Math.min(30, Math.max(1, Math.floor(Number(req.days) || 2))) : 0;
+    const r = this.env.loadJobs().find((j) => j.ref === ref);
+    if (!r) throw new Error('Unknown job ' + clean(ref, 20));
+    return this.env.mutex(() => {
+      const d = this.decisions(), now = this.env.now();
+      if (d[ref]?.action === req.action && req.action !== 'later') return { ref, action: req.action, tracker: 'unchanged' };
+      const s = this.settings();
+      let tracker = s.shadow !== false ? 'shadow (not written)' : 'none';
+      if (req.action !== 'later' && s.shadow === false && s.tracker) {
+        tracker = this.tracker(s)!.decide(r.job, req.action === 'applied' ? 'Applied' : 'Skipped', this.today().day, reason ? (req.action === 'skip' ? 'Skipped: ' : '') + reason : '', sameJob);
+      } else if (req.action === 'later') tracker = 'unchanged';
+      d[ref] = { action: req.action, at: now, until: days ? now + days * DAY - 3 * 36e5 : undefined, reason: reason || undefined };
+      this.env.set('decisions', d);
+      return { ref, action: req.action, tracker, returnsInDays: days || undefined };
+    });
+  }
+}

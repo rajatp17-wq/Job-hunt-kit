@@ -1,0 +1,136 @@
+export type BoardKind = 'greenhouse' | 'lever' | 'ashby';
+export interface Board { kind: BoardKind; slug: string; company: string; tags?: string[]; eu?: boolean }
+export interface Pay { min: number; max: number; currency: string; period: 'year' | 'month' | 'hour' }
+
+export interface Job {
+  id: string; source: string; title: string; company: string; location: string; url: string;
+  description?: string; remote?: boolean; pay?: Pay; payText?: string; verified: boolean;
+  aliases?: string[]; detailUrl?: string; tags?: string[];
+}
+
+export const LEVELS = ['intern', 'junior', 'mid', 'senior', 'lead', 'director', 'executive'];
+
+/** Rules the agent may change after the user confirms. */
+export interface Rules {
+  profile: string;
+  guidance: string;            // soft preferences passed to the model
+  titles: string[];            // a job must match one
+  excludeTitles: string[];
+  keywords: string[];          // ranking boost only
+  seniority: string[];         // empty = any
+  seniorityFlexible: boolean;  // one level off can be "Worth a look"
+  locations: string[];         // cities, countries or regions; empty = any
+  flexibleLocations: string[]; // outside `locations` but eligible for "Worth a look"
+  remote: 'any' | 'from' | 'none';
+  remoteFrom: string[];
+  excludeCompanies: string[];
+  excludeKeywords: string[];
+  minPay: { amount: number; currency: string; period: 'year' | 'month'; flexible: boolean; margin: number } | null;
+  boards: Board[];             // watch list, read daily
+  useDirectory: boolean;
+  boardsPerDay: number;
+}
+
+/** Settings only the owner changes on the settings page. */
+export interface Settings {
+  hour: number; timeZone: string; shadow: boolean; notify: 'email' | 'none'; workspaceUrl: string;
+  forwarders: string[]; includeTrash: boolean; agentSync: boolean;
+  tracker: TrackerMap | null;
+}
+export interface TrackerMap { sheetId: string; tab: string; columns: Record<string, string>; statuses: Record<string, string> }
+
+export const DEFAULT_RULES: Rules = {
+  profile: '', guidance: '', titles: [], excludeTitles: [], keywords: [], seniority: [], seniorityFlexible: true,
+  locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
+  minPay: null, boards: [], useDirectory: true, boardsPerDay: 20,
+};
+export const DEFAULT_SETTINGS: Settings = {
+  hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
+  agentSync: false, tracker: null,
+};
+
+const b = (kind: BoardKind, slug: string, company: string, tags: string): Board => ({ kind, slug, company, tags: tags.split(' ') });
+/** Public boards checked live on 2026-12-30. */
+export const DIRECTORY: Board[] = [
+  b('greenhouse', 'stripe', 'Stripe', 'payments fintech'),
+  b('greenhouse', 'airbnb', 'Airbnb', 'travel marketplace'),
+  b('greenhouse', 'figma', 'Figma', 'design saas'),
+  b('greenhouse', 'gitlab', 'GitLab', 'devtools saas remote'),
+  b('greenhouse', 'monzo', 'Monzo', 'fintech banking'),
+  b('greenhouse', 'n26', 'N26', 'fintech banking'),
+  b('greenhouse', 'ebanx', 'EBANX', 'payments fintech'),
+  b('greenhouse', 'xendit', 'Xendit', 'payments fintech'),
+  b('greenhouse', 'thunes', 'Thunes', 'payments fintech'),
+  b('greenhouse', 'ebury', 'Ebury', 'payments fintech'),
+  b('greenhouse', 'careem', 'Careem', 'marketplace fintech'),
+  b('greenhouse', 'razorpaysoftwareprivatelimited', 'Razorpay', 'payments fintech'),
+  b('greenhouse', 'groww', 'Groww', 'fintech'),
+  b('lever', 'nium', 'Nium', 'payments fintech'),
+  b('lever', 'meesho', 'Meesho', 'ecommerce marketplace'),
+  b('lever', 'zeta', 'Zeta', 'fintech banking'),
+  b('lever', 'swile', 'Swile', 'fintech'),
+  b('lever', 'palantir', 'Palantir', 'data ai'),
+  b('ashby', 'airwallex', 'Airwallex', 'payments fintech'),
+  b('ashby', 'checkout.com', 'Checkout.com', 'payments fintech'),
+  b('ashby', 'ramp', 'Ramp', 'fintech ai'),
+  b('ashby', 'plaid', 'Plaid', 'fintech payments'),
+  b('ashby', 'qonto', 'Qonto', 'fintech banking'),
+  b('ashby', 'notion', 'Notion', 'saas ai'),
+  b('ashby', 'linear', 'Linear', 'devtools saas'),
+];
+
+const fail = (m: string): never => { throw new Error('Invalid config: ' + m); };
+const str = (v: unknown, k: string, max = 200) => (typeof v === 'string' && v.length <= max ? v.trim() : fail(k));
+const list = (v: unknown, k: string, max = 150) =>
+  Array.isArray(v) && v.length <= max ? v.map((x) => str(x, k)).filter(Boolean) : fail(k);
+const bool = (v: unknown, k: string) => (typeof v === 'boolean' ? v : fail(k));
+export const num = (v: unknown, k: string, lo: number, hi: number) =>
+  typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : fail(`${k} must be ${lo}-${hi}`);
+const oneOf = <T extends string>(v: unknown, k: string, opts: readonly T[]) =>
+  opts.indexOf(v as T) >= 0 ? (v as T) : fail(`${k} must be one of ${opts.join(', ')}`);
+
+export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) fail('rules must be an object');
+  const r: any = { ...base };
+  for (const k of Object.keys(input)) {
+    const v = input[k];
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_RULES, k)) fail('unknown rule ' + k);
+    const d = (DEFAULT_RULES as any)[k];
+    if (k === 'boards') {
+      if (!Array.isArray(v) || v.length > 100) fail('boards');
+      r.boards = v.map((x: any) => {
+        const slug = str(x?.slug, 'board slug', 80);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail('board slug ' + slug);
+        return { kind: oneOf(x.kind, 'board kind', ['greenhouse', 'lever', 'ashby']), slug, company: str(x.company || slug, 'company'), eu: x.eu === true };
+      });
+    } else if (k === 'minPay') {
+      r.minPay = v === null ? null : {
+        amount: num(v?.amount, 'minPay.amount', 1, 1e9), currency: str(v.currency, 'currency', 3).toUpperCase(),
+        period: oneOf(v.period, 'period', ['year', 'month']), flexible: v.flexible !== false,
+        margin: num(v.margin ?? 0.15, 'margin', 0, 0.5),
+      };
+    } else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
+    else if (k === 'boardsPerDay') r[k] = num(v, k, 0, 300);
+    else if (Array.isArray(d)) r[k] = list(v, k);
+    else if (typeof d === 'boolean') r[k] = bool(v, k);
+    else r[k] = str(v, k, 2500);
+  }
+  r.seniority = r.seniority.map((s: string) => oneOf(s.toLowerCase(), 'seniority', LEVELS));
+  if (!r.titles.length) fail('add at least one title');
+  return r;
+}
+
+export function parseSettings(input: any, base: Settings): Settings {
+  const s: any = { ...base };
+  for (const k of Object.keys(input || {})) {
+    const v = input[k];
+    if (k === 'hour') s.hour = Math.floor(num(v, k, 0, 23));
+    else if (k === 'timeZone') { s.timeZone = /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(str(v, k, 60)) ? v : fail(k); }
+    else if (k === 'notify') s.notify = oneOf(v, k, ['email', 'none']);
+    else if (k === 'workspaceUrl') s.workspaceUrl = v && !/^https:\/\/[^\s"'<>]+$/.test(v) ? fail(k) : str(v, k, 500);
+    else if (k === 'forwarders') s.forwarders = list(v, k, 5).map((e) => (/^[\w.+-]+@[\w.-]+\.\w+$/.test(e) ? e.toLowerCase() : fail('forwarder email')));
+    else if (k === 'includeTrash' || k === 'agentSync') s[k] = bool(v, k);
+    else fail('unknown setting ' + k);
+  }
+  return s;
+}
