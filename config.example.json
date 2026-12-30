@@ -1,0 +1,14 @@
+{
+  "settings": { "hour": 8, "timeZone": "Europe/London" },
+  "rules": {
+    "profile": "Two or three sentences on your experience and strengths.",
+    "guidance": "What you prefer and what to avoid.",
+    "titles": ["product manager"],
+    "excludeTitles": ["intern"],
+    "keywords": ["payments"],
+    "seniority": ["senior", "lead"],
+    "locations": ["London", "Europe"],
+    "remote": "any",
+    "minPay": { "amount": 90000, "currency": "GBP", "period": "year", "flexible": true, "margin": 0.15 }
+  }
+}

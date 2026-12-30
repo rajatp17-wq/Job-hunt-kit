@@ -1,0 +1,21 @@
+{
+  "name": "job-kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test .build/test.mjs",
+    "typecheck": "tsc --noEmit",
+    "smoke": "node dist/jobkit.mjs smoke"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

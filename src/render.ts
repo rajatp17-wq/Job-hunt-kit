@@ -1,0 +1,32 @@
+import type { Briefing, Item } from './engine';
+import { clean, escHtml as h, safeUrl } from './text';
+
+export interface Mail { subject: string; text: string; html: string }
+
+const facts = (i: Item) => [i.location, i.pay, i.unverified && 'unverified', i.change, i.miss && 'Miss: ' + i.miss].filter(Boolean).join(' · ');
+const itemText = (i: Item) => [`[${i.ref}] ${i.tier ? i.tier + ': ' : ''}${i.title} at ${i.company}`, facts(i), i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps, safeUrl(i.url)].filter(Boolean).join('\n  ');
+const itemHtml = (i: Item) => {
+  const u = safeUrl(i.url), t = h(`${i.title} at ${i.company}`);
+  return `<li><b>${u ? `<a href="${h(u)}">${t}</a>` : t}</b> <small>${h(i.ref)}</small><br><small>${h(facts(i))}</small>` +
+    [i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps].filter(Boolean).map((x) => `<br>${h(x)}`).join('') + '</li>';
+};
+
+export function summary(b: Briefing) {
+  const s = b.stats;
+  return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
+    b.shadow ? 'Shadow mode: your tracker was not changed.' : '', b.more.length ? `${b.more.length} more matches available on request.` : '',
+    b.cap ? `Cap reached (${b.cap}); ${s.queued} jobs wait in the queue.` : '', b.modelError || '', ...b.errors.map((e) => 'Problem: ' + e)].filter(Boolean);
+}
+
+export function renderMail(subject: string, lines: string[], b?: Briefing): Mail {
+  const groups: [string, Item[]][] = b ? ['Strong', 'Okay', 'Worth a look'].map((t): [string, Item[]] => [t, b.picked.filter((i) => i.tier === t)]).concat([['Not scored', b.unscored]]) : [];
+  const shown = groups.filter((g) => g[1].length);
+  const foot = b ? summary(b).concat(b.picked.length || !b.preview ? [] : ['No matches in this sample.']) : [];
+  return {
+    subject: clean(subject, 150),
+    text: [lines.join('\n'), ...shown.map(([t, l]) => `${t}\n${l.map(itemText).join('\n')}`), foot.join('\n')].filter(Boolean).join('\n\n'),
+    html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${h(l)}">${h(l)}</a>` : h(l)}</p>`).join('')}` +
+      shown.map(([t, l]) => `<h3>${h(t)}</h3><ul>${l.map(itemHtml).join('')}</ul>`).join('') + foot.map((l) => `<p><small>${h(l)}</small></p>`).join('') + '</div>',
+  };
+}
+export const renderBriefing = (b: Briefing) => renderMail(`Job kit: ${b.picked.length} role(s) for ${b.day}`, [], b);

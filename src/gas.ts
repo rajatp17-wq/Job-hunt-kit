@@ -1,0 +1,240 @@
+import { parseRules, parseSettings, type Settings } from './config';
+import { Kit, type Env, type Rec } from './engine';
+import { parseCaps, PROVIDERS } from './model';
+import { renderMail } from './render';
+import type { Email, Res } from './sources';
+import { COLUMNS, guessMap, STATUSES, type Grid } from './tracker';
+import { PAGE } from './page';
+
+declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, UrlFetchApp: any, Gmail: any, MailApp: any,
+  Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
+
+const props = () => PropertiesService.getUserProperties();
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch'];
+const CHUNK = 40000;
+
+let book: any;
+function sheet(name: string, head: string[]) {
+  if (!book) {
+    const id = props().getProperty('settingsSheet');
+    if (id) book = SpreadsheetApp.openById(id);
+    else { book = SpreadsheetApp.create('Job kit (private settings)'); props().setProperty('settingsSheet', book.getId()); book.getSheets()[0].setName('State'); }
+  }
+  let sh = book.getSheetByName(name);
+  if (!sh) sh = book.insertSheet(name);
+  if (sh.getLastRow() === 0) sh.appendRow(head);
+  return sh;
+}
+const stateSheet = () => sheet('State', ['key', 'json']);
+const jobSheet = () => sheet('Jobs', ['ref', 'company', 'role', 'state', 'tier', 'json']);
+const chunks = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length; i += CHUNK) o.push('~' + s.slice(i, i + CHUNK)); return o; };
+const unchunk = (c: any[]) => JSON.parse(c.filter((x) => x !== '').map((x) => String(x).slice(1)).join(''));
+function writeRow(sh: any, row: number, vals: any[]) {
+  const width = Math.max(vals.length, sh.getLastColumn());
+  if (width > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
+  if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 200);
+  sh.getRange(row, 1, 1, width).setValues([vals.concat(Array(width - vals.length).fill(''))]);
+}
+
+let depth = 0;
+function mutex<T>(fn: () => T): T {
+  if (depth) return fn();
+  const lock = LockService.getUserLock();
+  if (!lock.tryLock(30000)) throw new Error('Busy, try again');
+  depth++;
+  try { return fn(); } finally { SpreadsheetApp.flush(); depth--; lock.releaseLock(); }
+}
+
+let rowOf: Record<string, number> = {};
+const owner = () => props().getProperty('owner') || Session.getEffectiveUser().getEmail();
+
+function body(part: any, out: { text: string; html: string }) {
+  if (part.parts) part.parts.forEach((p: any) => body(p, out));
+  const data = part.body?.data;
+  if (!data || part.filename) return;
+  const k = part.mimeType === 'text/plain' ? 'text' : part.mimeType === 'text/html' ? 'html' : '';
+  if (k) out[k] += Utilities.newBlob(Array.isArray(data) ? data : Utilities.base64DecodeWebSafe(data + '==='.slice((data.length + 3) % 4))).getDataAsString() + '\n';
+}
+
+const toReq = (r: any) => (r.method ? { url: r.url, method: r.method, headers: r.headers, payload: r.body, contentType: 'application/json', muteHttpExceptions: true, followRedirects: false } : { url: r.url, muteHttpExceptions: true });
+const toRes = (r: any): Res => ({ status: r.getResponseCode(), body: r.getContentText() });
+
+const env: Env = {
+  now: () => Date.now(),
+  local: (ms, tz) => { const [day, hour] = Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd HH').split(' '); return { day, hour: +hour }; },
+  get(k) {
+    if (IN_SHEET.indexOf(k) < 0) { const v = props().getProperty(k); return v === null ? null : JSON.parse(v); }
+    const row = stateSheet().getDataRange().getValues().find((r: any[]) => r[0] === k);
+    return row ? unchunk(row.slice(1)) : null;
+  },
+  set(k, v) {
+    if (IN_SHEET.indexOf(k) < 0) { if (v === null) props().deleteProperty(k); else props().setProperty(k, JSON.stringify(v)); return; }
+    const sh = stateSheet(), keys = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map((r: any[]) => r[0]);
+    const i = keys.indexOf(k);
+    writeRow(sh, i < 0 ? keys.length + 1 : i + 1, [k, ...chunks(JSON.stringify(v))]);
+  },
+  loadJobs() {
+    const rows = jobSheet().getDataRange().getValues().slice(1);
+    rowOf = {};
+    return rows.map((r: any[], i: number) => { rowOf[r[0]] = i + 2; return unchunk(r.slice(5)); });
+  },
+  saveJobs(list: Rec[]) {
+    if (!list.length) return;
+    const sh = jobSheet();
+    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || '', chunks(JSON.stringify(r))[0]];
+    const fresh: any[][] = [];
+    for (const r of list) { if (rowOf[r.ref]) sh.getRange(rowOf[r.ref], 1, 1, 6).setValues([row(r)]); else { fresh.push(row(r)); rowOf[r.ref] = sh.getLastRow() + fresh.length; } }
+    if (fresh.length) {
+      const start = sh.getLastRow() + 1, need = start + fresh.length - sh.getMaxRows();
+      if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need + 200);
+      sh.getRange(start, 1, fresh.length, 6).setValues(fresh);
+    }
+    SpreadsheetApp.flush();
+  },
+  http(reqs) {
+    if (!reqs.length) return [];
+    try { return UrlFetchApp.fetchAll(reqs.map(toReq)).map(toRes); } catch {
+      // One bad host fails the whole batch. Retry free GETs singly; paid calls count as timed out.
+      return reqs.map((r) => { if (r.method) return { status: 0, body: '' }; try { return toRes(UrlFetchApp.fetch(r.url, toReq(r))); } catch { return { status: 0, body: '' }; } });
+    }
+  },
+  mail(q, includeSpamTrash) {
+    const list = Gmail.Users.Messages.list('me', { q, includeSpamTrash, maxResults: 40 }).messages || [];
+    return list.map((m: any): Email => {
+      const full = Gmail.Users.Messages.get('me', m.id, { format: 'full' });
+      const hd = (n: string) => (full.payload.headers.find((x: any) => x.name.toLowerCase() === n) || {}).value || '';
+      const out = { text: '', html: '' }; body(full.payload, out);
+      return { id: m.id, from: hd('from'), subject: hd('subject'), ...out };
+    });
+  },
+  send: (m) => MailApp.sendEmail({ to: owner(), subject: m.subject, body: m.text, htmlBody: m.html }),
+  grid: (id, tab): Grid => {
+    const sh = SpreadsheetApp.openById(id).getSheetByName(tab);
+    if (!sh) throw new Error(`No tab "${tab}"`);
+    return { read: () => sh.getDataRange().getDisplayValues(), append: (r) => sh.appendRow(r), set: (r, c, v) => sh.getRange(r + 1, c + 1).setValue(v) };
+  },
+  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok,
+};
+const kit = new Kit(env);
+
+function guard() {
+  const me = Session.getActiveUser().getEmail();
+  if (!me || me !== Session.getEffectiveUser().getEmail() || me !== owner()) throw new Error('Owner only');
+}
+const saveSettings = (s: Settings) => env.set('settings', s);
+const clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t: any) => ScriptApp.deleteTrigger(t));
+
+/** Run once from the editor to grant permissions. */
+export function setup() {
+  guard();
+  mutex(() => {
+    props().setProperty('owner', owner());
+    stateSheet(); jobSheet();
+    if (!env.get('settings')) saveSettings({ ...kit.settings(), timeZone: Session.getScriptTimeZone() });
+  });
+  return 'Ready. Now deploy as a web app (Execute as: Me, Access: Only myself).';
+}
+
+export function tick(e?: any) {
+  const uid = e && e.triggerUid;
+  if (!uid || !ScriptApp.getProjectTriggers().some((t: any) => t.getUniqueId() === uid)) guard();
+  return kit.tick();
+}
+
+export function doGet() {
+  try { guard(); } catch { return ContentService.createTextOutput('Not available'); }
+  return HtmlService.createHtmlOutput(PAGE).setTitle('Job kit settings');
+}
+
+const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < b.length; i++) d |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i); return d === 0; };
+export function doPost(e: any) {
+  let out: unknown;
+  try {
+    const raw = e?.postData?.contents || '';
+    if (raw.length > 50000) throw new Error('Too large');
+    const req = JSON.parse(raw), tok = props().getProperty('syncToken');
+    if (!tok || typeof req.token !== 'string' || !same(req.token, tok)) out = { error: 'Unauthorized' };
+    else out = { ok: kit.sync(req) };
+  } catch (err) { out = { error: err instanceof SyntaxError ? 'Bad request' : String((err as Error).message).slice(0, 300) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function activateTracker(s: Settings) {
+  if (s.tracker) {
+    const ss = SpreadsheetApp.openById(s.tracker.sheetId);
+    ss.getSheetByName(s.tracker.tab).copyTo(ss).setName(`Backup ${Utilities.formatDate(new Date(), s.timeZone, 'yyyy-MM-dd HHmm')}`);
+    return;
+  }
+  const ss = SpreadsheetApp.create('Job applications'), sh = ss.getSheets()[0].setName('Applications');
+  const head = Object.keys(COLUMNS).map((k) => COLUMNS[k]);
+  sh.appendRow(head); sh.setFrozenRows(1);
+  sh.getRange(2, head.indexOf('Status') + 1, 999, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(STATUSES, true).build());
+  s.tracker = guessMap(ss.getId(), 'Applications', head);
+}
+
+const actions: Record<string, (a: any) => unknown> = {
+  state: () => {
+    const id = props().getProperty('settingsSheet');
+    return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(),
+      dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '' };
+  },
+  saveKey: (a) => {
+    const k = String(a.key || '').trim();
+    if (!/^[\x21-\x7e]{20,300}$/.test(k)) throw new Error('That does not look like an API key');
+    env.set('apiKey', k);
+    const l = kit.ledger(); l.tripped = ''; l.fails = 0; env.set('ledger', l);
+    return 'Key saved';
+  },
+  saveConfig: (a) => {
+    const c = JSON.parse(a.json);
+    const s = parseSettings(c.settings || {}, kit.settings());
+    parseRules(c.rules || c);
+    if (c.tracker) actions.mapTracker(c.tracker);
+    kit.setRules(c.rules || c, true);
+    saveSettings({ ...s, tracker: kit.settings().tracker });
+    return 'Config saved';
+  },
+  saveSettings: (a) => { saveSettings(parseSettings(a, kit.settings())); return 'Settings saved'; },
+  saveCaps: (a) => { env.set('caps', parseCaps(a)); return 'Caps saved'; },
+  mapTracker: (a) => {
+    const id = (String(a.url || a.sheetId || '').match(/[-\w]{25,}/) || [''])[0];
+    if (!id) throw new Error('Paste the tracker link');
+    const ss = SpreadsheetApp.openById(id), sh = a.tab ? ss.getSheetByName(a.tab) : ss.getSheets()[0];
+    if (!sh) throw new Error('Tab not found');
+    const head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+    const t = guessMap(id, sh.getName(), head, a);
+    saveSettings({ ...kit.settings(), tracker: t, shadow: true });
+    return 'Mapped: ' + JSON.stringify(t.columns);
+  },
+  shadow: (a) => mutex(() => {
+    const s = kit.settings();
+    if (a.on === false) { activateTracker(s); s.shadow = false; } else s.shadow = true;
+    saveSettings(s);
+    return s.shadow ? 'Shadow mode on' : 'Tracker writes enabled';
+  }),
+  newToken: () => {
+    const t = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props().setProperty('syncToken', t);
+    saveSettings({ ...kit.settings(), agentSync: true });
+    return t;
+  },
+  preview: () => renderMail('', [], kit.preview()).html,
+  testEmail: () => { kit.testEmail(); return 'Test email sent to ' + owner(); },
+  goLive: () => {
+    if (!kit.rules().v) throw new Error('Save your config first');
+    if (!env.get('apiKey')) throw new Error('Save an API key first');
+    clearTriggers();
+    ScriptApp.newTrigger('tick').timeBased().everyMinutes(15).create();
+    env.set('killed', null); env.set('live', true);
+    if (!env.get('liveAt')) env.set('liveAt', Date.now());
+    return 'Live. The first run starts within 15 minutes once the scheduled hour has passed.';
+  },
+  stop: () => { env.set('killed', true); env.set('live', null); clearTriggers(); return 'Stopped. No runs or model calls until you resume.'; },
+  resume: () => { env.set('killed', null); return 'Resumed. Press Go live to restart the schedule.'; },
+};
+
+export function api(action: string, arg: any) {
+  guard();
+  if (!Object.prototype.hasOwnProperty.call(actions, action)) throw new Error('Unknown action');
+  return actions[action](arg || {});
+}

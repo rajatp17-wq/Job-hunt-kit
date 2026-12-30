@@ -1,0 +1,41 @@
+export const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:15px/1.45 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#222}
+section{border:1px solid #ddd;border-radius:8px;padding:12px 16px;margin:14px 0}h2{font-size:16px;margin:0 0 8px}
+input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:100%}textarea{width:100%;height:140px;font-family:monospace;font-size:12px}
+.w{width:100%}.n{width:90px}button{font:inherit;padding:6px 12px;margin:6px 6px 0 0;cursor:pointer}#msg{position:sticky;top:0;background:#eef4ff;padding:8px;white-space:pre-wrap;word-break:break-all}
+#stop{background:#b3261e;color:#fff;border:0;border-radius:4px}label{display:inline-block;margin:4px 12px 4px 0}</style>
+<h1>Job kit</h1><div id="msg" role="status">Loading…</div><p id="status"></p>
+<button id="stop" onclick="call('stop')">Stop everything</button><button onclick="call('resume')">Resume</button>
+<section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
+<button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
+<section><h2>2. Search config</h2><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></section>
+<section><h2>3. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
+<label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
+<label><input id="trash" type="checkbox"> Include Trash</label><br>
+<input id="fwd" class="w" placeholder="Addresses that forward alerts to you (comma separated)">
+<input id="ws" class="w" placeholder="Agent workspace link (optional)">
+<button onclick="call('saveSettings',{hour:+$('hour').value,timeZone:$('tz').value,notify:$('notify').value,includeTrash:$('trash').checked,forwarders:$('fwd').value.split(',').map(function(x){return x.trim()}).filter(Boolean),workspaceUrl:$('ws').value.trim()})">Save schedule</button></section>
+<section><h2>4. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
+<input id="ttab" placeholder="Tab name"><textarea id="tmap" style="height:60px" placeholder='Optional mapping: {"columns":{"role":"Job"},"statuses":{"Shortlisted":"To apply"}}'></textarea>
+<button onclick="mapT()">Use this tracker</button><button id="sh" onclick="toggleShadow()"></button></section>
+<section><h2>5. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
+<section><h2>6. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
+<section><h2>7. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
+<button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button><div id="pv"></div></section>
+<script>
+var S,fill,$=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
+function call(a,arg,done){say('Working…');google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(r){if(done)done(r);else say(r);load()}).api(a,arg)}
+function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(s){
+var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
+$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
+if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
+if(first||fill){$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
+$('hour').value=c.hour;$('tz').value=c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
+$('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
+$('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
+$('caps').innerHTML='';Object.keys(s.caps).forEach(function(k){var l=document.createElement('label'),i=document.createElement('input');i.className='n';i.type='number';i.step='any';i.value=s.caps[k];i.dataset.k=k;l.appendChild(document.createTextNode(k+' '));l.appendChild(i);$('caps').appendChild(l)})}).api('state')}
+function saveCaps(){var o={};[].forEach.call($('caps').querySelectorAll('input'),function(i){o[i.dataset.k]=+i.value});call('saveCaps',o)}
+function mapT(){var m;try{m=JSON.parse($('tmap').value||'{}')}catch(e){return say('Mapping is not valid JSON')}m.url=$('turl').value;m.tab=$('ttab').value;call('mapTracker',m)}
+function toggleShadow(){var on=!S.settings.shadow;if(on||confirm('Allow the kit to write to your tracker? An existing tab is backed up first.'))call('shadow',{on:on})}
+load();
+</script>`;
