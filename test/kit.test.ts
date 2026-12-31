@@ -17,10 +17,12 @@ import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
 import { blurb, buildPrompt, CAPS_EARLY, grok, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
-import { applyDetail, gmailQuery, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
+import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
 import { COLUMNS, guessMap, Tracker } from '../src/tracker';
 import feeds from './fixtures/feeds.json';
+import apps from './fixtures/applications.json';
+import { appliedQuery, parseApplied, plan, verified, type Applied, type Row } from '../src/applied';
 
 const fx = (f: string) => readFileSync('test/fixtures/' + f, 'utf8');
 const mail = (o: Partial<Email> = {}): Email => ({ id: 'm1', from: 'LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>', subject: 'New jobs', text: fx('linkedin.txt'), html: '', ...o });
@@ -225,7 +227,8 @@ test('apps script bundle against stubbed services', () => {
     Session: { getActiveUser: () => ({ getEmail: () => user }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
     Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 13).replace('T', ' '), getUuid: () => crypto.randomUUID(), sleep() {}, base64DecodeWebSafe: (s: string) => Buffer.from(s, 'base64url'), newBlob: (b: Buffer) => ({ getDataAsString: () => b.toString() }) },
     ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({ getUniqueId: () => 'u1' }) }) }) }) },
-    Gmail: { Users: { Messages: { list: () => ({ messages: [{ id: '1' }] }), get: () => ({ payload: { headers: [{ name: 'From', value: 'jobalerts-noreply@linkedin.com' }], parts: [{ mimeType: 'text/plain', body: { data: Buffer.from(fx('linkedin.txt')).toString('base64url') } }] } }) } } },
+    Gmail: { Users: { Messages: { list: (_u: string, o: any) => ({ messages: [{ id: /application/.test(o.q) ? '2' : '1' }] }), get: (_u: string, id: string) => id === '2' ? { internalDate: String(Date.now() + 1000), payload: { mimeType: 'text/plain', body: { data: Buffer.from('We received your application for the Data Analyst role at Fabrikam.').toString('base64url') },
+      headers: [{ name: 'From', value: 'Fabrikam <no-reply@hire.lever.co>' }, { name: 'Subject', value: 'Thank you for applying to Fabrikam' }, { name: 'Authentication-Results', value: 'mx.google.com; dmarc=pass header.from=hire.lever.co' }] } } : ({ payload: { headers: [{ name: 'From', value: 'jobalerts-noreply@linkedin.com' }], parts: [{ mimeType: 'text/plain', body: { data: Buffer.from(fx('linkedin.txt')).toString('base64url') } }] } }) } } },
     UrlFetchApp: { fetchAll: (r: any[]) => r.map((q) => ({ getResponseCode: () => 200, getContentText: () => (q.method ? reply().body : '{"jobs":[]}') })) },
     MailApp: { sendEmail: (m: any) => sent.push(m) },
     HtmlService: { createHtmlOutput: (h: string) => ({ setTitle: () => h }) },
@@ -259,6 +262,16 @@ test('apps script bundle against stubbed services', () => {
   assert.match(run(), /^Live\. Last check-in: \d{4}-/);
   ctx.api('stop'); assert.equal(triggers.length, 0); assert.match(run(), /^Stopped/);
   assert.match(ctx.api('resume'), /schedule is running/); assert.equal(triggers.length, 1); assert.match(run(), /^Live/); assert.equal(ctx.api('state').live, true);
+
+  const trk = books.book1.getSheets()[0];
+  trk.copyTo = (b: any) => { const c = b.insertSheet('copy'); c.d.push(...trk.d.map((r: any[]) => [...r])); return c; };
+  const before = trk.d.length;
+  books.book0.getSheetByName('Settings').d.find((r: any[]) => r[3] === '_track')[1] = 'yes';
+  const state = books.book0.getSheetByName('State').d; state.splice(state.findIndex((r: any[]) => r[0] === 'run'), 1);
+  assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done');
+  assert.equal(post({ action: 'briefing', token }).ok.applications[0].result, 'added');
+  assert.equal(trk.d.length, before + 1);
+  const copy = books.book1.getSheets()[1]; assert.match(copy.getName(), /^Backup before email tracking/); assert.equal(copy.d.length, before);
 });
 
 test('data dir stays outside the repo', () => {
@@ -586,7 +599,7 @@ test('settings tab', () => {
   assert.equal(w.kit.tick(), 'idle');
   assert.equal(val('_run'), 'Live. Last check-in: 2027-01-04 08:00 UTC');
   edit('_rescore', 'TRUE'); assert.equal(w.kit.rescore(), 'done'); assert.equal(val('_rescore'), 'FALSE');
-  rows.pop(); edit('keywords', 'cards'); w.t += 15 * 60e3; w.kit.checkIn(true);
+  rows.pop(); rows.pop(); edit('keywords', 'cards'); w.t += 15 * 60e3; w.kit.checkIn(true);
   assert.equal(val('keywords'), 'cards'); assert.match(val('_run'), /^Live/);
   w.env.set('killed', true); w.env.set('live', null); w.kit.checkIn(); assert.match(val('_run'), /^Stopped\. Last check-in: 2027/);
   w.kit.syncSettings(); assert.match(val('_run'), /^Stopped/);
@@ -645,4 +658,167 @@ test('tracker matching and rechecks', () => {
   v.g.rows.push(['Northwind Pay (NW)', 'Senior PM - Payments [R12345]', 'Lisbon']);
   const calls = v.calls; v.kit.rescore();
   assert.equal(of('Northwind Pay').reason, 'in tracker'); assert.equal(v.calls, calls + 1);
+});
+
+const auth = (from: string) => { const d = from.match(/@([^>]+)/)![1]; return `mx.google.com; dkim=pass header.i=@${d} header.s=s1; spf=pass (google.com: domain designates 1.2.3.4) smtp.mailfrom=x@${d}; dmarc=pass (p=REJECT) header.from=${d}`; };
+const app = (name: string, o: Partial<Email> = {}): Email => {
+  const f = apps.find((a) => a.name === name)!;
+  return { id: name, from: f.from, subject: f.subject, text: f.text, html: '', at: 1, auth: auth(o.from || f.from), ...o };
+};
+const confirm = (id: string, company: string, title: string, at: number, extra = ''): Email =>
+  app('lever', { id, at, from: `${company} <no-reply@hire.lever.co>`, subject: `Thank you for applying to ${company}`, text: `Hi Sam,\n\nWe received your application for the ${title} role at ${company}.\n${extra}` });
+
+test('application emails: parsing', () => {
+  for (const f of apps as any[]) {
+    const a: any = parseApplied(app(f.name), '2027-01-04');
+    if (!f.want) { assert.equal(a, null, f.name); continue; }
+    assert.ok(a, f.name); assert.equal(a.day, '2027-01-04');
+    for (const k in f.want) if (k === 'doubt') assert.ok(a.doubt?.startsWith(f.want[k]), `${f.name}: ${a.doubt}`); else assert.equal(a[k], f.want[k], `${f.name} ${k}`);
+    if (!f.want.doubt) assert.equal(a.doubt, undefined, f.name);
+  }
+  assert.ok(!isAlert(app('linkedin'), [])); assert.deepEqual(parseLinkedIn(app('linkedin')), []);
+  assert.ok(!isAlert(app('linkedin-viewed'), []));
+  assert.ok(!isAlert(mail({ from: 'me@example.com', subject: 'Fwd: hello', text: '---------- Forwarded message ---------\nFrom: <jobs-noreply@linkedin.com>\nSubject: Sam, your application was sent to Acme\n' + fx('linkedin.txt') }), ['me@example.com']));
+  assert.ok(isAlert(mail({ from: 'LinkedIn <jobs-noreply@linkedin.com>' }), []));
+
+  const html = '<p>Your application was sent to Acme</p><a href="https://www.linkedin.com/comm/jobs/view/4000000077/?x=1"><table><tr><td>Data Analyst</td></tr><tr><td>Acme · Rome, Italy (On-site)</td></tr></table></a><p>Applied on January 4</p><h2>Similar jobs</h2><a href="https://www.linkedin.com/comm/jobs/view/4000000078/"><div>Other Role</div><div>Acme</div><div>Rome</div></a>';
+  const h = parseApplied(app('linkedin', { subject: 'Sam, your application was sent to Acme', text: '', html }), 'd')!;
+  assert.deepEqual([h.title, h.location, h.url], ['Data Analyst', 'Rome, Italy', 'https://www.linkedin.com/jobs/view/4000000077/']);
+
+  const p = (text: string, o: Partial<Email> = {}) => parseApplied({ ...confirm('x', 'Acme', 'X', 1), text, ...o }, 'd');
+  assert.equal(p('Thank you for applying to Acme for the Sales and Marketing Manager position. We will review it.')!.title, 'Sales and Marketing Manager');
+  assert.equal(p('We have received your application for the following position:\n\nSenior Buyer\n\nRegards')!.title, 'Senior Buyer');
+  for (const no of ['We have decided not to proceed.', 'We are unable to offer you an interview.', 'We have filled this role.', 'We will not be progressing your application.', 'We hope our paths cross again.', 'Please keep an eye on future openings.', 'We regret to inform you that the search ended.'])
+    assert.equal(p('Thank you for applying for the Data Analyst role. We received many applications. ' + no), null, no);
+  assert.equal(p('We received your application for the Data Analyst role. Once we have reviewed your application we will be in touch. If we are not moving forward, we will let you know.')!.doubt, undefined);
+  assert.equal(p('We received your application.', { subject: 'Re: Thank you for applying' }), null);
+
+  assert.match(parseApplied(app('lever', { auth: '' }), 'd')!.doubt!, /verified/);
+  assert.ok(verified('mx.google.com; dkim=pass header.d=mail.acme.com', 'acme.com'));
+  assert.ok(!verified('mx.google.com; dkim=pass header.d=evil.test; spf=pass smtp.mailfrom=a@evil.test', 'acme.com'));
+  assert.ok(!verified('mx.google.com; dkim=pass header.d=acme.com; dmarc=fail header.from=acme.com', 'acme.com'));
+  assert.ok(!verified('evil.test; dmarc=pass header.from=acme.com', 'acme.com'));
+  assert.match(appliedQuery(5000), /"thank you for applying".*from:ashbyhq\.com.*-from:me.*after:5$/);
+});
+
+test('application emails: planning', () => {
+  const at = Date.parse('2027-01-04T08:00:00Z');
+  const A = (o: Partial<Applied> = {}): Applied => ({ id: 'a', at, day: '2027-01-04', company: 'Acme', title: 'Senior Product Manager, Payments', location: '', url: '', req: '', via: 'Greenhouse', subject: 's', ...o });
+  const R = (o: Partial<Row> = {}): Row => { const r = { id: 'tracker:1', company: 'Acme', title: 'Senior PM - Payments', location: 'Lisbon', url: '', status: 'Shortlisted', applied: '', source: '', ...o }; return { ...r, open: r.status === 'Shortlisted' }; };
+  const act = (a: Partial<Applied>, ...rows: Partial<Row>[]) => { const p = plan(A(a), rows.map(R)); return p.act === 'flag' ? p.why : p.act; };
+  assert.equal(act({}), 'add');
+  assert.equal(act({}, { company: 'Globex' }), 'add');
+  assert.equal(act({}, { title: 'Head of Finance' }), 'add');
+  assert.equal(act({}, {}), 'update');
+  assert.equal(act({}, { company: 'Acme (Oldname)' }), 'update');
+  for (const status of ['Applied', 'Interviewing', 'Offer', 'Rejected', 'Skipped', 'Closed', 'On hold']) assert.equal(act({}, { status }), 'keep');
+  assert.match(act({}, { status: '' }), /no status/);
+  assert.match(act({}, {}, { id: 'tracker:2', status: 'Applied' }), /2 tracker rows/);
+  assert.match(act({ title: '' }, {}), /no role title/);
+  assert.equal(act({ title: '' }, { status: 'Applied', applied: '3 Jan 2027' }), 'keep');
+  assert.match(act({ title: 'Senior Product Manager' }, {}), /may be/);
+  assert.match(act({}, { title: 'Role title not confirmed' }), /may be/);
+  assert.match(act({ company: 'Acme India' }, {}), /may be/);
+  assert.match(act({ title: 'Growth Lead' }, { status: 'Applied', applied: '2027-01-04', source: 'LinkedIn (from email)' }), /same application/);
+  assert.match(act({ doubt: 'unclear sender' }, {}), /unclear/);
+  assert.equal(act({ req: 'R0012345', title: 'Other name' }, { title: 'Something (R0012345)' }, { id: 'tracker:2', title: 'Other name (R0099999)' }), 'update');
+  assert.equal(act({ req: 'R0012345' }, { title: 'Senior PM - Payments (R0099999)' }), 'add');
+  assert.equal(act({ url: 'https://www.linkedin.com/jobs/view/4000000001/', title: 'Renamed' }, { title: 'Unknown (LinkedIn job 4000000001)' }), 'update');
+});
+
+test('application emails: tracking runs', () => {
+  const H = 36e5, D = 24 * H;
+  const setup = (shadow: boolean) => {
+    const w = world({ shadow });
+    const box: Email[] = [], queries: string[] = [], log: string[] = [];
+    w.env.mail = (q, _t, skip) => { if (!skip) return [mail()]; queries.push(q); return box.filter((e) => skip.indexOf(e.id) < 0); };
+    w.env.backup = () => { log.push('backup@' + w.g.writes); };
+    const col = (k: string) => Object.keys(COLUMNS).indexOf(k);
+    const cell = (i: number, k: string) => w.g.rows[i][col(k)] || '';
+    const row = (o: Record<string, string>) => { const r = Object.keys(COLUMNS).map((k) => o[k] || ''); w.g.rows.push(r); return w.g.rows.length - 1; };
+    const next = () => { w.t += D; assert.equal(w.kit.tick(), 'done'); return w.env.get<any>('briefing'); };
+    return { w, box, queries, log, cell, row, next };
+  };
+
+  // Off by default.
+  const off = setup(false); off.box.push(confirm('1', 'Fabrikam', 'Data Analyst', off.w.t));
+  off.w.kit.tick(); assert.equal(off.queries.length, 0); assert.equal((off.w.kit.sync({ action: 'status' }) as any).trackApplications, false);
+
+  const { w, box, queries, log, cell, row, next } = setup(false);
+  const open = row({ company: 'Globex', role: 'Product Lead', status: 'Shortlisted', notes: 'Mine' });
+  const dated = row({ company: 'Wingtip', role: 'Staff Software Engineer', status: 'Shortlisted', applied: '2027-01-01' });
+  const final = row({ company: 'Adatum', role: 'Operations Lead - Madrid', status: 'Rejected' });
+  row({ company: 'Tailspin', role: '(Senior) Data Analyst – Growth', status: 'Shortlisted' }); row({ company: 'Tailspin', role: '(Senior) Data Analyst – Growth', status: 'Interviewing' });
+  const snap = JSON.stringify(w.g.rows[final]);
+  w.kit.setTracking(true);
+  const t = w.t + H;
+  box.push(confirm('old', 'Oldco', 'Data Analyst', w.t - H), app('linkedin', { at: t }), app('greenhouse', { at: t + 60e3, text: app('greenhouse').text.replace(/https\S+/, '') }),
+    confirm('g', 'Globex', 'Product Lead', t), app('lever', { at: t }), app('rippling', { at: t }), app('ashby', { at: t }), app('greenhouse-no-role', { at: t }),
+    app('workday', { at: t }), app('reject-soft', { at: t }), app('free-mail', { at: t }));
+  const b = next();
+  assert.ok(queries[0].endsWith('after:' + Math.floor((t - H) / 1000)));
+  assert.deepEqual(log, ['backup@0']);
+  const res = b.applications.map((a: any) => `${a.result}:${a.company}`).sort();
+  assert.deepEqual(res, ['added:Litware', 'added:Northwind Pay', 'check:Fabrikam', 'check:Fabrikam', 'check:Tailspin', 'updated:Globex', 'updated:Wingtip']);
+  assert.equal(cell(open, 'status'), 'Applied'); assert.equal(cell(open, 'applied'), '2027-01-04'); assert.match(cell(open, 'notes'), /^Mine \| Recorded from a confirmation email/);
+  assert.equal(cell(dated, 'status'), 'Applied'); assert.equal(cell(dated, 'applied'), '2027-01-01');
+  assert.equal(JSON.stringify(w.g.rows[final]), snap);
+  const n = w.g.rows.findIndex((r) => r[0] === 'Northwind Pay');
+  assert.deepEqual(['role', 'status', 'applied', 'source', 'link'].map((k) => cell(n, k)), ['Senior Product Manager, Payments', 'Applied', '2027-01-04', 'LinkedIn (from email)', 'https://www.linkedin.com/jobs/view/4000000001/']);
+  assert.match(cell(n, 'notes'), /confirmation email/);
+  assert.ok(w.g.rows.some((r) => r[1] === 'Finance Manager, Treasury'));
+  assert.ok(!w.g.rows.some((r) => r[0] === 'Oldco' || r[0] === 'Fabrikam'));
+  assert.ok(!b.picked.some((i: any) => /Northwind|Globex/.test(i.company)));
+  assert.match(renderBriefing(b).text, /Applications from email\n[\s\S]*Please check: Fabrikam[\s\S]*no role title/);
+  assert.equal((w.kit.sync({ action: 'briefing' }) as any).applications.length, 7);
+
+  // Nothing repeats, a later twin is ignored, and the backup happens once.
+  const count = w.g.rows.length;
+  box.push(confirm('twin', 'Northwind Pay', 'Senior Product Manager, Payments', w.t + H));
+  assert.equal(next().applications, undefined); assert.equal(w.g.rows.length, count);
+  box.push(confirm('new', 'Fabrikam', 'Data Analyst', w.t + H));
+  w.sent.length = 0;
+  assert.equal(next().applications[0].result, 'added'); assert.equal(log.length, 1);
+  assert.match(w.sent[0].text, /Added as Applied: Data Analyst at Fabrikam/);
+
+  // Switching off and on starts afresh.
+  w.kit.setTracking(false); box.push(confirm('gap', 'Gapco', 'Data Analyst', w.t + H)); w.t += 2 * H; w.kit.setTracking(true);
+  assert.equal(next().applications, undefined);
+
+  // A failed backup blocks writes and the mail is retried.
+  const f = setup(false); f.w.kit.setTracking(true); f.w.env.backup = () => { throw new Error('quota'); };
+  f.box.push(confirm('1', 'Fabrikam', 'Data Analyst', f.w.t + H));
+  assert.match(f.next().errors.join(), /Application emails: quota/); assert.ok(!f.w.g.rows.some((r) => r[0] === 'Fabrikam'));
+  f.w.env.backup = () => {};
+  assert.equal(f.next().applications[0].result, 'added');
+
+  // Shadow mode only reports, and still hides queued, scored and snoozed suggestions.
+  const s = setup(true); s.w.kit.setTracking(true);
+  s.w.kit.tick();
+  const [j1, j2, j3] = s.w.jobs().filter((j) => j.tier);
+  s.w.env.saveJobs([{ ...j1, shown: undefined }, { ...j2, state: 'queued', tier: undefined, shown: undefined }]);
+  s.w.kit.sync({ action: 'later', ref: j3.ref, days: 1 });
+  for (const j of [j1, j2, j3]) s.box.push(confirm(j.ref, j.job.company, j.job.title, s.w.t + H, j.job.url));
+  const sb = s.next();
+  assert.equal(s.w.g.writes, 0); assert.equal(s.log.length, 0);
+  assert.deepEqual(sb.applications.map((a: any) => a.result), ['would add', 'would add', 'would add']);
+  assert.equal(sb.picked.length, 0);
+  assert.ok(s.w.jobs().filter((j) => [j1, j2, j3].some((x) => x.ref === j.ref)).every((j) => j.reason === 'applied'));
+  s.w.env.saveJobs([{ ...j1, ref: 'J90', job: { ...j1.job, id: 'x:1', url: 'https://example.com/90', company: 'Elsewhere', aliases: [] } }]);
+  assert.equal(s.w.kit.rescore(), 'done'); assert.equal(s.w.env.get<any>('briefing').applications.length, 3);
+});
+
+test('application emails: settings switch', () => {
+  const w = world();
+  let rows: string[][] = [];
+  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }, add: (i, c) => { rows[i] = c; } });
+  w.kit.syncSettings();
+  assert.deepEqual([rows[31][3], rows[32][3], rows[32][1]], ['_run', '_track', 'no']);
+  rows.pop(); w.kit.syncSettings(); assert.equal(rows[32][1], 'no'); // added on upgrade
+  rows[32][1] = 'Yes'; w.kit.tick();
+  assert.ok(w.kit.tracking()); assert.equal(w.env.get('trackSince'), w.t); assert.equal(rows[32][1], 'yes');
+  w.t += 60e3; w.kit.setRules({ keywords: ['cards'] });
+  assert.equal(rows[32][1], 'yes'); assert.equal(w.env.get('trackSince'), w.t - 60e3);
+  rows[32][1] = 'maybe'; assert.match(w.kit.syncSettings(), /yes or no/); assert.equal(rows[32][1], 'yes');
+  rows[32][1] = 'no'; w.kit.syncSettings(); assert.ok(!w.kit.tracking());
 });

@@ -1,5 +1,6 @@
+import { appliedQuery, asJob, parseApplied, plan, rowTitle, sameApplied, type Applied, type Row } from './applied';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
-import { clearRescore, showRun, syncTab, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
+import { clearRescore, showRun, syncTab, trackSwitch, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
 import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
@@ -16,7 +17,8 @@ export interface Env {
   loadJobs(): Rec[];
   saveJobs(changed: Rec[]): void;
   http: Http;
-  mail(query: string, includeTrash: boolean): Email[];
+  mail(query: string, includeTrash: boolean, skip?: string[]): Email[];
+  backup?(sheetId: string, tab: string): void;
   send(m: Mail): void; // always to the owner
   grid(sheetId: string, tab: string): Grid;
   mutex<T>(fn: () => T): T;
@@ -36,8 +38,11 @@ interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
   day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; filtered?: Record<string, number>;
   stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number };
-  errors: string[]; cap?: string; modelError?: string; weekly?: unknown;
+  errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[];
 }
+/** One line about an application found in email. */
+export interface AppNote { result: 'added' | 'updated' | 'would add' | 'would update' | 'check'; company: string; title: string; day: string; via: string; why?: string; subject?: string }
+interface AppState { since: number; cursor: number; seen: string[]; done: Applied[]; notes: AppNote[]; backup?: string }
 export interface Item { ref: string; tier?: string; score?: number; title: string; company: string; location: string; url: string; pay?: string; unverified?: boolean; reason?: string; gaps?: string; about?: string; miss?: string; change?: string }
 interface Run {
   day: string; started: number; phase: 'alerts' | 'scan' | 'lookup' | 'score' | 'done'; boards: Board[]; cursor: number; calls: number; v: number;
@@ -46,6 +51,7 @@ interface Run {
 }
 
 const MIN = 60e3, DAY = 864e5;
+const MAX_APPS = 25;
 const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 8, PREVIEW_LOOKUPS = 3;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
 const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filtered || {}); f[why] = (f[why] || 0) + 1; };
@@ -93,8 +99,11 @@ export class Kit {
       const st = this.env.get<TabState>('tabState');
       this.syncing = true;
       try {
-        const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+        const t = tab(), next = syncTab(t, st, this.rules(), (p) => this.setRules(p));
         if (next !== st) this.env.set('tabState', next);
+        const want = trackSwitch(t, this.tracking());
+        if (want === null) return next.error || 'Track applications from email: use yes or no';
+        if (want !== this.tracking()) this.setTracking(want);
         return next.error || '';
       } catch (e) { return 'Settings tab unavailable: ' + clean((e as Error).message, 150); }
       finally { this.syncing = false; }
@@ -134,6 +143,88 @@ export class Kit {
   stopped() { return !!this.env.get('killed'); }
   private tracker(s = this.settings(), readOnly = false) {
     return s.tracker ? new Tracker(this.env.grid(s.tracker.sheetId, s.tracker.tab), s.tracker, readOnly || s.shadow !== false) : null;
+  }
+
+  // ---- applications from email ----
+  tracking() { return !!this.env.get<number>('trackSince'); }
+  /** Only mail that arrives after switching on is read. */
+  setTracking(on: boolean) { this.env.set('trackSince', on ? this.env.now() : null); }
+  private apps(): Applied[] { return (this.env.get<AppState>('apps')?.done || []).filter((a) => this.env.now() - a.at < 180 * DAY); }
+
+  private trackApps(run: Run, s: Settings, jobs: Rec[]) {
+    const since = this.env.get<number>('trackSince');
+    if (!since) return;
+    const now = this.env.now(), old = this.env.get<AppState>('apps');
+    const st: AppState = { done: [], notes: [], ...old, since, cursor: old && old.since === since ? old.cursor : since, seen: old && old.since === since ? old.seen : [] };
+    try {
+      const from = Math.max(since, st.cursor - 60 * MIN, now - 14 * DAY);
+      const mail = this.env.mail(appliedQuery(from), s.includeTrash, st.seen).filter((e) => st.seen.indexOf(e.id) < 0);
+      const found: Applied[] = [];
+      for (const e of mail) {
+        if (!e.at || e.at < since) continue;
+        const a = parseApplied(e, this.env.local(e.at, s.timeZone).day);
+        if (a) found.push(a);
+      }
+      // Mail with a title goes first, so a titleless twin can attach to it.
+      found.sort((a, b) => Number(!a.title) - Number(!b.title) || a.at - b.at);
+      const handled = new Set<string>();
+      let full = mail.length >= 40;
+      this.env.mutex(() => {
+        const cur = this.settings(), live = cur.shadow === false && !!cur.tracker, t = this.tracker(cur);
+        const rows: Row[] = t ? t.rows() : [];
+        // Applications seen in shadow mode still count, so twins are not reported twice.
+        for (const d of st.done) if (now - d.at < 7 * DAY && !rows.some((r) => sameApplied(d, r))) rows.push(this.appRow(d));
+        let writes = 0;
+        for (const a of found) {
+          const p = plan(a, rows), note = { company: a.company, title: a.title, day: a.day, via: a.via };
+          if (p.act === 'flag') st.notes.push({ ...note, result: 'check', why: p.why, subject: a.subject });
+          else if (p.act === 'keep') { if (a.title && !st.done.some((d) => sameApplied(d, asJob(a)))) st.done.push(a); }
+          else {
+            if (writes >= MAX_APPS) { full = true; continue; }
+            const rec = { company: a.company, title: rowTitle(a), location: a.location, url: a.url, source: `${a.via} (from email)`, day: a.day,
+              note: `Recorded from a confirmation email received ${a.day}.` };
+            if (live) {
+              const key = `${cur.tracker!.sheetId}/${cur.tracker!.tab}`;
+              if (st.backup !== key) {
+                if (!this.env.backup) throw new Error('no way to back up the tracker');
+                this.env.backup(cur.tracker!.sheetId, cur.tracker!.tab);
+                st.backup = key; this.env.set('apps', st);
+              }
+              t!.record(rec, p.act === 'update' ? p.row : undefined);
+            }
+            writes++;
+            if (p.act === 'update') Object.assign(p.row, { status: 'Applied', open: false, applied: p.row.applied || a.day });
+            else rows.push(this.appRow(a));
+            st.done.push(p.act === 'update' ? { ...a, url: a.url || p.row.url, title: a.title || p.row.title } : a);
+            st.notes.push({ ...note, title: a.title || (p.act === 'update' ? p.row.title : ''), result: live ? (p.act === 'add' ? 'added' : 'updated') : p.act === 'add' ? 'would add' : 'would update' });
+          }
+          handled.add(a.id);
+          this.env.set('apps', st);
+        }
+      });
+      const left = found.filter((a) => !handled.has(a.id)).map((a) => a.id);
+      st.seen = st.seen.concat(mail.map((e) => e.id).filter((id) => left.indexOf(id) < 0)).slice(-300);
+      if (!full) st.cursor = now;
+      if (left.length) run.errors.push(`${left.length} application email(s) wait for the next run`);
+    } catch (e) { run.errors.push('Application emails: ' + clean((e as Error).message, 150)); }
+    st.done = st.done.filter((a) => now - a.at < 180 * DAY).slice(-300);
+    st.notes = st.notes.slice(-40);
+    this.env.set('apps', st);
+    this.dropApplied(run, jobs);
+  }
+  private appRow(a: Applied): Row {
+    return { id: 'email:' + a.id, company: a.company, title: rowTitle(a), location: a.location, url: a.url, status: 'Applied', applied: a.day, source: `${a.via} (from email)`, open: false };
+  }
+  /** Removes every stored suggestion for a role the user has applied to, snoozed ones included. */
+  private dropApplied(run: Run, jobs: Rec[]) {
+    const apps = this.apps();
+    if (!apps.length) return;
+    for (const r of jobs) {
+      if (r.state === 'rejected' || r.reason === 'applied' || !apps.some((a) => sameApplied(a, r.job))) continue;
+      if (r.state === 'queued' || (r.tier && !r.shown)) count(run, 'applied');
+      Object.assign(r, { state: 'rejected', reason: 'applied', tier: null, dirty: true });
+      r.job.description = undefined;
+    }
   }
 
   alert(issue: string, subject: string, lines: string[], b?: Briefing) {
@@ -228,6 +319,8 @@ export class Kit {
   private work(run: Run, rules: Rules, s: Settings, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
     const now = this.env.now();
     const known = rules.boards.concat(this.dir);
+    if (run.phase === 'alerts' && !run.preview && !run.rescore) this.trackApps(run, s, jobs);
+    const apps = this.apps();
     if (run.phase === 'alerts' || run.phase === 'scan') {
       const tracked = this.tracked(run, s);
       const index = new Map<string, Rec>();
@@ -242,6 +335,7 @@ export class Kit {
             dup.job = { ...j, aliases: dup.job.aliases }; dup.dirty = true; dup.looked = true; continue;
           }
           if (dup) { this.merge(dup, j, rules); for (const k of keysOf(dup.job)) index.set(k, dup); continue; }
+          if (apps.some((a) => sameApplied(a, j))) { count(run, 'applied'); continue; }
           if (tracked.some((t) => inTracker(j, t))) { count(run, 'in tracker'); continue; }
           const v = evaluate(j, rules);
           if (!v.ok) { count(run, v.why); continue; }
@@ -293,6 +387,7 @@ export class Kit {
     if (run.phase === 'lookup') { this.lookup(run, rules, known, jobs, save, timeLeft); if (run.phase === 'lookup') return; }
     // Recheck the tracker now that leads carry their full postings, and again before briefing.
     if (run.phase === 'score') {
+      this.dropApplied(run, jobs);
       this.dropTracked(run, s, jobs.filter((r) => r.state === 'queued'));
       this.score(run, rules, jobs, save, timeLeft);
       if ((run.phase as string) === 'done') this.dropTracked(run, s, jobs.filter((r) => r.state === 'scored' && r.tier && !r.shown));
@@ -465,6 +560,9 @@ export class Kit {
 
   private finish(run: Run, s: Settings, jobs: Rec[], save: () => void, rules: Rules) {
     const b = this.brief(run, s, jobs, rules);
+    const st = this.env.get<AppState>('apps'), prev = run.rescore ? this.env.get<Briefing>('briefing') : null;
+    const notes = (prev && prev.day === run.day ? prev.applications || [] : []).concat(st?.notes || []);
+    if (notes.length) b.applications = notes;
     const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
     try {
       this.env.mutex(() => this.tracker(this.settings())?.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
@@ -487,13 +585,14 @@ export class Kit {
         sample: sample.filter((_, i) => i % Math.max(1, Math.floor(sample.length / 5)) === 0).slice(0, 5).map(item) };
     }
     this.env.set('briefing', b);
+    if (st && st.notes.length) this.env.set('apps', { ...st, notes: [] });
     run.doneAt = this.env.now();
     const wait = s.agentSync && s.notify === 'email' && b.picked.length > 0;
     run.notified = !wait;
     save();
     if (b.modelError) this.alert('model', 'scoring stopped', [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [] });
     if (b.errors.length) this.alert('source', 'some sources failed', b.errors.concat('Results below are partial.'), wait || s.notify === 'none' ? b : undefined);
-    if (!wait && s.notify === 'email' && (b.picked.length || (b.cap && b.unscored.length))) this.env.send(renderBriefing(b));
+    if (!wait && s.notify === 'email' && (b.picked.length || b.applications || (b.cap && b.unscored.length))) this.env.send(renderBriefing(b));
   }
 
   /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
@@ -519,7 +618,7 @@ export class Kit {
       if (cur && cur.day === this.today().day && cur.phase !== 'done') { if (!cur.rescore) return 'busy'; this.unask(); return this.advance(); }
       const run = this.newRun(), rules = this.rules().rules, dec = this.decisions(), shadow = this.settings().shadow !== false;
       const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
-      const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && r.reason !== 'duplicate' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
+      const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && r.reason !== 'duplicate' && r.reason !== 'applied' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
       if (!pick.length) throw new Error('No recent jobs to rescore');
       const kept: Rec[] = [];
       for (const r of pick.slice().sort((a, b) => Number(b.job.verified) - Number(a.job.verified))) {
@@ -564,7 +663,7 @@ export class Kit {
       case 'status': {
         const run = this.env.get<Run>('run'), l = this.ledger(), s = this.settings();
         const seen = this.env.get<number>('checkIn');
-        return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
+        return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, trackApplications: this.tracking(), hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
           lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
           spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps() };
       }

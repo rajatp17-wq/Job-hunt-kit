@@ -39,3 +39,16 @@ Jobs already in the tracker are skipped. Matching ignores bracketed notes and re
 - `XAI_API_KEY=... npm run eval` scores them live (about $0.05).
 - `npm run eval -- --config ~/private/config.json` scores the same postings for a private candidate (`config.json` or `preferences.md` outside the repo) and prints outcomes without grading.
 - `--cases <file>` uses another set in the same format. With `--config`, its `expect` values are graded.
+
+## Application tracking from email
+Off by default. Set **Track applications from email** (`_track`, row 33) on the Settings tab to `yes`. Only mail received after that moment is read, once per daily run, from the Gmail account the kit runs in. Switching it off and on starts again from the new moment.
+
+- `src/applied.ts` recognises confirmations from LinkedIn, Greenhouse, Ashby, Lever, Workday, SmartRecruiters, Rippling, other common hiring systems and employer domains. It extracts company, role, date, and a posting link or requisition id when present. Parsing is code only, in English, with no model calls.
+- Rejections, interview invites, replies, unfinished applications, account mail and non-job applications are ignored. LinkedIn mail about your own applications is kept out of job alerts.
+- A new role is appended as Applied with the date, source and a note. One matching Shortlisted row moves to Applied and gets a date if empty. Rows in any other status are left alone. Nothing is deleted.
+- These are listed in the briefing and not written: no role title, several matching rows, a likely duplicate under another title, an unverified sender, a sender domain that does not fit the company, or a thank-you with no sign the application is pending.
+- Recorded applications are excluded from suggestions, including queued, scored and snoozed jobs.
+- In shadow mode nothing is written and the briefing shows what would be. Those applications are still excluded from suggestions and are not written later.
+- The tracker tab is copied to a backup tab before the first write. At most 25 rows are written per run.
+
+**Tradeoff.** Anyone who can edit the private settings spreadsheet, including an agent with Sheets access, can switch this on. Writing to the tracker still requires turning off shadow mode on the owner-only settings page. The sync endpoint cannot change the switch. Automatic parsing can misread an unusual email, so check the briefing.

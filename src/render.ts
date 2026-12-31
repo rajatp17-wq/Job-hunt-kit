@@ -1,4 +1,4 @@
-import type { Briefing, Item } from './engine';
+import type { AppNote, Briefing, Item } from './engine';
 import { clean, escHtml as h, safeUrl } from './text';
 
 export interface Mail { subject: string; text: string; html: string }
@@ -20,15 +20,19 @@ export function summary(b: Briefing) {
     b.cap ? `Cap reached (${b.cap}); ${s.queued} jobs wait in the queue.` : '', b.modelError || '', ...b.errors.map((e) => 'Problem: ' + e)].filter(Boolean);
 }
 
+const APP: Record<AppNote['result'], string> = { added: 'Added as Applied', updated: 'Moved to Applied', 'would add': 'Would add as Applied', 'would update': 'Would move to Applied', check: 'Please check' };
+const appText = (a: AppNote) => `${APP[a.result]}: ${[a.title, a.company].filter(Boolean).join(' at ') || 'Unknown role'} (${a.via}, ${a.day})` + (a.why ? `. Not recorded: ${a.why}. Email: "${a.subject}"` : '');
+
 export function renderMail(subject: string, lines: string[], b?: Briefing): Mail {
   const groups: [string, Item[]][] = b ? ['Strong', 'Okay', 'Worth a look'].map((t): [string, Item[]] => [t, b.picked.filter((i) => i.tier === t)]).concat([['Scored but rejected', b.rejected || []], ['Not scored', b.unscored]]) : [];
   const shown = groups.filter((g) => g[1].length);
+  const apps = (b?.applications || []).map(appText), AH = 'Applications from email';
   const foot = b ? summary(b).concat(b.picked.length || !b.preview ? [] : ['No matches in this sample.']) : [];
   return {
     subject: clean(subject, 150),
-    text: [lines.join('\n'), ...shown.map(([t, l]) => `${t}\n${l.map(itemText).join('\n')}`), foot.join('\n')].filter(Boolean).join('\n\n'),
+    text: [lines.join('\n'), ...shown.map(([t, l]) => `${t}\n${l.map(itemText).join('\n')}`), apps.length ? `${AH}\n${apps.join('\n')}` : '', foot.join('\n')].filter(Boolean).join('\n\n'),
     html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${h(l)}">${h(l)}</a>` : h(l)}</p>`).join('')}` +
-      shown.map(([t, l]) => `<h3>${h(t)}</h3><ul>${l.map(itemHtml).join('')}</ul>`).join('') + foot.map((l) => `<p><small>${h(l)}</small></p>`).join('') + '</div>',
+      shown.map(([t, l]) => `<h3>${h(t)}</h3><ul>${l.map(itemHtml).join('')}</ul>`).join('') + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${h(a)}</li>`).join('')}</ul>` : '') + foot.map((l) => `<p><small>${h(l)}</small></p>`).join('') + '</div>',
   };
 }
 export const renderBriefing = (b: Briefing) => renderMail(`Job kit: ${b.picked.length} role(s) for ${b.day}`, [], b);

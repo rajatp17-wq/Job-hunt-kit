@@ -98,6 +98,21 @@ export function showRun(tab: SettingsTab, v: string) {
   else if (c._status) tab.add(rows.length, runRow(v));
 }
 
+const TRACK = ['Track applications from email', 'no', 'yes or no. Reads new application confirmation emails in this Gmail and marks those roles Applied in your tracker. Unclear ones are listed in your briefing. While tracker writes are off, it only reports.', '_track'];
+/** Reads the email-tracking switch. Returns null for an unreadable value, after putting the current one back. */
+export function trackSwitch(tab: SettingsTab, on: boolean): boolean | null {
+  const rows = tab.read(), c = cells(rows), cur = on ? 'yes' : 'no';
+  if (!c._track) {
+    if (c._status) { if (!c._run) tab.add(rows.length, runRow('')); tab.add(rows.length + (c._run ? 0 : 1), [TRACK[0], cur, TRACK[2], TRACK[3]]); }
+    return on;
+  }
+  const v = c._track.v.toLowerCase();
+  const want = /^(yes|true|on)$/.test(v) ? true : /^(no|false|off|)$/.test(v) ? false : null;
+  const show = (want ?? on) ? 'yes' : 'no';
+  if (c._track.v !== show) tab.set(c._track.i, show);
+  return want;
+}
+
 type Cur = { v: number; rules: Rules };
 /** Applies pending edits field by field, then rewrites the tab from the current rules. */
 export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur): TabState {
@@ -125,7 +140,7 @@ export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: 
   }
   const out = [HEAD, ['Status', `Up to date (version ${next.v})`, 'Edits apply within 15 minutes while live, or at the next run.', '_status'],
     ['Rescore now', wantsRescore(rows) ? 'TRUE' : 'FALSE', 'Tick to rescore recent jobs within 15 minutes. Uses your daily budget.', '_rescore'],
-    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]), [RUN[0], c._run ? c._run.v : '', RUN[2], RUN[3]]];
+    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]), [RUN[0], c._run ? c._run.v : '', RUN[2], RUN[3]], [TRACK[0], c._track ? c._track.v : TRACK[1], TRACK[2], TRACK[3]]];
   tab.write(out.map((r) => r.map((x, i) => (i === 1 && r[3] === '_rescore' ? x : escCell(x)))));
   const back = cells(tab.read()), vals: Record<string, string> = {}, base: Record<string, string> = {};
   for (const [k] of FIELDS) { vals[k] = back[k] ? back[k].v : ''; base[k] = tidy(show(k, next.rules)); }

@@ -1,0 +1,245 @@
+[
+ {
+  "name": "linkedin",
+  "from": "LinkedIn <jobs-noreply@linkedin.com>",
+  "subject": "Sam, your application was sent to Northwind Pay",
+  "text": "Your application was sent to Northwind Pay\n\nSenior Product Manager, Payments\nNorthwind Pay\nLisbon, Portugal (Hybrid)\nView job: https://www.linkedin.com/comm/jobs/view/4000000001/?trackingId=abc\n\n---------------------------------------------------------\n\nApplied on January 4, 2027\nNow, take these next steps for more success\n\nSimilar jobs\n\nProduct Lead\nContoso Travel\nPorto\nView job: https://www.linkedin.com/comm/jobs/view/4000000002/\n",
+  "want": {
+   "company": "Northwind Pay",
+   "title": "Senior Product Manager, Payments",
+   "location": "Lisbon, Portugal",
+   "url": "https://www.linkedin.com/jobs/view/4000000001/",
+   "via": "LinkedIn"
+  }
+ },
+ {
+  "name": "greenhouse",
+  "from": "no-reply@us.greenhouse-mail.io",
+  "subject": "Thank you for applying to Northwind Pay",
+  "text": "Hi Sam,\n\nThanks for applying to Northwind Pay. We have received your application for the Senior Product Manager - Payments position and will review it right away.\n\nIf your application seems like a good fit for the position we will contact you soon.\nhttps://job-boards.greenhouse.io/northwind/jobs/4001234?gh_src=x\n\nRegards,\nNorthwind Pay",
+  "want": {
+   "company": "Northwind Pay",
+   "title": "Senior Product Manager - Payments",
+   "url": "https://job-boards.greenhouse.io/northwind/jobs/4001234",
+   "via": "Greenhouse"
+  }
+ },
+ {
+  "name": "greenhouse-no-role",
+  "from": "no-reply@us.greenhouse-mail.io",
+  "subject": "Thank you for applying to Fabrikam",
+  "text": "Sam,\n\nThanks for applying to Fabrikam. Your application has been received and we will review it right away.\n\nIf your application seems like a good fit for the position we will contact you soon.\n\nRegards,\nFabrikam",
+  "want": {
+   "company": "Fabrikam",
+   "title": ""
+  }
+ },
+ {
+  "name": "ashby",
+  "from": "Tailspin Hiring Team <no-reply@ashbyhq.com>",
+  "subject": "Thanks for applying to Tailspin!",
+  "text": "Hi Sam,\n\nThank you for applying for the (Senior) Data Analyst – Growth role at Tailspin! We appreciate your interest in joining the team. We'll be in touch soon.\n\nUnfortunately, due to the high volume of applications, we are unable to respond to each candidate individually.\n\nBest,\nTailspin Hiring Team",
+  "want": {
+   "company": "Tailspin",
+   "title": "(Senior) Data Analyst – Growth",
+   "via": "Ashby"
+  }
+ },
+ {
+  "name": "lever",
+  "from": "Wingtip <no-reply@hire.lever.co>",
+  "subject": "Thank you for your application to Wingtip",
+  "text": "Hi Sam,\n\nThank you for your interest in Wingtip! We wanted to let you know we received your application for Staff Software Engineer, and we are delighted that you would consider joining our team.\n\nOur team will review your application and be in touch if your qualifications match our needs for the role.\n\nWingtip",
+  "want": {
+   "company": "Wingtip",
+   "title": "Staff Software Engineer",
+   "via": "Lever"
+  }
+ },
+ {
+  "name": "workday",
+  "from": "Litware <litware@myworkday.com>",
+  "subject": "Thank you for applying",
+  "text": "Dear Sam,\n\nThank you for your interest in Litware. We have received your application for the position of R0012345 Finance Manager, Treasury.\n\nYou can check the status in your candidate home.\nhttps://litware.wd3.myworkdayjobs.com/en-US/External/job/Madrid/Finance-Manager--Treasury_R0012345\n\nLitware Talent Acquisition",
+  "want": {
+   "company": "Litware",
+   "title": "Finance Manager, Treasury",
+   "req": "R0012345",
+   "via": "Workday"
+  }
+ },
+ {
+  "name": "smartrecruiters",
+  "from": "Proseware <notification@smartrecruiters.com>",
+  "subject": "Thank you for applying to Proseware",
+  "text": "Dear Sam,\n\nThank you for submitting your application for the position of Sr. Marketing Manager at Proseware (Ref: REF01234W).\n\nWe will review your profile shortly.",
+  "want": {
+   "company": "Proseware",
+   "title": "Sr. Marketing Manager",
+   "req": "REF01234W",
+   "via": "SmartRecruiters"
+  }
+ },
+ {
+  "name": "rippling",
+  "from": "Adatum <no-reply@ats.rippling.com>",
+  "subject": "Thank you for applying to Adatum",
+  "text": "Hi Sam,\n\nThank you for applying to Adatum! We have received your application for Operations Lead - Madrid. Our team is reviewing applications and will reach out if there is a match.\n\nIf you are not selected for this role, we encourage you to apply again.",
+  "want": {
+   "company": "Adatum",
+   "title": "Operations Lead - Madrid",
+   "via": "Rippling"
+  }
+ },
+ {
+  "name": "employer",
+  "from": "noreply@mail.woodgrove.jobs",
+  "subject": "Thank you for Applying to Woodgrove!",
+  "text": "Hi Sam,\n\nThanks for applying to Woodgrove! We've received your application for the Senior Product Manager, Pricing, Retail (ID: 2004567) position.\n\nWhat happens next? If we decide to move forward with your application, our Recruiting team will reach out to you.",
+  "want": {
+   "company": "Woodgrove",
+   "title": "Senior Product Manager, Pricing, Retail",
+   "req": "2004567",
+   "via": "Employer email"
+  }
+ },
+ {
+  "name": "employer-subject",
+  "from": "lucerne <notification@lucernegroup.com>",
+  "subject": "Thank you for your application with ​lucerne​ - Sr. Product Designer - Mobile",
+  "text": "Hello Sam,\n\nWe are happy you applied. Our recruiters will be in touch about this role.",
+  "want": {
+   "company": "lucerne",
+   "title": "Sr. Product Designer - Mobile"
+  }
+ },
+ {
+  "name": "employer-labels",
+  "from": "Careers <careers@treyresearch.co.uk>",
+  "subject": "Application received",
+  "text": "Hello Sam,\n\nYour application has been submitted.\n\nJob title: Research Scientist\nCompany: Trey Research\nLocation: Oxford\nRequisition ID: 55821\nhttps://careers.treyresearch.co.uk/jobs/55821?utm_source=x&token=secret",
+  "want": {
+   "company": "Trey Research",
+   "title": "Research Scientist",
+   "location": "Oxford",
+   "req": "55821",
+   "url": "https://careers.treyresearch.co.uk/jobs/55821"
+  }
+ },
+ {
+  "name": "unclear-domain",
+  "from": "Hiring <jobs@mailer-example.net>",
+  "subject": "Thank you for applying to Fabrikam",
+  "text": "We received your application for the Product Designer role at Fabrikam. Our hiring team will review it.",
+  "want": {
+   "company": "Fabrikam",
+   "title": "Product Designer",
+   "doubt": "unclear sender"
+  }
+ },
+ {
+  "name": "free-mail",
+  "from": "Fabrikam HR <fabrikam.hr@gmail.com>",
+  "subject": "Application received",
+  "text": "We received your application for the Product Designer role at Fabrikam. Our hiring team will review it.",
+  "want": {
+   "company": "Fabrikam",
+   "doubt": "unclear sender"
+  }
+ },
+ {
+  "name": "reject-rippling",
+  "from": "Adatum <no-reply@ats.rippling.com>",
+  "subject": "Thank you for applying to Adatum - Operations Lead - Madrid",
+  "text": "Hi Sam,\n\nThank you for applying to Adatum. After reviewing your application, we have decided to move forward with other candidates whose experience more closely matches our needs.",
+  "want": null
+ },
+ {
+  "name": "reject-subject",
+  "from": "Fabrikam Hiring Team <notifications@careers.fabrikam.com>",
+  "subject": "Thank you for applying to Lead Product Manager! While we cannot move forward at this time...",
+  "text": "Hi Sam,\n\nThank you for your interest in Fabrikam.",
+  "want": null
+ },
+ {
+  "name": "reject-soft",
+  "from": "no-reply@us.greenhouse-mail.io",
+  "subject": "Thank you for applying to Fabrikam",
+  "text": "Hi Sam,\n\nThank you for applying for the Product Designer role at Fabrikam. We won't be moving forward with your application.",
+  "want": null
+ },
+ {
+  "name": "reject-gentle",
+  "from": "Wingtip <no-reply@hire.lever.co>",
+  "subject": "Thank you for your application",
+  "text": "Hi Sam,\n\nThank you for applying to Wingtip. The position has been filled. We wish you the best in your search.",
+  "want": null
+ },
+ {
+  "name": "reject-unfortunately",
+  "from": "Litware <litware@myworkday.com>",
+  "subject": "Your application to Litware",
+  "text": "Thank you for applying for the Finance Manager position. Unfortunately, you have not been selected.",
+  "want": null
+ },
+ {
+  "name": "interview",
+  "from": "Tailspin <no-reply@ashbyhq.com>",
+  "subject": "Thanks for applying to Tailspin",
+  "text": "Thanks for applying for the Data Analyst role. We would love to schedule a call. Please share your availability.",
+  "want": null
+ },
+ {
+  "name": "started",
+  "from": "noreply@mail.woodgrove.jobs",
+  "subject": "Keep track of your application",
+  "text": "You started your application for Product Manager. Finish your application today.",
+  "want": null
+ },
+ {
+  "name": "reset",
+  "from": "Litware Workday <litware@otp.workday.com>",
+  "subject": "Reset your password for your candidate account",
+  "text": "Click to reset your password.",
+  "want": null
+ },
+ {
+  "name": "referral",
+  "from": "Fabrikam Recruiting <noreply@fabrikam.com>",
+  "subject": "Thanks for accepting an invitation to apply to Fabrikam",
+  "text": "You can now apply to up to 3 jobs.",
+  "want": null
+ },
+ {
+  "name": "loan",
+  "from": "Bank <noreply@examplebank.com>",
+  "subject": "Thank you for your application",
+  "text": "We have received your application for a personal loan. We will be in touch.",
+  "want": null
+ },
+ {
+  "name": "linkedin-viewed",
+  "from": "LinkedIn <jobs-noreply@linkedin.com>",
+  "subject": "Your application was viewed by Northwind Pay",
+  "text": "Your application was sent to Northwind Pay\n\nSenior Product Manager, Payments\nNorthwind Pay\nLisbon, Portugal (Hybrid)\nView job: https://www.linkedin.com/comm/jobs/view/4000000001/?trackingId=abc\n\n---------------------------------------------------------\n\nApplied on January 4, 2027\nNow, take these next steps for more success\n\nSimilar jobs\n\nProduct Lead\nContoso Travel\nPorto\nView job: https://www.linkedin.com/comm/jobs/view/4000000002/\n",
+  "want": null
+ },
+ {
+  "name": "linkedin-alert",
+  "from": "LinkedIn <jobs-noreply@linkedin.com>",
+  "subject": "New jobs similar to Product Manager",
+  "text": "Product Manager\nNorthwind Pay\nLisbon\nView job: https://www.linkedin.com/comm/jobs/view/4000000009/",
+  "want": null
+ },
+ {
+  "name": "bare-thanks",
+  "from": "Fabrikam <no-reply@ashbyhq.com>",
+  "subject": "Thank you for applying to Fabrikam",
+  "text": "Hi Sam,\n\nThank you for applying for the Product Designer role at Fabrikam. We appreciate your interest.",
+  "want": {
+   "company": "Fabrikam",
+   "title": "Product Designer",
+   "doubt": "not clearly a confirmation"
+  }
+ }
+]
