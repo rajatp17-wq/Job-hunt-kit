@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, type Board, type Job, type Rules, type Settings } from './config';
 import { clearRescore, showRun, syncTab, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
@@ -93,7 +93,9 @@ export class Kit {
       const st = this.env.get<TabState>('tabState');
       this.syncing = true;
       try {
-        const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+        const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p), { settings: this.settings() }, (p) => {
+          const s = parseSettings(p, this.settings()); this.env.set('settings', s); return s;
+        });
         if (next !== st) this.env.set('tabState', next);
         return next.error || '';
       } catch (e) { return 'Settings tab unavailable: ' + clean((e as Error).message, 150); }

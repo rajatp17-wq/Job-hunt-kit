@@ -670,7 +670,7 @@ test('tracker matching and rechecks', () => {
 });
 
 test('configured level, language and place rules', () => {
-  const base = parseRules({ ...RULES, locations: ['India', 'Europe'], seniority: ['senior', 'lead'], seniorityFlexible: true,
+  const base = parseRules({ ...RULES, seniority: ['senior', 'lead'], seniorityFlexible: true,
     juniorYearsMax: 9, openYearsNeedSenior: true, flexibleLeveling: true, languagePreference: 'strong', languages: ['English'],
     locations: ['India', 'Europe', 'Singapore'], homePlaces: ['India'], specialistGap: 'keep', minPay: { amount: 6000, currency: 'USD', period: 'month' },
     levelRules: ['place=India|title=senior product manager|not=lead, group|action=below', 'company=Xendit|title=product manager|not=senior, lead, staff, director|action=far below'] });
@@ -698,4 +698,44 @@ test('configured level, language and place rules', () => {
   assert.throws(() => parseRules({ ...RULES, specialistGap: 'maybe' }));
   assert.throws(() => parseSettings({ model: 'grok-9' }, DEFAULT_SETTINGS));
   assert.equal(parseSettings({ model: 'grok-4.6', reasoningEffort: 'high' }, DEFAULT_SETTINGS).model, 'grok-4.6');
+});
+
+test('regional match bars and closed year ranges', () => {
+  assert.equal(DEFAULT_RULES.homePlaces.length, 0); assert.equal(DEFAULT_RULES.relaxedMatchPlaces.length, 0);
+  const loose = applyFindings(parseScore(JSON.stringify({ domainFit: 'adjacent', workOverlap: 'some', requirements: 'met', preference: 'none', reason: 'Match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), parseRules(RULES), J({ location: 'Milan', description: 'Requirements\nPayments experience' }));
+  assert.equal(loose.out, '');
+  assert.equal(DEFAULT_RULES.juniorYearsMax, 0); assert.equal(DEFAULT_SETTINGS.model, 'grok-4.20-0309-non-reasoning');
+  const bars = parseRules({ ...RULES, locations: ['India', 'Europe', 'Singapore', 'Dubai', 'Bangkok'], seniority: ['senior', 'lead'], seniorityFlexible: true,
+    juniorYearsMax: 8, openYearsNeedSenior: false, flexibleLeveling: true, homePlaces: ['India'],
+    relaxedMatchPlaces: ['Dubai', 'Abu Dhabi', 'Southeast Asia'],
+    levelRules: ['place=India|title=senior product manager|not=lead, group|action=below'] });
+  const job = (o: Partial<Job>) => J({ title: 'Senior Product Manager', description: 'Requirements\nPayments experience', ...o });
+  const score = (domainFit: string, workOverlap: string, o: Partial<Job> = {}) => applyFindings(parseScore(JSON.stringify({
+    domainFit, workOverlap, requirements: 'met', preference: 'none', reason: 'Match', gaps: '', company: '', violates: '',
+    levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), bars, job(o));
+
+  assert.match(score('close', 'some', { location: 'Milan' }).out, /closer experience match/);
+  assert.match(score('close', 'most', { location: 'Lisbon' }).out, /^$/);
+  assert.match(score('adjacent', 'most', { location: 'London' }).out, /closer experience match/);
+  assert.equal(score('close', 'some', { location: 'Dubai' }).out, '');
+  assert.equal(score('close', 'some', { location: 'Abu Dhabi' }).out, '');
+  assert.equal(score('close', 'some', { location: 'Singapore' }).out, '');
+  assert.equal(score('close', 'some', { location: 'Bangkok' }).out, '');
+  assert.match(score('adjacent', 'some', { location: 'Singapore' }).out, /close domain match/);
+  assert.equal(score('adjacent', 'some', { location: 'Bengaluru' }).out, '');
+  assert.equal(score('weak', 'general', { location: 'Mumbai' }).out, '');
+  assert.match(score('close', 'some', { location: 'Milan' }).out, /closer experience match/);
+
+  const years = (description: string, title = 'Senior Product Manager', location = 'Bengaluru') =>
+    evaluate(job({ title, location, description }), bars);
+  assert.match(years('Requirements\n4-6 years required').why || '', /4-6 years/);
+  assert.match(years('Requirements\n6-8 years of product experience').why || '', /6-8 years/);
+  assert.equal(years('Requirements\n6-9 years of product experience').ok, true);
+  assert.equal(years('Requirements\n6+ years of product experience').ok, true);
+  assert.equal(years('Requirements\nAt least 6 years of product experience').ok, true);
+  assert.equal(years('Own payments products.', 'Product Manager, 3-5 years').ok, true);
+  const indiaSenior = score('core', 'same', { location: 'Bengaluru', description: 'Requirements\nPayments experience' });
+  assert.ok(!indiaSenior.out && indiaSenior.score < 80);
+  assert.match(years('Requirements\n4-6 years required', 'Senior Product Manager', 'Bengaluru').why || '', /4-6 years/);
+  assert.equal(evaluate(job({ location: 'Milan', description: 'Requirements\n4-6 years required' }), parseRules({ ...RULES, juniorYearsMax: 0 })).ok, true);
 });
