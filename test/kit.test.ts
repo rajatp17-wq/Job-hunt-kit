@@ -1,3 +1,4 @@
+import { FIELDS, show } from '../src/sheetcfg';
 import { applyFindings, parseScore } from '../src/model';
 import { parseRates, parseShared, refresh, DEFAULTS_URL } from '../src/defaults';
 import { levelOf, tune } from '../src/match';
@@ -208,9 +209,9 @@ test('apps script bundle against stubbed services', () => {
     const d: any[][] = [];
     const vals = (r: number, c: number, nr: number, nc: number) => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => d[r - 1 + i]?.[c - 1 + j] ?? ''));
     const s: any = { d, getName: () => name, setName: (n: string) => { name = n; return s; }, getLastRow: () => d.length, getLastColumn: () => Math.max(0, ...d.map((r) => r.length)),
-      getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {},
+      getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {}, setColumnWidth() {}, getSheetId: () => 7,
       getDataRange: () => s.getRange(1, 1, d.length, s.getLastColumn()),
-      getRange: (r: number, c: number, nr = 1, nc = 1) => ({ getValues: () => vals(r, c, nr, nc), getDisplayValues: () => vals(r, c, nr, nc), setDataValidation() {},
+      getRange: (r: number, c: number, nr = 1, nc = 1) => ({ setFontWeight() {}, setWrap() {}, setFontColor() {}, setNumberFormat() {}, insertCheckboxes() { return this; }, getValues: () => vals(r, c, nr, nc), getDisplayValues: () => vals(r, c, nr, nc), setDataValidation() {},
         setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues: (v: any[][]) => v.forEach((row, i) => { d[r - 1 + i] = [...row]; }) }) };
     return s;
   };
@@ -249,6 +250,7 @@ test('apps script bundle against stubbed services', () => {
   assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link']); assert.equal(jobsTab[1][6], 79);
   books.book0.getSheetByName('Jobs').d.forEach((r: any[], i: number) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
   assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
+  assert.match(ctx.api('state').settingsUrl, /#gid=7$/); assert.equal(books.book0.getSheetByName('Settings').d[3][3], 'titles');
   ctx.api('shadow', { on: false });
   assert.equal(post({ action: 'applied', token, ref: b.picked[0].ref }).ok.tracker, 'added');
   ctx.api('stop'); assert.equal(triggers.length, 0);
@@ -451,4 +453,51 @@ test('cross-source dedupe and per-company cap', () => {
   w.env.saveJobs([{ ...g, ref: 'J99', job: { ...g.job, id: 'linkedin:99', url: 'https://l.test/99', source: 'linkedin', verified: false, location: 'Spain' } }]);
   w.kit.rescore();
   assert.equal(w.jobs().find((j) => j.ref === 'J99')!.reason, 'duplicate'); assert.equal(w.calls, 6);
+});
+
+test('settings tab', () => {
+  const w = world();
+  let rows: string[][] = [];
+  const row = (k: string) => rows.find((r) => r[3] === k)!;
+  const val = (k: string) => row(k)[1];
+  const edit = (k: string, v: string) => { row(k)[1] = v; };
+  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; } });
+  assert.deepEqual(FIELDS.map((f) => f[0]).sort(), Object.keys(DEFAULT_RULES).sort());
+  assert.equal(w.kit.syncSettings(), ''); assert.equal(val('titles'), 'product manager, product lead'); assert.equal(val('minPay'), '80000 EUR per year');
+  assert.ok(!/test-key|usdPerDay|shadow|apiKey/i.test(JSON.stringify(rows)));
+  w.kit.syncSettings(); assert.equal(w.kit.rules().v, 1);
+
+  edit('languages', 'English, French'); edit('minPay', '5,000 USD / month, firm'); edit('workAuth', 'none'); edit('seniorityFlexible', 'FALSE');
+  w.kit.tick();
+  const r = w.kit.rules().rules;
+  assert.deepEqual([r.languages, r.minPay!.amount, r.minPay!.flexible, r.workAuth, r.seniorityFlexible], [['English', 'French'], 5000, false, [], false]);
+  assert.equal(w.env.get<any>('run').v, 2);
+
+  edit('okayScore', 'lots'); edit('keywords', 'lending');
+  w.kit.preview();
+  assert.match(val('_status'), /Not applied.*Okay score/); assert.equal(val('keywords'), 'lending');
+  assert.deepEqual(w.kit.rules().rules.keywords, ['payments']);
+  assert.match((w.kit.sync({ action: 'status' }) as any).settingsError, /Okay score/);
+  assert.match(w.env.get<any>('preview').errors[0], /Settings tab/);
+  edit('okayScore', '60'); w.kit.syncSettings();
+  assert.deepEqual(w.kit.rules().rules.keywords, ['lending']); assert.match(val('_status'), /Up to date/);
+
+  edit('locations', 'Spain');
+  w.kit.setRules({ guidance: '=cmd()' });
+  assert.equal(val('guidance'), "'=cmd()"); assert.deepEqual(w.kit.rules().rules.locations, ['Spain']);
+  assert.equal(w.kit.rules().rules.guidance, '=cmd()');
+  edit('locations', 'Italy'); w.kit.setRules({ locations: ['France'] });
+  assert.equal(val('locations'), 'Italy'); assert.match(val('_status'), /also changed elsewhere/);
+  edit('locations', 'France'); assert.equal(w.kit.syncSettings(), '');
+  w.kit.sync({ action: 'revert_rules', confirmed: true }); assert.equal(val('locations'), 'Spain');
+
+  const before = w.calls; edit('_rescore', 'TRUE');
+  assert.equal(w.kit.tick(), 'done'); assert.ok(w.calls > before); assert.equal(val('_rescore'), 'FALSE');
+  assert.equal(w.kit.tick(), 'idle');
+
+  w.kit.setRules({ locations: ['Lisbon, Portugal', 'Rome'], boards: [{ kind: 'lever', slug: 'acme', company: 'Acme', eu: true }], minPay: { amount: 100, currency: 'USD', period: 'month', margin: 0.07 } });
+  const saved = w.kit.rules();
+  w.env.set('tabState', { v: saved.v, vals: Object.fromEntries(FIELDS.map(([k]) => [k, '~'])) });
+  assert.equal(w.kit.syncSettings(), ''); assert.deepEqual(w.kit.rules().rules, saved.rules); assert.equal(show('locations', saved.rules), 'Lisbon, Portugal; Rome');
+  rows = []; w.kit.syncSettings(); assert.equal(val('locations'), 'Lisbon, Portugal; Rome');
 });

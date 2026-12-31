@@ -237,6 +237,137 @@ var Kit = (() => {
     return hi >= lo && y >= 1e4 && y <= 15e5 ? { min: lo, max: hi, currency: c, period } : void 0;
   }
 
+  // src/sheetcfg.ts
+  var L = "Separate with commas.";
+  var FIELDS = [
+    ["titles", "Job titles", `A job must contain one of these phrases. ${L}`],
+    ["seniority", "Levels", "Any of: intern, junior, mid, senior, lead, director, executive. Blank means any."],
+    ["locations", "Locations", `Cities, countries or regions. ${L} Blank means anywhere.`],
+    ["remote", "Remote jobs", "any, from (only from the places below) or none."],
+    ["remoteFrom", "Remote from", `Where you can work remotely. ${L}`],
+    ["excludeCompanies", "Excluded companies", L],
+    ["excludeKeywords", "Excluded keywords", `Skips jobs with these in the title or company. ${L}`],
+    ["excludeTitles", "Excluded title words", L],
+    ["workAuth", "Countries needing no visa", `${L} "none" if you need sponsorship everywhere, "off" to ignore visas.`],
+    ["languages", "Working languages", `${L} Blank lets the AI infer them.`],
+    ["guidance", "Preferences", "Plain sentences on what you want and what to avoid."],
+    ["scoringNotes", "Extra scoring notes", "Optional instructions for how the AI scores."],
+    ["keywords", "Boost keywords", `These rank jobs higher. ${L}`],
+    ["minPay", "Minimum pay", 'Like "90000 EUR per year" or "6000 USD per month". Add ", firm" to never go below, or ", 10% below ok". Blank for none.'],
+    ["maxPerCompany", "Max roles per company", "Per briefing. 0 means no limit."],
+    ["strongScore", "Strong score", "Minimum score for Strong (50-100)."],
+    ["okayScore", "Okay score", "Minimum score for Okay (30-95). Lower it for more results."],
+    ["profile", "Profile summary", "A few sentences about your experience."],
+    ["seniorityFlexible", "Allow one level off", "yes or no."],
+    ["flexibleLocations", "Backup locations", `Places you would consider for a great role. ${L}`],
+    ["maxStrong", "Max Strong roles", "Per briefing (1-20)."],
+    ["minBriefing", "Fill briefing up to", "Add Okay roles until this many (0-15)."],
+    ["maxWorthALook", "Max Worth a look roles", "Per briefing (0-5)."],
+    ["boards", "Watched company boards", 'Like "lever/acme Acme". Separate with semicolons.'],
+    ["useDirectory", "Scan built-in boards", "yes or no."],
+    ["boardsPerDay", "Boards per day", "0-300."],
+    ["locationAliases", "Location aliases", 'Like "nyc=new york". Separate with commas.'],
+    ["seniorityWords", "Level words", 'Like "guru=lead". Separate with commas.']
+  ];
+  var HEAD = ["Setting", "Value", "Help", "Key"];
+  var TEXT = ["guidance", "scoringNotes", "profile"];
+  var join = (a) => a.join(a.some((x) => x.indexOf(",") >= 0) ? "; " : ", ");
+  var split = (s) => s.split(/[;\n]/.test(s) ? /[;\n]/ : ",").map((x) => x.trim()).filter(Boolean);
+  var tidy = (s) => String(s != null ? s : "").replace(/\r\n/g, "\n").trim().replace(/^'(?=\s*[=+\-@＝＋－＠])/, "");
+  function show(k, r) {
+    const v = r[k];
+    if (k === "workAuth") return v === null ? "off" : v.length ? join(v) : "none";
+    if (k === "minPay") return v ? `${v.amount} ${v.currency} per ${v.period}${!v.flexible ? ", firm" : v.margin !== 0.15 ? `, ${+(v.margin * 100).toFixed(2)}% below ok` : ""}` : "";
+    if (k === "boards") return v.map((b2) => `${b2.kind}/${b2.slug}${b2.eu ? "@eu" : ""} ${b2.company}`).join("; ");
+    if (Array.isArray(v)) return join(v);
+    if (typeof v === "boolean") return v ? "yes" : "no";
+    return String(v);
+  }
+  function read(k, s) {
+    const d = DEFAULT_RULES[k], low = s.toLowerCase();
+    if (TEXT.indexOf(k) >= 0) return s;
+    if (k === "remote") return low;
+    if (k === "workAuth") return !s || low === "off" ? null : low === "none" ? [] : split(s);
+    if (k === "minPay") {
+      if (!s || low === "none") return null;
+      const m = s.replace(/(\d),(?=\d{3})/g, "$1").match(/^(\d+(?:\.\d+)?)\s*([a-z]{3})\s*(?:per|a|\/)\s*(year|month)\s*(?:,\s*(?:(firm)|(\d+(?:\.\d+)?)\s*%\s*below(?:\s*ok)?))?$/i);
+      if (!m) throw new Error('use a format like "90000 EUR per year"');
+      return { amount: +m[1], currency: m[2], period: m[3].toLowerCase(), flexible: !m[4], margin: m[5] ? +m[5] / 100 : 0.15 };
+    }
+    if (k === "boards") return s.split(/[;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const m = x.match(/^(\w+)\/([^\s@]+)(@eu)?(?:\s+(.+))?$/);
+      if (!m) throw new Error(`"${x}" should look like "lever/acme Acme"`);
+      return { kind: m[1].toLowerCase(), slug: m[2], company: m[4] || m[2], eu: !!m[3] };
+    });
+    if (Array.isArray(d)) return split(s);
+    if (typeof d === "boolean") {
+      if (/^(yes|true|on)$/.test(low)) return true;
+      if (/^(no|false|off)$/.test(low)) return false;
+      throw new Error("use yes or no");
+    }
+    if (!/^\d+$/.test(s)) throw new Error("use a whole number");
+    return +s;
+  }
+  var label = (k) => FIELDS.find((f) => f[0] === k)[1];
+  var named = (msg) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, "g"), n), msg.replace(/^Invalid config: /, ""));
+  var cells = (rows) => {
+    const o = {};
+    rows.forEach((r, i) => {
+      if (r[3]) o[r[3]] = { i, v: tidy(r[1]) };
+    });
+    return o;
+  };
+  var wantsRescore = (rows) => {
+    var _a;
+    return /^(true|yes)$/i.test(((_a = cells(rows)._rescore) == null ? void 0 : _a.v) || "");
+  };
+  function clearRescore(tab, note = "") {
+    const c = cells(tab.read());
+    if (c._rescore) tab.set(c._rescore.i, "FALSE");
+    if (note && c._status) tab.set(c._status.i, escCell(clean(note, 400)));
+  }
+  function syncTab(tab, st, cur, apply) {
+    if (!cur.v) return st || { v: 0, vals: {} };
+    const rows = tab.read(), c = cells(rows);
+    const present = FIELDS.some(([k]) => c[k]);
+    let next = cur;
+    if (st && st.v && present) {
+      try {
+        const patch = {};
+        for (const [k] of FIELDS) {
+          if (!c[k] || st.vals[k] === void 0 || c[k].v === st.vals[k]) continue;
+          const now = tidy(show(k, cur.rules));
+          if (c[k].v === now) continue;
+          if (st.base && st.base[k] !== void 0 && st.base[k] !== now) throw new Error(`${label(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
+          try {
+            patch[k] = read(k, c[k].v);
+          } catch (e) {
+            throw new Error(`${label(k)}: ${e.message}`);
+          }
+        }
+        if (Object.keys(patch).length) next = apply(patch);
+        else if (next.v === st.v && !st.error && FIELDS.every(([k]) => c[k])) return st;
+      } catch (e) {
+        const error = clean(named(e.message), 300);
+        if (error !== st.error && c._status) tab.set(c._status.i, escCell(`Not applied, still using earlier settings. ${error}.`));
+        return { ...st, error };
+      }
+    }
+    const out = [
+      HEAD,
+      ["Status", `Up to date (version ${next.v})`, "Edits apply within 15 minutes while live, or at the next run.", "_status"],
+      ["Rescore now", wantsRescore(rows) ? "TRUE" : "FALSE", "Tick to rescore recent jobs within 15 minutes. Uses your daily budget.", "_rescore"],
+      ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k])
+    ];
+    tab.write(out.map((r) => r.map((x, i) => i === 1 && r[3] === "_rescore" ? x : escCell(x))));
+    const back = cells(tab.read()), vals = {}, base = {};
+    for (const [k] of FIELDS) {
+      vals[k] = back[k] ? back[k].v : "";
+      base[k] = tidy(show(k, next.rules));
+    }
+    return { v: next.v, vals, base };
+  }
+
   // src/defaults.ts
   var RATES_URL = "https://open.er-api.com/v6/latest/USD";
   var DEFAULTS_URL = "https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/defaults.json";
@@ -888,11 +1019,11 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       payText: clean(pay, 80)
     };
   }
-  var split = (lines) => lines.map((l) => l.replace(/^[>\s]+/, "").trim()).filter(Boolean).reduce((a, l) => a.concat(l.split(/\s+[·•]\s+/)), []);
+  var split2 = (lines) => lines.map((l) => l.replace(/^[>\s]+/, "").trim()).filter(Boolean).reduce((a, l) => a.concat(l.split(/\s+[·•]\s+/)), []);
   function fromText(text) {
     const out = [];
     let block = [];
-    for (const line of split(text.split("\n"))) {
+    for (const line of split2(text.split("\n"))) {
       const m = line.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?\s]*-)?(\d{6,})/i);
       if (!m) {
         if (NOISE2.test(line)) {
@@ -915,7 +1046,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     const parts = htmlToText(marked).split(/@@JOB(\d+)@@/);
     const groups = [];
     for (let i = 1; i < parts.length; i += 2) {
-      const lines = split(parts[i + 1].split("\n"));
+      const lines = split2(parts[i + 1].split("\n"));
       const g = groups[groups.length - 1];
       if (g && g.id === parts[i]) g.lines.push(...lines);
       else groups.push({ id: parts[i], lines });
@@ -1100,6 +1231,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     constructor(env2) {
       this.env = env2;
       this.dir = DIRECTORY;
+      this.syncing = false;
     }
     prepare(rules) {
       const on = this.settings().sharedDefaults !== false, old = this.env.get("defaults");
@@ -1125,8 +1257,46 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         const cur = this.rules();
         const next = { v: cur.v + 1, at: this.env.now(), rules: parseRules(patch, replace ? DEFAULT_RULES : cur.rules) };
         this.env.set("rules", this.rulesLog().concat(next).slice(-10));
+        if (!this.syncing) this.syncSettings();
         return next;
       });
+    }
+    /** Two-way sync with the Settings tab. Returns the error for invalid edits, or ''. */
+    syncSettings() {
+      const tab = this.env.settingsTab;
+      if (!tab || !this.rules().v) return "";
+      return this.env.mutex(() => {
+        const st = this.env.get("tabState");
+        this.syncing = true;
+        try {
+          const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+          if (next !== st) this.env.set("tabState", next);
+          return next.error || "";
+        } catch (e) {
+          return "Settings tab unavailable: " + clean(e.message, 150);
+        } finally {
+          this.syncing = false;
+        }
+      });
+    }
+    sheetRescore() {
+      const tab = this.env.settingsTab;
+      if (!tab) return null;
+      this.syncSettings();
+      let t;
+      try {
+        t = tab();
+        if (!wantsRescore(t.read())) return null;
+        clearRescore(t);
+      } catch {
+        return null;
+      }
+      try {
+        return this.rescore();
+      } catch (e) {
+        clearRescore(t, "Rescore failed: " + e.message);
+        return "idle";
+      }
     }
     revertRules() {
       const l = this.rulesLog();
@@ -1184,8 +1354,10 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     tick() {
       if (this.stopped() || !this.env.get("live")) return "off";
       const run = this.env.get("run"), { day, hour } = this.today();
-      if (run && run.day === day && run.phase === "done") return this.watchdog(run);
-      if (run && run.day === day) return this.guarded(day);
+      if (run && run.day === day && run.phase !== "done") return this.guarded(day);
+      const asked = this.sheetRescore();
+      if (asked) return asked;
+      if (run && run.day === day) return this.watchdog(run);
       if (hour < this.settings().hour) return "idle";
       return this.guarded(day);
     }
@@ -1217,6 +1389,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       return "fallback";
     }
     newRun(preview = false) {
+      const bad = this.syncSettings();
       const { v, rules } = this.rules();
       if (!v) throw new Error("No rules saved yet");
       this.prepare(rules);
@@ -1238,7 +1411,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         calls: 0,
         v,
         stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 },
-        errors: [],
+        errors: bad ? ["Settings tab edits not applied: " + bad] : [],
         preview,
         filtered: {}
       };
@@ -1727,6 +1900,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     }
     // ---- sync endpoint ----
     sync(req) {
+      var _a;
       switch (req == null ? void 0 : req.action) {
         case "status": {
           const run = this.env.get("run"), l = this.ledger(), s = this.settings();
@@ -1736,6 +1910,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
             shadow: s.shadow !== false,
             hasKey: !!this.env.get("apiKey"),
             rulesVersion: this.rules().v,
+            settingsError: ((_a = this.env.get("tabState")) == null ? void 0 : _a.error) || void 0,
             lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
             spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || void 0 },
             caps: this.caps()
@@ -1753,10 +1928,12 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         case "later":
           return this.decide(req);
         case "get_rules":
+          this.syncSettings();
           return this.rules();
         case "set_rules":
         case "revert_rules": {
           if (req.confirmed !== true) throw new Error("Rule changes need user confirmation");
+          this.syncSettings();
           if (req.action === "set_rules" && req.version !== this.rules().v) throw new Error("Rules changed; fetch them again");
           const r = req.action === "set_rules" ? this.setRules(req.patch) : this.revertRules();
           return { version: r.v, appliesFrom: "next run" };
@@ -1809,7 +1986,8 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <button id="stop" onclick="call('stop')">Stop everything</button><button onclick="call('resume')">Resume</button>
 <section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
-<section><h2>2. Search config</h2><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></section>
+<section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
+<details id="adv"><summary>Advanced: raw config</summary><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></details></section>
 <section><h2>3. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
 <label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
 <label><input id="trash" type="checkbox"> Include Trash</label><br>
@@ -1831,7 +2009,8 @@ function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e
 var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
 $('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
-if(first||fill){$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
+$('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
+if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
 $('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
 $('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
 $('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
@@ -1844,7 +2023,7 @@ load();
 
   // src/gas.ts
   var props = () => PropertiesService.getUserProperties();
-  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults"];
+  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults", "tabState"];
   var CHUNK = 4e4;
   var book;
   function sheet(name, head) {
@@ -1891,6 +2070,33 @@ load();
       lock.releaseLock();
     }
   }
+  function settingsSheet() {
+    stateSheet();
+    let sh = book.getSheetByName("Settings");
+    if (!sh) {
+      sh = book.insertSheet("Settings", 0);
+      sh.setFrozenRows(1);
+      sh.setColumnWidth(1, 200);
+      sh.setColumnWidth(2, 420);
+      sh.setColumnWidth(3, 420);
+      sh.getRange("A1:D1").setFontWeight("bold");
+      sh.getRange("B:C").setWrap(true);
+      sh.getRange("D:D").setFontColor("#999999");
+    }
+    return sh;
+  }
+  var settingsTab = () => {
+    const sh = settingsSheet();
+    return {
+      read: () => sh.getDataRange().getDisplayValues(),
+      set: (r, v) => sh.getRange(r + 1, 2).setValue(v === "FALSE" ? false : v),
+      write: (rows) => {
+        sh.getRange(4, 2, rows.length - 3, 1).setNumberFormat("@");
+        sh.getRange(1, 1, rows.length, 4).setValues(rows);
+        sh.getRange(3, 2).insertCheckboxes().setValue(rows[2][1] === "TRUE");
+      }
+    };
+  };
   var rowOf = {};
   var owner = () => props().getProperty("owner") || Session.getEffectiveUser().getEmail();
   function body(part, out) {
@@ -2002,7 +2208,8 @@ load();
     },
     mutex,
     sleep: (ms) => Utilities.sleep(ms),
-    provider: PROVIDERS.grok
+    provider: PROVIDERS.grok,
+    settingsTab
   };
   var kit = new Kit(env);
   function guard() {
@@ -2070,14 +2277,16 @@ load();
     state: () => {
       const fresh = !env.get("settings");
       if (fresh) setup();
-      const id = props().getProperty("settingsSheet");
+      kit.syncSettings();
+      const id = props().getProperty("settingsSheet"), tab = book && book.getSheetByName("Settings");
       return {
         ...kit.sync({ action: "status" }),
         settings: kit.settings(),
         rules: kit.rules().rules,
         owner: owner(),
         fresh,
-        dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : ""
+        dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : "",
+        settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : ""
       };
     },
     saveKey: (a) => {

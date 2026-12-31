@@ -8,7 +8,8 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <button id="stop" onclick="call('stop')">Stop everything</button><button onclick="call('resume')">Resume</button>
 <section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
-<section><h2>2. Search config</h2><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></section>
+<section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
+<details id="adv"><summary>Advanced: raw config</summary><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></details></section>
 <section><h2>3. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
 <label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
 <label><input id="trash" type="checkbox"> Include Trash</label><br>
@@ -30,7 +31,8 @@ function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e
 var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
 $('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
-if(first||fill){$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
+$('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
+if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
 $('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
 $('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
 $('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
