@@ -14,6 +14,13 @@ export const htmlToText = (h: string) => decode(h
 /** Single-line, length-capped plain text with control and bidi characters removed. */
 export const clean = (v: unknown, max = 200) => String(v ?? '')
   .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Like clean, but cuts at a word boundary. */
+export const clip = (v: unknown, max: number) => {
+  const s = clean(v, 100000);
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1), i = cut.lastIndexOf(' ');
+  return (i > max / 2 ? cut.slice(0, i) : cut).replace(/[\s,;:.\-–]+$/, '') + '…';
+};
 export const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Neutralise spreadsheet formulas. */
 export const escCell = (v: unknown) => { const s = String(v ?? ''); return /^[\s]*[=+\-@\t\r＝＋－＠]/.test(s) || /^[\t\r]/.test(s) ? "'" + s : s; };

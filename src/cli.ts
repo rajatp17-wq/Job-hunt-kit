@@ -1,8 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { DIRECTORY, parseRules, parseSettings, DEFAULT_SETTINGS } from './config';
-import { dataDir, prefs } from './prefs';
+import { evalRules, filtered, outcome, passes, type EvalCase, type EvalSet } from './eval';
+import { buildPrompt, grok, PROMPT_VERSION } from './model';
+import { evaluate, tune } from './match';
+import { dataDir, fromMarkdown, prefs, privateFile } from './prefs';
 import { feedUrl, parseFeed } from './sources';
 
 const HELP = `jobkit <command>
@@ -20,6 +24,8 @@ const HELP = `jobkit <command>
   set-rules <version> <patch.json> --confirmed
   revert-rules --confirmed
   smoke [slug]               fetch one public board
+  eval [--config <path>] [--cases <file>] [--offline]
+                             score the eval set live (needs XAI_API_KEY); --config uses a private candidate
 Needs JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
 
 async function sync(body: object) {
@@ -33,6 +39,55 @@ async function sync(body: object) {
   return d.ok;
 }
 const json = (f?: string) => { if (!f) throw new Error('Missing file'); return JSON.parse(readFileSync(resolve(dataDir(), f), 'utf8')); };
+
+async function runEval(a: string[]) {
+  let offline = false, cfg = '', file = '';
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--offline') offline = true;
+    else if (a[i] === '--config' && a[i + 1]) cfg = a[++i];
+    else if (a[i] === '--cases' && a[i + 1]) file = resolve(a[++i]);
+    else throw new Error('Usage: eval [--config <private config.json>] [--cases <file>] [--offline]');
+  }
+  const custom = !!file;
+  file = file || fileURLToPath(new URL('../eval/cases.json', import.meta.url));
+  if (!existsSync(file)) throw new Error('Eval file not found: ' + file);
+  const key = (process.env.XAI_API_KEY || '').trim();
+  if (!offline && !key) throw new Error('Set XAI_API_KEY to run the eval live, or pass --offline to use the canned replies');
+  const set: EvalSet = JSON.parse(readFileSync(file, 'utf8'));
+  let r;
+  if (cfg) {
+    const f = privateFile(cfg), text = readFileSync(f, 'utf8');
+    if (/\.md$/i.test(f)) r = fromMarkdown(text);
+    else { let c; try { c = JSON.parse(text); } catch { throw new Error('Config is not valid JSON'); } r = parseRules(c.rules || c); }
+  } else r = evalRules(set);
+  tune(r.locationAliases, r.seniorityWords);
+  const graded = (c: EvalCase) => !!c.expect?.length && (!cfg || custom);
+  let usd = 0, ok = 0, total = 0, errors = 0;
+  const lines: string[] = [];
+  for (const c of set.cases) {
+    let o;
+    try {
+      let reply = JSON.stringify(c.sample || {});
+      if (!offline && !filtered(c, r)) {
+        const q = buildPrompt(c.job, r, evaluate(c.job, r).miss), req = grok.request(key, q.system, q.user);
+        const res = await fetch(req.url, { method: 'POST', headers: { ...req.headers, 'content-type': 'application/json' }, body: req.body, signal: AbortSignal.timeout(90000) });
+        const body = await res.text();
+        if (res.status !== 200) { const kind = grok.classify({ status: res.status, body }); if (kind !== 'retry') throw new Error(`fatal: model API ${kind} (HTTP ${res.status})`); throw new Error('HTTP ' + res.status); }
+        const u = grok.parse(body); reply = u.text; if (isFinite(u.cost)) usd += u.cost;
+      }
+      o = outcome(c, r, reply);
+    } catch (e) {
+      if (/^fatal:/.test((e as Error).message)) throw e;
+      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '' };
+    }
+    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
+    if (graded(c)) { const pass = passes(c, o.got); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${tail}`); }
+    else lines.push(`${c.name} [${c.job.title}, ${c.job.company}]: ${got}${tail}`);
+  }
+  if (ok < total || errors) process.exitCode = 1;
+  const sum = total ? `${ok}/${total} passed` : `${set.cases.length} scored with your config${errors ? `, ${errors} failed` : ''}`;
+  return lines.join('\n') + `\n${sum} (${PROMPT_VERSION}, ${offline ? 'offline' : `${grok.model}, $${usd.toFixed(3)}`})`;
+}
 
 async function main([cmd, ...a]: string[]) {
   const confirmed = a.includes('--confirmed');
@@ -55,6 +110,7 @@ async function main([cmd, ...a]: string[]) {
     case 'push-prefs': return prefs(dataDir(), sync).push(confirmed);
     case 'set-rules': return sync({ action: 'set_rules', version: Number(a[0]), patch: json(a[1]), confirmed });
     case 'revert-rules': return sync({ action: 'revert_rules', confirmed });
+    case 'eval': return runEval(a);
     case 'smoke': {
       const b = DIRECTORY.find((x) => x.slug === (a[0] || 'xendit'));
       if (!b) throw new Error('Unknown board');

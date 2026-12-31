@@ -62,6 +62,7 @@ const settingsTab = () => {
   return {
     read: () => sh.getDataRange().getDisplayValues(),
     set: (r: number, v: string) => sh.getRange(r + 1, 2).setValue(v === 'FALSE' ? false : v),
+    add: (r: number, cells: string[]) => { sh.getRange(r + 1, 2).setNumberFormat('@'); sh.getRange(r + 1, 1, 1, 4).setValues([cells]); },
     write: (rows: string[][]) => {
       sh.getRange(4, 2, rows.length - 3, 1).setNumberFormat('@'); // keep typed values as text
       sh.getRange(1, 1, rows.length, 4).setValues(rows);
@@ -86,7 +87,7 @@ const toRes = (r: any): Res => ({ status: r.getResponseCode(), body: r.getConten
 
 const env: Env = {
   now: () => Date.now(),
-  local: (ms, tz) => { const [day, hour] = Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd HH').split(' '); return { day, hour: +hour }; },
+  local: (ms, tz) => { const [day, hour, min] = Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd HH mm').split(' '); return { day, hour: +hour, min: +min || 0 }; },
   get(k) {
     if (IN_SHEET.indexOf(k) < 0) { const v = props().getProperty(k); return v === null ? null : JSON.parse(v); }
     const row = stateSheet().getDataRange().getValues().find((r: any[]) => r[0] === k);
@@ -203,7 +204,7 @@ const actions: Record<string, (a: any) => unknown> = {
   state: () => {
     const fresh = !env.get('settings');
     if (fresh) setup();
-    kit.syncSettings();
+    kit.syncSettings(); kit.checkIn();
     const id = props().getProperty('settingsSheet'), tab = book && book.getSheetByName('Settings');
     return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh,
       dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '', settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : '' };
@@ -222,6 +223,7 @@ const actions: Record<string, (a: any) => unknown> = {
     if (c.tracker) actions.mapTracker(c.tracker);
     kit.setRules(c.rules || c, true);
     saveSettings({ ...s, tracker: kit.settings().tracker });
+    kit.checkIn();
     return 'Config saved';
   },
   saveSettings: (a) => { saveSettings(parseSettings(a, kit.settings())); return 'Settings saved'; },
@@ -261,10 +263,17 @@ const actions: Record<string, (a: any) => unknown> = {
     ScriptApp.newTrigger('tick').timeBased().everyMinutes(15).create();
     env.set('killed', null); env.set('live', true);
     if (!env.get('liveAt')) env.set('liveAt', Date.now());
+    kit.checkIn();
     return 'Live. The first run starts within 15 minutes once the scheduled hour has passed.';
   },
-  stop: () => { env.set('killed', true); env.set('live', null); clearTriggers(); return 'Stopped. No runs or model calls until you resume.'; },
-  resume: () => { env.set('killed', null); return 'Resumed. Press Go live to restart the schedule.'; },
+  stop: () => { env.set('killed', true); env.set('live', null); clearTriggers(); kit.checkIn(); return 'Stopped. No runs or model calls until you resume.'; },
+  resume: () => {
+    env.set('killed', null);
+    // A kit that was never live stays off until the owner presses Go live.
+    if (env.get('liveAt') && kit.rules().v && env.get('apiKey')) { actions.goLive({}); return 'Resumed. The schedule is running again.'; }
+    kit.checkIn();
+    return 'Resumed. Press Go live when you are ready to start the schedule.';
+  },
 };
 
 export function api(action: string, arg: any) {

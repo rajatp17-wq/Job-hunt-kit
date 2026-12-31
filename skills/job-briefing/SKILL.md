@@ -13,5 +13,12 @@ Keep personal data in the private data directory (`node dist/jobkit.mjs data`). 
 5. If `weekly` is present, summarise spend and cap days, show the sampled rejects, and suggest at most one change.
 6. On an empty day with no problems, stay quiet. Extra roles beyond the per-company cap are in `more`.
 
+## Kit status from the sheet
+Without the CLI, or when asked whether the kit is running, read the `Settings` tab of `Job kit (private settings)` (`A1:D40`) and find the row whose column D is `_run`, normally row 32. Column B reads like `Live. Last check-in: 2027-01-04 08:15 Europe/Lisbon`. The state is `Live`, `Stopped` or `Not live`.
+- `Stopped`: tell the user to press **Resume** on the settings page, which restarts the schedule.
+- `Not live`: tell the user to press **Go live**.
+- `Live` with a check-in over an hour old: the schedule has likely stalled. Suggest pressing **Go live** again or checking Executions at script.google.com.
+Never edit that row.
+
 ## On request
 The scheduled morning briefing is the default. The user can also ask for it at any time. Run the same steps, which reread the latest results without starting a new scan. Say how old the results are (`ageHours`), include open tasks from earlier days, and reply even when there is nothing new.

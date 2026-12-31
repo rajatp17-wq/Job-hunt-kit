@@ -1,0 +1,564 @@
+{
+ "about": "Public job postings captured in December 2026, trimmed. The candidate is fictional. \"sample\" holds a canned model reply for offline tests.",
+ "rules": {
+  "profile": "Senior product manager with 8 years in payments and fintech. Owns card acquiring, checkout, local payment methods, payment provider integrations, reconciliation and a cross-border payments API platform for merchants. Earlier built a mobile banking app. Bachelor's degree in engineering. No experience with e-invoicing or tax compliance.",
+  "guidance": "Product management roles only. Best fit: payments and fintech. Open to adjacent fintech areas. Exclude non-product roles such as sales or operations, and gambling companies.",
+  "titles": [
+   "product manager"
+  ],
+  "keywords": [
+   "payments",
+   "fintech",
+   "checkout"
+  ],
+  "seniority": [
+   "senior",
+   "lead"
+  ],
+  "seniorityFlexible": false,
+  "locations": [
+   "Europe",
+   "Singapore",
+   "India"
+  ],
+  "excludeKeywords": [
+   "crypto",
+   "cryptocurrency",
+   "blockchain",
+   "web3"
+  ],
+  "workAuth": [
+   "Canada"
+  ],
+  "languages": [
+   "English"
+  ]
+ },
+ "cases": [
+  {
+   "name": "clear-target",
+   "why": "Senior payments API role. A general degree never counts as a gap.",
+   "expect": [
+    "strong"
+   ],
+   "job": {
+    "id": "ashby:859e5457-e5ec-4d78-9a83-e6a0eec270bc",
+    "source": "ashby",
+    "title": "Senior Product Manager, GTPN",
+    "company": "Airwallex",
+    "location": "SG - Singapore / Singapore",
+    "url": "https://jobs.ashbyhq.com/airwallex/859e5457-e5ec-4d78-9a83-e6a0eec270bc",
+    "description": "ABOUT AIRWALLEX\nAirwallex is the AI-native financial operating system for a real-time, intelligent economy. More than 675,000 businesses, including McLaren Racing, Qantas, SHEIN, and TikTok, use us, directly or through our platform partners, to run their financial operations or build and monetize financial products of their own.\nWe started in Melbourne in 2015 to build the infrastructure global commerce runs on. We're the regulated backbone behind global payments: not by accident, but by design. A decade plus, 85+ licenses, and a financial infrastructure spanning North America, Europe, the Middle East, and Asia-Pacific.\nWe're co-headquartered in San Francisco and Singapore, with more than 2,700 people across 27 offices. We hire builders with founder-level energy, people who move fast with good judgment, dig in with real curiosity, and make calls from first principles rather than waiting to be told what to do. Read our operating principles https://www.airwallex.com/en-us/operating-principles to see it in full.\nABOUT THE TEAM\nThe Product team at Airwallex is a group of passionate builders and problem-solvers who are obsessed with crafting customer-centric solutions that empower businesses to operate anywhere, anytime. We combine technical expertise with a deep understanding of our customers' needs to design and build unified, intuitive, and scalable products. As a team, we thrive in a collaborative and fast-paced environment, constantly iterating and pushing boundaries to deliver exceptional product experiences.\nWHAT YOU'LL DO\nAs a Senior Product Manager, GTPN (Global Treasury & Payment Network), you will drive complex, technically oriented product initiatives across our transfers and collections infrastructure and API platform. This role combines product ownership with strong technical orientation, particularly where success depends on platform capabilities, infrastructure, partner integrations, operational flows, and cross-team dependencies.\nYou will own the product problem, business outcomes, scope, prioritisation, and requirements, while partnering closely with engineering on technical strategy and implementation. This is a high-impact, strategic role with the opportunity to shape the future of global payments and financial infrastructure. This role is based in Singapore.\nRESPONSIBILITIES\n - Own the end-to-end product lifecycle for GTPN APIs and money movement infrastructure, from solutioning to delivery and ongoing optimization.\n - Develop and champion the strategic vision and roadmap for the platform, balancing long-term innovation with short-term business needs.\n - Engage directly with enterprise customers, developers, and partners to understand their needs, gather feedback, and validate product features.\n - Translate complex use cases into scalable, secure, and intuitive APIs in collaboration with engineering teams.\n - Lead cross-functional teams—including engineering, design, sales, compliance, and data science—to deliver impactful solutions.\n - Use data-driven methods to define and measure success metrics, prioritize requirements, and communicate plans and launches.\n - Represent GTPN in strategic conversations with senior stakeholders and enterprise partners.\n - Stay ahead of industry trends in payments, APIs, and financial technology, and leverage AI/ML where relevant to drive product innovation.\nWHO YOU ARE\nWe're looking for people who meet the minimum requirements for this role. The preferred qualifications are great to have, but are not mandatory.\nMINIMUM QUALIFICATIONS:\n - 5+ years of product management experience, with at least 2-3 years focused on platform/API products in fintech, payments, or financial infrastructure.\n - Proven track record of defining, building, and launching successful, scalable API-powered platforms or products.\n - Deep technical understanding of API design principles, security, and developer experience.\n - Experience considering both user requirements and commercial strategy to drive meaningful product growth.\n - Strong ability to manage trade-offs between long-term vision and short-term execution.\n - Excellent communication skills, with the ability to convey product strategy to both technical and non-technical audiences.\n - Comfortable working in data-driven, cross-functional teams in a fast-paced, global environment.\n - Bachelor’s degree in Computer Science, Engineering, or a related field.\n - Flexibility to work across multiple time zones and with global teams.\nPREFERRED QUALIFICATIONS:\n - Experience with global payment networks or banking partners.\n - Familiarity with OpenAPI/Swagger, Postman, GitHub, or API client tooling.\n - Hands-on experience as a developer is a plus.\n - Experience in hyper-growth startup environments, financial infrastructure, or technology.\n - Master’s degree in a relevant field.\n - Passion for solving complex problems at the intersection of finance, artificial intelligence, and technology platforms.\n - Exceptional English and Chinese communication skills are highly valued.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "Bachelor's degree in Computer Science",
+      "quote": "Bachelor’s degree in Computer Science, Engineering",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
+    "score": 90,
+    "reason": "Owns a cross-border payments API platform, the core of this role."
+   }
+  },
+  {
+   "name": "visa-silent",
+   "why": "No mention of visas. Refunds experience is only a bonus.",
+   "expect": [
+    "strong",
+    "okay"
+   ],
+   "job": {
+    "id": "greenhouse:8231902003",
+    "source": "greenhouse",
+    "title": "Product Manager Specialist | Refunds (Singapore)",
+    "company": "EBANX",
+    "location": "Singapore | Hybrid",
+    "url": "https://job-boards.greenhouse.io/ebanx/jobs/8231902003",
+    "description": "EBANX is one of the most successful fintechs to emerge from Latin America — and today, we are building a truly global payments company. Our mission has remained constant from day one: to unlock access and enable companies and consumers to participate in the digital economy, no matter where they are.\nWhat started as a bold vision has grown into a platform that connects some of the world’s largest digital businesses with customers across 21 of the fastest-growing markets. We operate where complexity exists — turning local challenges into global opportunities, and building the infrastructure that allows payments to move further, faster, and smarter.\nWe are a team of builders and problem-solvers. We think globally, act with curiosity, and believe diversity of thought is a competitive advantage.\nAs EBANX enters its next phase of hyper growth, we are looking for people who want to shape the future of payments, expand what’s possible, and help connect businesses and consumers across borders.\nLet’s build what’s next — together.\nAt EBANX’s Product team you don’t just create features. You develop user-centered solutions that transform the experience of millions of consumers and global companies. Every product decision you make has a real impact on the future of digital payments, combining strategic vision, innovation, and collaboration to make our work truly Out Of The Ordinary .\nWe are seeking a Product Manager Specialist to join our Product Experience team, based in Singapore, to lead the expansion of Refunds into new markets and payment methods. You will work directly with merchants and regional partners to understand what they need to issue refunds, track their status, and resolve issues when they arise. You will partner with Engineering, Design, Operations, Treasury, Reconciliation, and regional teams to build reliable refund experiences for customers and make refunds easier for merchants to manage. This is an individual contributor role with cross-functional leadership responsibilities.\nWhat your day-to-day will look like\nOwn the Refunds expansion strategy: Define and communicate which countries, payment methods, and providers to prioritize based on merchant demand, local payment behavior, business impact, and operational readiness.\nImprove the end-to-end refund experience: Work with merchants, Engineering, Design, Operations, Treasury, Reconciliation, and regional teams to improve how refunds are requested, processed, tracked, and reconciled across cards and local payment methods.\nMake trade-offs and drive delivery: Decide when to invest in shared capabilities and when a market needs a local solution. Align teams and senior stakeholders around those decisions, define launch criteria, and stay close to delivery.\nMeasure merchant and business outcomes: Combine merchant feedback with data by market, payment method, and provider. Track refund completion rates and times, adoption, support contacts, and manual work to decide what to improve, scale, or discontinue.\nMake future rollouts easier: Build reusable launch criteria, measurement standards, and playbooks for new refund routes. Share what works and coach other Product Managers so their teams can apply those practices independently.\nWhat you need to shine in this role\nProduct track record: Demonstrated success leading complex B2B product initiatives across multiple teams or markets, from discovery through launch and measurable results.\nPayments or fintech experience: Experience working through payment flows, provider integrations, and operational or regulatory constraints with technical and business partners.\nProduct judgment: Ability to frame ambiguous problems, combine merchant feedback with data, and explain the trade-offs behind investment decisions.\nStakeholder influence: Ability to align senior stakeholders, influence decisions without formal authority, and develop practices that other teams adopt.\nEnglish fluency: Professional fluency in English, with the ability to lead merchant conversations and explain complex trade-offs clearly.\nBonus points if you have\nPost-payment experience: Hands-on experience with refunds, reversals, disputes, or reconciliation.\nRegional payments expertise: Experience launching local payment methods or working with acquirers, processors, or wallet partners in Asian markets.\nIntegration development and troubleshooting: Technical knowledge of how to build integrations and diagnose integration issues.\nAI tools: Experience using AI tools in your day-to-day work.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "Sponsorship unconfirmed",
+    "company": "",
+    "violates": "No visa sponsorship",
+    "violatesQuote": "based in Singapore",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "refunds experience",
+      "quote": "Hands-on experience with refunds, reversals",
+      "basis": "contradicted",
+      "profileQuote": "No experience with e-invoicing"
+     }
+    ],
+    "score": 84,
+    "reason": "Local payment methods and provider integrations fit refunds expansion."
+   }
+  },
+  {
+   "name": "echoed-exclusions",
+   "why": "No excluded keyword appears. Years and level are not must-haves.",
+   "expect": [
+    "strong",
+    "okay"
+   ],
+   "job": {
+    "id": "greenhouse:8065034",
+    "source": "greenhouse",
+    "title": "Staff Product Manager, Connect",
+    "company": "Stripe",
+    "location": "N/A",
+    "url": "https://stripe.com/jobs/search?gh_jid=8065034",
+    "description": "Who we are\nAbout Stripe\nStripe is a financial infrastructure platform for businesses. Millions of companies—from the world’s largest enterprises to the most ambitious startups—use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to increase the GDP of the internet, and we have a staggering amount of work ahead. That means you have an unprecedented opportunity to put the global economy within everyone’s reach while doing the most important work of your career.\nAbout the Product - Connect Platform\nConnect is Stripe’s platform for businesses that serve other businesses. It gives platforms the infrastructure to represent the people and companies in their ecosystem, onboard and verify them, manage their accounts, accept payments, and pay them out - without building payments, compliance, or financial-services systems themselves. This is how businesses like Shopify can help entrepreneurs run and grow their businesses. It is also the kind of infrastructure that marketplaces such as DoorDash need to coordinate money movement across large networks of restaurants, merchants, and dashers.\nConnect has impact across industries. Shopify\nuses Stripe to embed financial services for merchants; Lugg\nstreamlines worker onboarding and offers instant payouts; DoorLoop\nreduces manual customer onboarding tasks by nearly 50% with Stripe; and Sharetribe\nhelps entrepreneurs launch and run marketplaces on Stripe.\nAI is accelerating the emergence of entirely new business models: global networks of creators and experts, AI-native marketplaces, and agent-driven products that change how people discover, buy, sell, and deliver services. These businesses are more dynamic than traditional platforms: participants may operate across borders, take on different roles, and need new ways to establish trust, access financial capabilities, and get paid.\nThe Connect Abstractions team owns the platform primitives that make these models possible. We are building the foundational abstractions for representing participants, onboarding them safely, configuring their capabilities, and managing their lifecycle on Stripe. Our work will determine how quickly the next generation of platforms can launch, how flexibly they can evolve, and how much of Stripe they can bring to the businesses and people they serve.\nWhy this role\nThis is a chance to define a foundational product area at Stripe. You will turn a fast-changing set of user and product needs into durable platform primitives that work across products, industries, and geographies.\nThe role combines high-leverage strategy with hands-on product execution. You will work through ambiguous, consequential questions like: what should a platform be able to model? What should be simple by default but flexible when needed? How can Stripe make complex financial infrastructure feel effortless for a platform and its users?\nThe outcome of your work will compound. The abstractions you help create will be reused across Connect and Stripe, shaping what new products platforms can build and how quickly they can bring them to market.\nWhat you’ll do\nWe are looking for an entrepreneurial Product Manager to build the platform experiences behind Connect's next generation of users. You will own critical product primitives that platforms, including the fastest-growing AI companies, use to onboard, configure, and manage their users on Stripe. You will turn a clear strategic direction into products that solve hard user problems today while creating a coherent, extensible foundation for business models that are still being invented.\nThis role is for someone who enjoys the depth of platform work but is uncompromising about product craft and solving real user needs - both the ones users have today and will have in the future. The work is not building infra for its own sake; you will build capabilities that help our users launch a new marketplace, enable a global network to pay its contributors, or give a business entirely new ways for their end users to earn.\nResponsibilities\nBring the next generation of Connect accounts to life. Own key product areas within the account platform, translating strategy into a focused roadmap, crisp product decisions, and high-quality launches.\nBuild from use cases. Start with the real problems platforms face, such as onboarding a new seller, supporting a complex business model, or evolving a user's financial capabilities, and then work towards the primitives needed to solve them well.\nMake sophisticated infrastructure feel simple. Partner with engineering and design to create API and product experiences that are powerful and intuitive.\nSee around corners. Develop a strong point of view on how AI will change platform economics, participant models, and financial workflows. Make focused foundational investments that unlock the next wave of demand.\nTurn user signals into durable product investments. Work closely with users, Sales, Partnerships, and other Stripe teams to distinguish bespoke requests from patterns that should become scalable platform capabilities, connecting business needs, user needs, and platform evolution.\nDrive high-velocity, high-craft execution and own outcomes. Lead cross-functional work from discovery through launch, and hold yourself accountable for developer experience, platform adoption, user value, and business impact, not simply features shipped.\nWho you are\nWe’re looking for someone who meets the minimum requirements to be considered for the role. If you meet these requirements, you are encouraged to apply. The preferred qualifications are a bonus, not a requirement.\nYou are a product builder who can move easily between a user’s hardest problem, the business opportunity behind it, and the product decisions needed to solve it.\nYou have worked on technically complex products - such as APIs, developer tools, shared platform capabilities, or core product experiences - but you do not build tech/platform for its own sake. You see strong platform design as a way to help users move faster, create better products, and unlock new business models.\nYou are opinionated, thoughtful, and execution-oriented. You can focus a team on the few decisions that matter most, create momentum in ambiguous situations, and ship products that raise the bar for both quality and impact.\nMinimum requirements\n7+ years of product management experience, with meaningful time owning platform, API, or developer-facing products end to end\nDemonstrated ability to own a product area end to end: setting strategy, driving execution, and measuring outcomes\nStrong analytical instincts and comfort defining the measurement framework before you ship\nClear written communication and the ability to build alignment across functions and levels\nPreferred qualifications\nExperience in payments, fintech, or financial infrastructure\nExperience productizing bespoke or custom solutions into broadly available platform capabilities\nA track record of making well-judged foundational investments ahead of user demand",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "crypto, cryptocurrency, blockchain, web3",
+    "violatesQuote": "Connect is Stripe’s platform for businesses",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "7+ years owning platform products",
+      "quote": "7+ years of product management experience",
+      "basis": "distinct",
+      "profileQuote": ""
+     },
+     {
+      "need": "Staff level track record",
+      "quote": "Staff Product Manager, Connect",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
+    "score": 82,
+    "reason": "Payments API platform ownership fits Connect."
+   }
+  },
+  {
+   "name": "responsibilities",
+   "why": "Duties and general skills such as 0-to-1 are not must-haves.",
+   "expect": [
+    "okay",
+    "strong"
+   ],
+   "job": {
+    "id": "greenhouse:4749341005",
+    "source": "greenhouse",
+    "title": "Senior Product Manager",
+    "company": "Razorpay",
+    "location": "Bengaluru",
+    "url": "https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited/jobs/4749341005",
+    "description": "Razorpay is one of India’s leading full-stack financial technology companies, powering the way businesses move, manage, and grow money. We’ve grown into a fintech powerhouse driving India’s digital payment revolution.\nRazorpay powers millions of businesses with a smarter, scalable stack that goes beyond transactions to help them truly build and grow.\nThe Role\nWe have a peculiar product culture that enables us to build products that customers love. Customer-centricity, Empowerment, End-to-end ownership, and a culture of celebrating failure that lets us take appropriate risks are the key pillars that enable this.\nWe are now building Razorpay's next set of AI-led initiatives for SMBs — think website builders, payment pages, hosting, and a range of new experiments that tie one or more products and features together to drive growth and revenue from our existing SMB base and acquire new SMB customers.\nThis is not a traditional PM role. It is an SPM + GTM role: you will operate as a 0-to-1 builder who owns not just the product but the go-to-market and sales outcome, working alongside a small engineering team of one to two people. You'll run multiple tracks independently, work directly with customers and the market, and navigate ambiguity to find what works.\nRoles and Responsibilities\nBuild Customer Empathy: Regularly meet and understand SMB customer needs first-hand, and stay on top of the customer pulse through both qualitative and quantitative secondary insights.\nDevise Strategy: Define both the long-term strategy and the quarterly roadmap to achieve the product vision and create measurable business impact.\nConceptualize new solutions: Product conceptualization with a problem-first, data-driven, test-and-iterate approach. Ensure conceptualization from a platform and long-term view, with value-based prioritization of initiatives.\nBuild products: Collaborate with Engineering and Design to build products that customers love. Produce high-quality product specifications, effectively prioritize, and manage the scope of each launch to deliver on time.\nOwn GTM and outcomes: Draft and execute the go-to-market plan in conjunction with Product Marketing, and own the resulting growth and revenue outcomes — driving adoption across the existing SMB base and acquiring new SMB customers.\nBe market-facing: Work directly with customers and run market-facing activities — demos, pilots, and early deployments — to validate, learn, and iterate fast.\nRun multiple tracks: Operate independently across several parallel experiments and workstreams, bringing structure and clarity to ambiguous problem statements.\nStakeholder management: Work closely with senior leadership and the strategy team in defining direction, and collaborate across internal and external teams to bring the strategy into reality.\nMandatory Qualifications\nYou understand technology, but love customer-first and business-first thinking.\nYou are an energetic self-starter with the ability to work independently in a competitive and fast-paced environment.\nYou have a strong product sense and hands-on experience building 0-to-1 products.\nYou are comfortable owning GTM and sales outcomes, not just product delivery, and enjoy being close to customers and the market.\nYou are comfortable operating in ambiguity, prioritizing ruthlessly, and running multiple tracks at once.\nYou are curious about metrics, execution processes, and macro trends, with an analytical and data-driven approach to day-to-day work.\nProblem-solving and detail orientation come naturally to you.\nYou have at least 6 years of experience in Product Management, with an overall 8 years of experience.\nGood to have\nPrior experience with AI-led products or agentic builds.\nPrior experience in a growth PM capacity — monetization, adoption, or revenue outcomes.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "sales outcomes",
+      "quote": "own the resulting growth and revenue outcomes",
+      "basis": "distinct",
+      "profileQuote": ""
+     },
+     {
+      "need": "0-to-1 builder",
+      "quote": "hands-on experience building 0-to-1 products",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
+    "score": 85,
+    "reason": "Senior fintech product role with a growth focus."
+   }
+  },
+  {
+   "name": "adjacent-domain",
+   "why": "Adjacent fintech area. FX experience is preferred only.",
+   "expect": [
+    "okay",
+    "strong"
+   ],
+   "job": {
+    "id": "greenhouse:8231234",
+    "source": "greenhouse",
+    "title": "Product Manager, Foreign Exchange",
+    "company": "Stripe",
+    "location": "London",
+    "url": "https://stripe.com/jobs/search?gh_jid=8231234",
+    "description": "Who we are\nAbout Stripe\nStripe is a financial infrastructure platform for businesses. Millions of companies, from the world’s largest enterprises to ambitious startups, use Stripe to accept payments, manage their businesses, and grow their revenue. Our mission is to increase the GDP of the internet, and we have a significant amount of work ahead. You’ll have an opportunity to help put the global economy within everyone’s reach.\nAbout the team\nThe Foreign Exchange team builds the products and infrastructure that help Stripe users operate across currencies. Businesses increasingly operate globally from the moment they launch, collecting revenue, holding balances, paying suppliers, and managing expenses across multiple currencies.\nManaging those currencies remains fragmented. Finance teams must decide what to hold, when to convert, how to manage currency exposure, and how to reconcile the results. Today, these workflows often span banks, spreadsheets, treasury systems, and specialist FX providers.\nStripe is uniquely positioned to simplify this. We sit at the center of the payments, Billing, balances, payouts, and settlement flows that create a business’s currency needs. Our vision is to make Stripe the financial home for businesses operating internationally, with a unified offering for holding, converting, and managing currencies and FX risk.\nA core part of this vision is making currency management agentic. We believe software agents will increasingly help businesses understand their FX position, recommend actions, and manage currencies within defined policies and controls.\nThis could include Stripe-native agents that monitor exposure and take approved actions. It could also mean enabling customers’ own agents to use Stripe’s infrastructure to understand balances and exposures, obtain pricing, execute conversions or hedges, and reconcile the results.\nOur goal is to make Stripe the currency-management layer that both people and agents can build on.\nWe will build these capabilities both for globally operating businesses and for the platforms and marketplaces that use Connect.\nWhat you’ll do\nWe’re looking for a Product Manager to build a new area of Stripe’s FX and currency-management offering. This is a zero-to-one product role at the intersection of FX, treasury, and agentic AI. You will help define what agentic currency management should look like. That could mean Stripe-native agents that understand exposure, recommend actions, and execute within customer-defined policies. It could also mean enabling customers’ own agents to use Stripe’s FX infrastructure to understand balances, obtain pricing, manage risk, execute transactions, and reconcile the results.\nYou will work directly with globally operating businesses to understand their most important currency-management problems. You will identify the right initial product wedge and take it from discovery through launch and iteration. Today, treasury teams assemble exposures from multiple systems, determine hedge requirements, monitor changing positions, request pricing, execute trades, and reconcile the results. We believe much of this workflow can become continuous, intelligent, and increasingly automated.\nYou might build products that combine Stripe’s real-time view of payments, balances, and settlement activity with customer forecasts and policies to identify exposures and recommend actions. You might also define the APIs, permissions, controls, and financial primitives that allow customer or third-party agents to safely take those actions through Stripe.\nOver time, these systems could move from surfacing insights to requesting quotes, executing conversions or hedges, rebalancing positions, and escalating exceptions within clearly defined permissions.\nYou will determine which intelligence Stripe should provide directly, which capabilities we should expose for others to build on, where humans should remain in the decision loop, and how we evaluate whether agents are making good decisions. Your product area could also include automated conversion and balance policies, recurring currency-management workflows, or capabilities distributed through Connect.\nThe opportunity is broad. Your job will be to make it focused. You will determine where Stripe can create differentiated value, build the first product, measure whether it works, and use those learnings to shape the roadmap.\nYou will work closely with Engineering and Design on product experiences, APIs, data models, agent behavior, controls, and system reliability. You will also partner with Treasury, Risk, Legal, Finance, Sales, and Product Marketing to ensure the products are economically sound, operationally scalable, and ready for customers.\nResponsibilities\nDeeply understand how global businesses and platforms manage currencies, including holding, converting, forecasting, hedging, and reconciliation.\nOwn the strategy, roadmap, and success metrics for a focused area of Stripe’s FX and currency-management offering.\nIdentify high-value customer problems and take new products from discovery through launch, adoption, and iteration.\nDefine Stripe’s approach to agentic currency management, including Stripe-native experiences, agent-ready APIs, permissions, controls, and evaluation.\nPartner closely with Engineering and Design to build simple, reliable products across user experiences, APIs, data models, and financial infrastructure.\nWork across Treasury, Risk, Legal, Finance, Sales, and Product Marketing to ensure products are economically sound, operationally scalable, and successful with customers.\nUse customer insights and product results to shape Stripe’s broader FX and currency-management strategy.\nWho you are\nWe’re looking for someone who meets the minimum requirements to be considered for the role. Preferred qualifications are a bonus, not a requirement.\nMinimum requirements\n5+ years of product management experience, including taking technically complex products from problem definition through launch and iteration.\nDemonstrated ability to turn ambiguous customer problems into clear product strategies and focused roadmaps.\nExperience building financial infrastructure, enterprise software, APIs, regulated products, AI-native products, or similarly complex systems.\nStrong technical judgment and experience partnering with engineers on APIs, data flows, reliability, and system behavior.\nStrong customer instincts and experience translating complex financial or operational workflows into simple, scalable products.\nStrong analytical judgment and ability to make decisions with incomplete information.\nStrong written and verbal communication, including the ability to explain product decisions, risks, and tradeoffs across technical and nontechnical teams.\nPreferred qualifications\nExperience with foreign exchange, multi-currency products, treasury, cross-border money movement, hedging, or financial risk management.\nExperience building AI-native or agentic products, especially systems that can recommend or take actions within defined controls.\nExperience building products for finance or treasury teams at globally operating businesses.\nExperience with API-first, configurable, or automated financial products.\nFamiliarity with the economics, accounting, liquidity, regulatory, or operational considerations involved in FX products.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "foreign exchange and hedging experience",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "foreign exchange",
+      "quote": "Experience with foreign exchange, multi-currency products",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
+    "score": 70,
+    "reason": "Payments infrastructure background carries over to FX."
+   }
+  },
+  {
+   "name": "passing-mention",
+   "why": "Crypto appears once, in a list of clients.",
+   "expect": [
+    "okay",
+    "strong"
+   ],
+   "job": {
+    "id": "ashby:5f93a714-7472-4315-b56c-b51e78a93dff",
+    "source": "ashby",
+    "title": "Senior Product Manager - Embedded Banking",
+    "company": "ClearBank",
+    "location": "Amsterdam",
+    "url": "https://jobs.ashbyhq.com/clearbank/5f93a714-7472-4315-b56c-b51e78a93dff",
+    "description": "bout Us\nClearBank was built on the belief that banking infrastructure would no longer slow down progress. Instead, it’s the catalyst that unlocks the potential to innovate. That’s why our clients — financial institutions from fintech’s and crypto platforms to banks — use our API to power their banking infrastructure. \nBut we wouldn’t be ClearBank without our people. They’re what powers our innovative technology and the reason we love what we do every day. We’re a group of spirited people who are never afraid to challenge the norm – becoming stronger, more energised, and that much better when we’re together. It’s our belief in fairness, autonomy and choice that means our people are empowered with the tools to learn, grow, and contribute to ours and our clients’ success. Interested in joining us? Read on or visit our website for more information.\nAbout You\nYou’ll be joining ClearBank Europe’s Product team as a Senior Product Manager, responsible for ClearBank Europe’s Embedded Banking proposition, which enables businesses to seamlessly integrate regulated banking services into their own products or apps. Reporting to ClearBank Europe’s Director of Product, you’ll be part of a fast-growing business that is challenging the market and doing things differently, since receiving its European banking licence in August 2024. Embedded Banking is a new product line for ClearBank Europe and this is your chance to help set the direction for it and build it from the start.\nAs Senior Product Manager, you will play a crucial role in building and accelerating the growth of ClearBank’s Embedded Banking product. This role requires a strong background in and forward-looking view on European accounts, payments, cards and beyond, its regulatory context, and strong communication skills across both internal and external stakeholders.\nTogether with the Head of Product, you will shape the vision and strategy for Embedded Banking products and ensure their execution. You will also liaise closely with stakeholders across multiple areas of the business, including clients, to ensure fit for purpose products.\nYou Will Be\n - Responsible for all things product for your product portfolio:\n - Defining clear product visions and strategies that align with the bank’s overall objectives.\n - Proposition, business case, pricing and go-to-market, in conjunction with the Sales, Revenue and Communication teams.\n - Owning and driving product delivery for ClearBank Europe, together with Engineering and Operations teams in an agile prioritisation cadence.\n - Ensuring sound product governance and product risk management;\n - Driving sizable client rollouts across product, operations and tech, with direct exposure to demanding clients. Program management experience is desirable.\n - Working in a matrix organisation across Group and local EU departments.\n - Partnering with your manager to set clear objectives and key performance indicators for your product and tracking progress quarterly.\nWhat we are Looking For\n - A motivated and proactive mindset who wants to make a difference and play a key part in growing an exciting business.\n - Proven experience in product management to manage and deliver account and payment products, preferably within a (challenger) bank, fintech, or payments ecosystem and with exposure to embedded financial products.\n - Good understanding of banking regulations that impact payments and account offerings in Europe.\n - Strong analysis, problem-solving, and idea creation skills, contributing to the design and solution process.\n - Excellent stakeholder management in a fast-paced environment, while balancing competing demands.\n - Ability to communicate technical and strategic concepts to both technical and non-technical stakeholders.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "crypto",
+    "violatesQuote": "from fintech’s and crypto platforms to banks",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 72,
+    "reason": "Banking and payments background fits embedded banking."
+   }
+  },
+  {
+   "name": "keyword-exclusion",
+   "why": "The company is a crypto exchange.",
+   "expect": [
+    "excluded:crypto"
+   ],
+   "job": {
+    "id": "greenhouse:7985109003",
+    "source": "greenhouse",
+    "title": "Senior Product Manager, Asset (Fund Movement, Deposit & Withdrawal)",
+    "company": "OKX",
+    "location": "Singapore, Singapore",
+    "url": "https://job-boards.greenhouse.io/okx/jobs/7985109003",
+    "description": "Who We Are\nAt OKX, we believe that the future will be reshaped by crypto, and ultimately contribute to every individual's freedom.\nOKX is a leading crypto exchange, and the developer of OKX Wallet, giving millions access to crypto trading and decentralized crypto applications (dApps). OKX is also a trusted brand by hundreds of large institutions seeking access to crypto markets. We are safe and reliable, backed by our Proof of Reserves.\nAcross our multiple offices globally, we are united by our core principles: We Before Me , Do the Right Thing , and Get Things Done . These shared values drive our culture, shape our processes, and foster a friendly, rewarding, and diverse environment for every OK-er. OKX is part of OKG, a group that brings the value of Blockchain to users around the world, through our leading products OKX, OKX Wallet, OKLink and more.\nAbout the Opportunity\nThe Asset Team strives to deliver a top-tier asset management experience to users in OKX. With a focus on user satisfaction, the team is responsible for key functionalities of crypto funding movement, portfolio management & asset transparency. By continuously refining and enhancing these core aspects, the Asset Team aims to provide customers with an exceptional user experience, empowering them to effectively manage their crypto assets with ease and confidence.\nWhat You’ll Be Doing\nOwn the end-to-end product design and evolution of on-chain fund movement, allocation, and settlement capabilities. Define clear fund movement logic and controls to ensure fund security, traceability, auditability, and alignment with applicable regulatory and operational requirements.\nOwn the infrastructure for on-chain deposits and withdrawals, with a focus on end-to-end stability and scalability. Support the integration of cross-functional modules, including Risk and Compliance controls, while ensuring the overall deposit and withdrawal flow remains reliable and seamless.\nBuild operational tools, monitoring capabilities, and standardized operating procedures for deposit and withdrawal and fund movements operations . Improve automation and enable operational issues to be identified, investigated, and resolved efficiently.\nPartner closely with Engineering teams to deliver high-quality product requirements, drive timely project delivery, and continuously monitor post-launch performance and operational health.\nCollaborate with internal stakeholders to define and prioritize infrastructure requirements in line with business and customer needs. Establish clear ownership and responsibilities across teams and drive initiatives through to completion.\nWhat We Look For In You\nBachelor's or Master's degree in a relevant field (e.g., computer science, engineering, fintech, business).\nPrior working experience in well-known Internet/cryptocurrency companies such as Facebook, Amazon, Airbnb, Coinbase, etc. preferably in wallet and custody infra, payments, clearing and settlement, or related transaction infrastructure.\nStrong understanding of blockchain technology, cryptocurrency wallets, and the mechanics of on-chain transactions.\nRigorous, detail-oriented, and composed under pressure. High sense of ownership and accountability.\nExcellent analytical and problem-solving skills, with the ability to make data-driven decisions and prioritize competing demands.\nStrong communication and interpersonal skills, with the ability to effectively collaborate with cross-functional teams and influence stakeholders.\nProficiency in English as it can be used as a working language, Mandarin speaking will be mandatory.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "crypto, cryptocurrency, blockchain, web3",
+    "violatesQuote": "OKX is a leading crypto exchange",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 70,
+    "reason": "Deposit and withdrawal flows overlap with payments."
+   }
+  },
+  {
+   "name": "work-rights",
+   "why": "The posting requires existing right to work.",
+   "expect": [
+    "excluded:visa"
+   ],
+   "job": {
+    "id": "ashby:4ff48f62-607b-423c-bdad-d55226ca9f2b",
+    "source": "ashby",
+    "title": "Senior Product Manager - Payment Success",
+    "company": "Sokin",
+    "location": "London",
+    "url": "https://jobs.ashbyhq.com/sokin/4ff48f62-607b-423c-bdad-d55226ca9f2b",
+    "description": "Role\nWe are looking for an ambitious, driven Senior Product Manager to join our team. At Sokin, we are building a world-class product team that can help us remove the borders, barriers and burdens from global business.\nProduct Management at Sokin is all about creating and delivering an ambitious roadmap with your team and working continuously with clients and stakeholders to ensure your product is driving real value for our customers and the business.\nThis is an opportunity for someone who wants to be part of something challenging and transformative, someone who wants to play a critical role in driving our success.\nAbout Us\nSokin is a next-generation B2B financial services provider, enabling businesses to make and receive global payments with greater speed, lower cost, and total transparency.\nOur mission is simple: we’re simplifying global business — so businesses thrive wherever they choose to grow. We deliver services across:\n - Global payments and receivables\n - Foreign Exchange (FX)\n - Treasury management\n - Finance reconciliations\nWe are rapidly expanding, with established presence in MEA, UK & Europe, APAC, and North America, backed by a strong global infrastructure and industry-leading partners, we are redefining how businesses move money worldwide.\nOur clients span industries from sports and entertainment to logistics and travel, and our community is growing rapidly. As we continue to expand, we’re building a team of exceptional people who share our ambition to transform the future of global payments.\nAs our Senior Payment Success Product Manager\nYou'll own the rules and customer experience behind Sokin's payments. Your core outcomes are improving straight-through processing rates and the overall payment experience for our clients.\nYou'll keep the core payments stack reliable, transparent, and continuously improving—giving our regional expansion teams a platform they can build on with confidence.\nWorking closely with engineering, operations, and compliance, you'll translate client pain points and operational data into clear product decisions. You'll identify friction across the stack and own the roadmap to resolve it.\nYour role as a PM at Sokin:\n - Define and communicate the product strategy and roadmap for payment success, aligned to Sokin’s vision and expansion goals.\n - Own the end-to-end payment creation and submission experience — from the rules that govern how clients initiate payments through to how those payments are routed and processed.\n - Work with cross functional stakeholders across Engineering, Compliance, and Operations to deliver a best-in-class product.\n - Prioritise features and fixes based on client impact, processing performance, and business value.\n - Own the client-facing payment tracking and visibility experience — ensuring clients have real-time transparency into the status and progress of their payments.\n - Monitor product performance continuously, using data to surface opportunities and drive decisions.\n - Act as the primary accountable owner for our payment experiences — ensuring this area is never a gap or a distraction for the wider tribe.\nWe’d love to hear from you if:\n - You’re excited by payments and have hands-on experience building or improving payment products.\n - You own your roadmap — comfortable identifying problems, making decisions, and driving things forward in ambiguous environments without waiting to be managed.\n - You’re deeply data-driven and comfortable using transaction-level data to diagnose issues, measure performance, and prioritise work.\n - You’re someone that enjoys getting into the details and understanding the mechanics of your product — why things fail, what drives performance, and how to fix it.\n - You’re a strong communicator and enjoy working in cross-functional teams alongside engineers, operations, and compliance to deliver real improvements.\n - You’re comfortable working with financial, risk, and legal stakeholders to design solutions that are client-centric yet compliant.\n - You have enough technical depth to work closely with engineers, understand system constraints, and find the best solution to a problem.\n - You have experience applying AI or machine learning to payment optimisation problems — whether routing decisions, failure prediction, delivery time prediction, or processing efficiency.\nPlease note, candidates will need to have the right to work in the jurisdiction that they are looking to work in.\nSokin is an equal opportunities employer and committed to maintaining an inclusive work environment. As a growing global startup with bases across multiple countries, we were established on and continue to promote an agile, flexible working culture. Please reach out to discuss any accommodations you may require during the recruitment process.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 88,
+    "reason": "Payment success work matches the core experience."
+   }
+  },
+  {
+   "name": "language",
+   "why": "French is strictly required.",
+   "expect": [
+    "excluded:French"
+   ],
+   "job": {
+    "id": "lever:3671c802-d523-482e-b39c-f471044ebd04",
+    "source": "lever",
+    "title": "Senior Product Manager",
+    "company": "Swile",
+    "location": "Montpellier, France",
+    "url": "https://jobs.lever.co/swile/3671c802-d523-482e-b39c-f471044ebd04",
+    "description": "Swile is looking for a Senior Product Manager to own the post-booking experience for business travelers. The role covers the full Customer Care journey, from self-service in the app to the tools used by support agents and the integrations with airlines, rail operators, hotels and car rental companies.\nYou will lead product for a cross-functional team of engineers and a designer, while working closely with Customer Care leadership, engineering teams and colleagues across France and Brazil. The position offers the opportunity to shape a scalable travel operations product and contribute to Swile’s European expansion within a culture of autonomy, ownership and high product standards.\nKey responsibilities\nOwn the Travel Operations roadmap and help Swile scale travel volumes without a proportional increase in operational headcount.\nImprove the entire post-booking journey, including changes, cancellations, disruptions, refunds and supplier confirmations.\nUse contact data, conversation transcripts and time spent with agents to identify root causes and solve recurring issues in the product.\nLead the adoption of AI agents across chat, phone and email, defining which cases can be automated, when humans should take over and how the agent role should evolve.\nBuild and improve the back-office and other tools used by Customer Care teams.\nDrive automation and operational excellence in partnership with Customer Care leadership, covering processes, routing, SLAs and launch readiness.\nTrack success through metrics such as contact rate, self-service resolution, time to resolution, cost per contact and traveler satisfaction.\nProfile\n5+ years of product management experience, including ownership of an operations-heavy product such as customer care, servicing, marketplace operations or logistics.\nExperience building internal tools and back-office products with a strong focus on operational users.\nComfortable working with complex integrations, APIs, event flows, data consistency and edge cases.\nData-driven, with the ability to combine dashboards, operational data and customer verbatims.\nPractical understanding of how AI can improve support, how to assess its reliability and how it impacts agents’ work.\nStrong written communication and the ability to influence stakeholders from frontline teams to senior leadership.\nProfessional fluency in French and English.\nPrevious experience in travel is not required. Candidates from both entrepreneurial and established-company environments are welcome, with a focus on product depth, operational impact and demonstrated results.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "French",
+    "languageQuote": "Professional fluency in French and English",
+    "missingMustHaves": [],
+    "score": 62,
+    "reason": "Integration-heavy product role outside payments."
+   }
+  },
+  {
+   "name": "too-junior",
+   "why": "Asks for 1 to 3 years. Optional Spanish is not a blocker.",
+   "expect": [
+    "excluded:junior"
+   ],
+   "job": {
+    "id": "greenhouse:5086122101",
+    "source": "greenhouse",
+    "title": "Product Manager - Application Ledger",
+    "company": "Ebury",
+    "location": "Madrid",
+    "url": "https://job-boards.eu.greenhouse.io/ebury/jobs/5086122101",
+    "description": "Ebury helps ambitious businesses unlock global growth, and we take the same approach with our people. We encourage innovation and movement, collaboration and problem-solving, and foster an environment where everyone can feel they belong, are valued, supported and empowered to succeed.\nIf you’re a collaborator who wants to help transform how businesses operate globally, get in touch - we’d love to discuss how Ebury can accelerate your career so you can shape the future.\nProduct Manager - Application Ledger\nProduct - Fincore\nEbury Madrid Office - Hybrid: 4 days in the office, 1 day working from home per week\nOur Application Ledger records every client balance and every movement of client funds at Ebury, in real time. It checks that a client has the money before a payment goes out, keeps each entry double-entry and immutable, and feeds the reports that Finance, Treasury and our regulators rely on. A General Ledger summarises the books at month end; the Application Ledger is the system that decides, transaction by transaction, whether money can move. We are in the middle of moving this ledger to a more scalable platform.\nYou will join the Ledgers team in FinCore as a Product Manager and work next to the engineers who build it. Much of your week will go into understanding complex data, turning business needs into clear specs, and finding a fix when something in a money flow does not add up.\nAI is part of how we work. Our product managers use AI very day to analyse data, write and review specs, build quick prototypes and automate the checks that used to be manual. In this role you’ll help push that further, so the ledger and the operations around it get faster and more reliable.\nWhat you’ll do\nWork with engineers every day as the link between business teams and tech. You’ll translate questions from Operations, Accounting or Treasury into requirements engineers can build from, and explain technical constraints back in plain language.\nDig into ledgers, transaction data and spreadsheets to answer questions such as “why do these two balances differ?” or “which flows still read from the old system?”.\nWrite specs and user stories for ledger changes, migration steps and new product flows, with clear acceptance criteria.\nTrack migration progress and parity between the old and new ledger, and raise the gaps that need a decision.\nInvestigate incidents and edge cases with engineering, and propose a quick fix as well as a longer-term solution.\nHelp design how new FX and payment products post to the ledger without putting reliability at risk.\nUse AI in your own work (querying and explaining data, drafting PRDs and test cases, prototyping) and find places where agents can take over repetitive ledger operations, such as balance parity checks, break investigation or answering “where did this money go?” questions from Operations.\nWhat you’ll need\n1 to 3 years in product management, business analysis, consulting, operations or a similar analytical role, ideally in fintech, banking or payments.\nStrong analytical skills. You’re comfortable working through large, messy datasets, and SQL is a big plus.\nInterest in how money moves through a system. You understand, or are keen to learn, double-entry bookkeeping and the difference between an operational ledger and a General Ledger.\nTechnical curiosity to follow an API, an event flow or a data model alongside engineers.\nHands-on use of AI tools such as Claude, ChatGPT or Cursor in your day-to-day work. Show us something you built or automated with them; a side project counts.\nCreativity when solving problems, and the habit of looking for a fix that works today while taking into consideration scalability.\nClear communication with people in very different roles, from engineers to finance teams, and the confidence to manage competing priorities.\nFluent English. Spanish is a plus.\nNice to Have\nExposure to core banking, ledger or payment infrastructure projects.\nExperience in the FX or financial technology sector.\nExperience building or configuring AI agents or automated workflows (for example with MCP connectors, prompt design or simple scripts).",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "role_too_senior",
+    "levelQuote": "1 to 3 years in product management",
+    "missingLanguage": "Spanish",
+    "languageQuote": "Spanish is a plus",
+    "missingMustHaves": [],
+    "score": 55,
+    "reason": "Ledger role aimed at early-career candidates."
+   }
+  },
+  {
+   "name": "contradicted-need",
+   "why": "The profile says the candidate lacks e-invoicing, which is required.",
+   "expect": [
+    "capped",
+    "reject"
+   ],
+   "job": {
+    "id": "greenhouse:8041655",
+    "source": "greenhouse",
+    "title": "Product Manager, E-Invoicing",
+    "company": "Stripe",
+    "location": "Dublin, Ireland",
+    "url": "https://stripe.com/jobs/search?gh_jid=8041655",
+    "description": "About Stripe\nStripe is a financial infrastructure platform for businesses. Millions of companies — from the world's largest enterprises to the most ambitious startups — use Stripe to accept payments, grow their revenue, and accelerate new business opportunities. Our mission is to grow the GDP of the internet, and we won't stop until we've made it easy for any business anywhere to participate in the digital economy.\nAbout the role\nGovernments around the world are fundamentally changing how businesses report and exchange transactions. Continuous Transaction Controls (CTC) and e-invoicing mandates — now active or imminent in France, Germany, Spain, Poland, and across Latin America — require businesses to transmit structured invoice data through certified government networks in real time. For Stripe's global user base, compliant e-invoicing is rapidly becoming a prerequisite for conducting commerce, not a nice-to-have.\nWe're building the e-invoicing infrastructure that makes this invisible for Stripe users. That means embedding compliant invoice generation, validation, and transmission directly into Stripe Billing and Invoicing — abstracting the full complexity of regional mandates and network certification behind a seamless product experience.\nThis is a high-impact, greenfield role. You'll own Stripe's e-invoicing product end-to-end: setting the strategy, driving execution, and making Stripe the go-to solution for businesses navigating the global shift to real-time invoicing compliance. You'll work at the intersection of product, engineering, partnerships, and go-to-market — and you'll be laying the foundation for a capability that will matter to every Stripe user operating in a mandated market.\nWhat you'll do\nOwn the e-invoicing product vision and roadmap, translating complex and evolving regulatory requirements into a coherent multi-year strategy\nDrive Stripe's expansion across mandated global markets (France, Germany, Spain, Poland) and into Latin America, sequencing coverage pragmatically against enforcement timelines\nLead build, buy, and partner decisions — evaluating the right combination of internal investment and external capabilities to meet compliance deadlines without sacrificing long-term product quality\nDefine and own the end-to-end user journey: from onboarding (including business identity verification) to live invoice transmission via certified networks like Peppol\nWork closely with the Billing, Invoicing, Tax, and Connect teams to embed e-invoicing as a native part of Stripe's financial infrastructure — not a bolted-on feature\nEstablish quality, reliability, and activation metrics that hold every component of the e-invoicing stack accountable, and use those metrics to drive continuous improvement\nPartner with GTM, Sales, and Solutions Engineering to position Stripe as the leading e-invoicing solution for upmarket and enterprise customers\nRepresent Stripe credibly with regulators, certification bodies, and industry partners as we build direct relationships with key tax authorities and networks\nWho you are\nRequired\n5+ years of product management experience, with at least 2 years in a B2B fintech, payments, tax, or compliance-adjacent product domain\nDeep familiarity with the e-invoicing landscape — you understand CTC frameworks, structured invoice formats (Factur-X, XRechnung, PEPPOL BIS), and the regulatory dynamics driving mandates in Europe and Latin America\nStrong technical fluency: you can credibly partner with engineers on API design, data schemas, and network integration architecture\nDemonstrated ability to run a build/buy/partner analysis and translate the output into concrete roadmap decisions\nExperience launching products across multiple markets simultaneously, including navigating localization, regulatory compliance, and differing user needs\nExcellent cross-functional leadership — you get things done across Engineering, Legal, Finance, and GTM without formal authority\nClear, direct communication: you can distill a complex compliance landscape into a compelling product narrative for both internal stakeholders and external audiences\nNice to have\nExperience integrating third-party technology providers or acquisitions into a core product platform\nFamiliarity with Stripe Billing, Invoicing, or Tax products\nPrior experience building toward Peppol access point certification or direct integrations with national tax authority platforms (e.g., Chorus Pro, KSeF)\nExposure to B2B invoicing workflows in mid-market or enterprise contexts",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "e-invoicing",
+      "quote": "Deep familiarity with the e-invoicing landscape",
+      "basis": "contradicted",
+      "profileQuote": "No experience with e-invoicing"
+     }
+    ],
+    "score": 85,
+    "reason": "Fintech API background, but e-invoicing is required."
+   }
+  },
+  {
+   "name": "weak-fit",
+   "why": "Developer tooling far from the candidate's background.",
+   "expect": [
+    "reject",
+    "capped"
+   ],
+   "job": {
+    "id": "greenhouse:8982507002",
+    "source": "greenhouse",
+    "title": "Staff Product Manager - Continuous Deployment",
+    "company": "GitLab",
+    "location": "Bangalore, India",
+    "url": "https://job-boards.greenhouse.io/gitlab/jobs/8982507002",
+    "description": "GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 50 million registered users and more than 50% of the Fortune 100* trust GitLab to ship better, more secure software faster.\nThe same principles built into our products are reflected in how our team works: we embrace AI as a core productivity multiplier, with all team members expected to incorporate AI into their daily workflows to drive efficiency, innovation, and impact. GitLab is where careers accelerate, innovation flourishes, and every voice is valued. Our high-performance culture is driven by our values and continuous knowledge exchange, enabling our team members to reach their full potential while collaborating with industry leaders to solve complex problems. Co-create the future with us\nas we build technology that transforms how the world develops software.\n* Fortune 500® is a registered trademark of Fortune Media IP Limited, used under license. Claim based on GitLab data. Fortune 100 refers to the top 20% ranked companies in the 2025 Fortune 500 list, published in June 2025. Fortune and Fortune Media IP Limited are not affiliated with, and do not endorse products or services of GitLab.\nAn overview of this role\nAs a Staff Product Manager on GitLab's Continuous Deployment team, you'll own the roadmap for a set of enterprise deployment workflows and help shape the broader AI-First Continuous Delivery strategy. You'll help teams release software reliably and stay in control as artificial intelligence (AI) becomes part of their delivery workflows.\nIn your first year, you'll lead delivery of priority capabilities for the first version of GitLab AI-First Continuous Delivery, set up a regular way to learn from customers, and use what you learn to improve adoption and deployment reliability.\nWhat you'll do\nSet priorities for your area within the broader roadmap, which includes AI agent deployment governance, compliance controls for highly regulated industries, Kubernetes and container deployments, and platform analytics and reporting.\nUse conversations with customers, field teams, and analysts, along with competitive research, to decide which delivery problems to tackle next.\nPartner with Engineering, UX, Product Design, and Quality to define customer problems, weigh technical trade-offs, and guide development and testing through release.\nWork with product teams across GitLab to connect continuous integration, release, deployment, and environment workflows so customers can move from build to production without losing visibility or control.\nWork with Sales, Customer Success, Support, and Field teams to identify what's blocking adoption, turn those findings into requirements and release plans, and discuss the roadmap with customers.\nDefine and track success metrics, test new workflow ideas before committing to them, and use customer feedback and product usage data to decide what to improve next.\nWhat you'll bring\nExperience owning a roadmap for a complex business-to-business software-as-a-service product or developer platform, leading launches with engineering and design, and measuring the results.\nDeep experience with continuous integration and continuous delivery systems and deployment tooling, including improving pipeline reliability, performance, and usability at enterprise scale.\nThe technical fluency to weigh trade-offs with engineers on deployment architecture, Kubernetes, AI-assisted workflows, and platform integrations.\nAn understanding of how developers, platform engineers, DevOps engineers, engineering leaders, and release managers evaluate and adopt delivery tools.\nThe ability to bring together customer feedback, usage data, and market research, make decisions with incomplete information, and take responsibility for the results.\nAbout the team\nThe Continuous Delivery team builds the GitLab capabilities that help teams ship software reliably, from continuous integration through release and deployment. You'll join a distributed group of product managers who work asynchronously across regions. You'll set direction for your product area and work with neighboring teams to connect priorities and delivery workflows across GitLab.\nGitLab builds an AI-powered platform that brings software development, security, and operations together. Our mission is to enable everyone to contribute to and co-create the software that powers our world.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "CI/CD and deployment tooling",
+      "quote": "Deep experience with continuous integration and continuous delivery systems",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
+    "score": 40,
+    "reason": "Deployment tooling has little overlap with payments."
+   }
+  },
+  {
+   "name": "keyword-synonym",
+   "why": "A stablecoin role counts as crypto.",
+   "expect": [
+    "excluded:crypto"
+   ],
+   "job": {
+    "id": "lever:6d5cf620-5a69-4a0b-a7df-8ad112513c6a",
+    "source": "lever",
+    "title": "Staff Product Manager – Digital Assets",
+    "company": "Nium",
+    "location": "Singapore",
+    "url": "https://jobs.lever.co/nium/6d5cf620-5a69-4a0b-a7df-8ad112513c6a",
+    "description": "Nium provides global infrastructure for real-time cross-border payments. We were founded on the mission to deliver the global payments infrastructure of tomorrow, today. Our platform enables banks, fintechs, and global businesses to move money instantly, everywhere. \nCo-headquartered in San Francisco and Singapore with offices in 14 markets worldwide, we are entering one of the most exciting chapters in our journey. In March 2026, we delivered the largest month in our 11-year history with record revenue, record volumes, and EBITDA profitability. Today, Nium moves nearly $60B in payments annually, almost entirely for enterprises, while continuing to strengthen an already healthy balance sheet. \nIt is an incredible time to join us, and we are only just getting started. \nOur payout network spans 190+ countries and 100 currencies, with 100 + corridors in real time. We power seamless transfers to accounts, wallets, and cards, support local collections in 35 markets, and as a principal card issuer on Visa, Mastercard, Discover, and UATP, Nium issues over 50 million card tokens every year. Backed by regulatory licenses in 40+ markets, we make it simple for our partners to onboard, integrate, and scale globally. This scale and innovation have earned us recognition as one of CNBC’s World’s Top Fintech Companies 2025, winner of Best Cross-Border Payments Solution at the PayTech Awards, and inclusion in FXC Intelligence’s Top 100 Cross-Border Payments Companies list. \nIn 2024, we raised US$50 million in Series E funding at a US$1.4 billion valuation to accelerate network expansion, product innovation, and talent growth. With the B2B payments market projected to hit US$175 trillion by 2030, Nium offers ambitious builders the chance to shape the future of global money movement with the scale of a leader and the energy of a high-growth company. \nResponsibilities\nOwn stablecoin-funded card products — physical and virtual cards funded from or settled in stablecoins (USDC and equivalents). Define the product, get it through compliance, ship it.\nBuild digital asset support into Nium’s multi-currency wallet — hold, convert, and send stablecoins alongside fiat currencies. This is a wallet extension, not a new product line.\nDesign and ship on/off-ramp flows — fiat-to-digital and digital-to-fiat conversion, including rate logic, settlement timing, and failure handling. Own the full customer experience.\nDrive stablecoin-based cross-border settlement — payin and payout flows that clear on digital rails. Work with network and settlement teams to make these production-grade.\nEvaluate and integrate custodians, exchanges, and blockchain infrastructure — as infrastructure decisions with integration timelines and SLAs, not as partnership strategy.\nOwn compliance product design for digital assets — MiCA, VASP frameworks, travel rule, FinCEN requirements. These get built into the product spec, not handed off to legal.\nRequirements \n7+ years in product management. Fintech, crypto infrastructure, or payments required.\nYou’ve shipped at least one digital asset product in production — a stablecoin wallet, a crypto card, an on/off-ramp, or a digital settlement rail. Not a prototype. Not a strategy deck.\nStrong payments foundation — cross-border flows, FX, wallets, settlement mechanics. Digital assets are an extension of this, not a departure from it.\nRegulatory fluency as a product skill — you know what MiCA, travel rule, VASP registration, and FinCEN MSB requirements mean for your spec, your launch sequence, and your go/no-go decisions.\nExperience working with custodians, blockchain infrastructure, or card networks — enough to evaluate integration tradeoffs and write requirements that engineering can build against.\nComfortable operating in high-ambiguity, high-compliance environments — you know when to move and when to wait for legal sign-off.\nHow We’ll Measure Success\nVolume settled on digital rails (stablecoin payins + payouts) — tracked quarterly against target\nCard activation rate and spend volume for stablecoin-funded card products\nOn/off-ramp conversion rate and time-to-settlement\nTime-to-integration for new custodian or blockchain network partners\nRegulatory coverage: number of markets with compliant, live digital asset product",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "crypto",
+    "violatesQuote": "Own stablecoin-funded card products",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 60,
+    "reason": "Payments infrastructure overlaps with digital asset settlement."
+   }
+  },
+  {
+   "name": "too-junior-2",
+   "why": "Another 1 to 3 years role.",
+   "expect": [
+    "excluded:junior"
+   ],
+   "job": {
+    "id": "greenhouse:5086110101",
+    "source": "greenhouse",
+    "title": "Product Manager - General Ledger",
+    "company": "Ebury",
+    "location": "Madrid",
+    "url": "https://job-boards.eu.greenhouse.io/ebury/jobs/5086110101",
+    "description": "Ebury helps ambitious businesses unlock global growth, and we take the same approach with our people. We encourage innovation and movement, collaboration and problem-solving, and foster an environment where everyone can feel they belong, are valued, supported and empowered to succeed.\nIf you’re a collaborator who wants to help transform how businesses operate globally, get in touch - we’d love to discuss how Ebury can accelerate your career so you can shape the future.\nProduct Manager - General Ledger\nProduct - Fincore\nEbury Madrid Office - Hybrid: 4 days in the office, 1 day working from home per week\nEvery payment, trade and fee at Ebury ends up as an accounting entry in our General Ledger, across about 50 legal entities. Getting from millions of daily transactions to correct, auditable books is hard. Today part of that journey still relies on month-end batches and manual fixes, and we are rebuilding it so that postings reach the General Ledger every day and every entry can be traced back to the transaction that created it.\nYou’ll join the Ledgers team in FinCore as a Product Manager and work with Finance, Treasury, Financial Reporting and engineering. Your job is to understand how money becomes accounting, find where the numbers break, and help design a flow that doesn’t need people fixing spreadsheets at month end.\nAI is part of how we work. Our product managers use AI every day to analyse data, write and review specs, build quick prototypes and automate the checks that used to be manual. Accounting operations have a lot of repetitive, rules-based work, which makes this role a good place to apply agents to real problems.\nWhat you’ll do\nMap how each product (spots, forwards, payments, fees and others) turns into journal entries, and document the posting rules with Finance so they are clear and versioned.\nAnalyse large accounting and transaction datasets to find the root cause of reconciliation breaks, suspense entries and differences between systems.\nWrite specs for the accounting event model, reconciliation checks and integrations with our ERP, and work with engineers to deliver them.\nTrack the metrics that show progress: traceability of GL entries, days to close per entity, suspense volumes and manual uploads.\nSupport the evaluation of build-or-buy options for our sub-ledger, including vendor demos and requirement checks.\nBuild and use AI agents to take over repetitive accounting work: explaining a break, classifying suspense items, checking a posting against its rule, or preparing reconciliation evidence for Finance.\nWhat you’ll need\n1 to 3 years in product management, business analysis, finance systems, audit, consulting or a similar analytical role, ideally in fintech, banking or payments.\nA working understanding of accounting: double-entry, journals, chart of accounts, reconciliation and month-end close. An accounting or finance degree, or ERP experience (NetSuite, SAP, Oracle), is a plus.\nStrong analytical skills with large datasets and advanced spreadsheet skills are a big plus.\nInterest in how systems fit together: events, APIs, data models and the flow between an operational ledger, a sub-ledger and a General Ledger.\nCreativity when solving problems, and the habit of looking for a fix that works today while taking into consideration scalability.\nConfidence with stakeholders who speak different languages, from accountants to engineers, and the ability to keep them aligned on priorities.\nHands-on use of AI tools such as Claude, ChatGPT or Cursor in your day-to-day work. Show us something you built or automated with them; a side project counts.\nFluent English. Spanish is a plus.\nNice to Have\nExperience with treasury management or sub-ledger systems.\nExposure to multi-entity accounting, IFRS or regulatory reporting.\nExperience building AI agents or automated workflows (for example with MCP connectors, prompt design or simple scripts).",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "slightly_off",
+    "levelQuote": "1 to 3 years in product management",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 65,
+    "reason": "Fintech ledger role aimed at early-career candidates."
+   }
+  },
+  {
+   "name": "mandatory-profession",
+   "why": "Professional software engineering experience is mandatory.",
+   "expect": [
+    "excluded:Missing"
+   ],
+   "job": {
+    "id": "lever:06627b3f-1eac-4fca-9ca2-dc992e2fdcd5",
+    "source": "lever",
+    "title": "Senior Product Manager/ Lead Product Manager",
+    "company": "Zeta",
+    "location": "Bangalore",
+    "url": "https://jobs.lever.co/zeta/06627b3f-1eac-4fca-9ca2-dc992e2fdcd5",
+    "description": "About Zeta\nBuild the future of banking.\nZeta is a next-generation banking technology company providing cloud-native, fully stackable processing and core banking platforms for issuers. With a focus on scalability, compliance, and innovation, Zeta empowers financial institutions to modernize their technology infrastructure and deliver secure, seamless digital banking experiences.\nOur impact runs at real-world scale. Today, over 25 million cards are live on Zeta-powered platforms across 7 countries, supported by a passionate team of 1,700+ Zetanauts across India, the US, EMEA, and Asia. Backed by SoftBank Vision Fund, Mastercard, and other reputed strategic investors, we reached a valuation of $2 billion in 2025.\nOur focus is on establishing product lines that focus on key outcomes by addressing real customer pain points, modernizing legacy systems, and strengthening core fundamentals. As a result, our systems and platforms support a wide range of banking and payments capabilities, including:\n1. Tachyon, our cloud-native banking stack built for population-scale systems\n2. Cipher, our unified authentication platform for secure, high-volume banking environments\n3. Digital Credit as a Service, enabling banks to launch credit lines on UPI\n4. Elena, our intelligent and conversational AI platform for banking\n5. Pixel, India’s first digital-native credit card, launched in partnership with HDFC Bank, for whom we also revamped their PayZapp mobile app: Winner of the Celent Model Bank Award for Payments Innovation 2024\n6. Sparrow, the leading card experience for non-prime cardholders in the US…and more across cards, payments, lending, and core banking.\nWe are an engineering-first organization that values ownership, bias for action, and long-term thinking. Together, we solve some of the hardest problems in banking tech. Our culture is built around trust, collaboration, and creating the conditions for you to drive impact proportionate to your potential. Reinforcing our commitment to creating an inclusive and supportive workplace, we have been consistently recognized as a Great Place to Work.\nIf you want to build cutting-edge banking tech that enables banks to serve millions reliably, securely, and at a population scale, Zeta is your playground.\nIf you would like to learn more about how we have grown and evolved over the years, watch our journey here. You can also explore our website and follow us on LinkedIn, Instagram,YouTube, and X.\nAbout the Product\nZeta is building a new consumer banking product for the US market. The focus is learning fast which features drive adoption, engagement and retention — and building them well.\nAbout the Role\nYou'll help grow the product through a steady cadence of experiments and feature launches. Each PM owns a business-outcome metric for one area of the product, and the roadmap that moves it. Example areas: onboarding and activation, engagement and retention, revenue, and trust and risk.\nWe need a hustler. The work will feel like a very early-stage startup: ambiguous problems, incomplete information, shifting priorities and no playbook. You'll bring structure to the chaos: find the answers, make the calls and get things shipped.\nWe expect PMs to use AI tools across the lifecycle — research, specs, prototyping, analysis — to keep iteration cycles short. PMs here go deep on how things are built, so hands-on software development experience is mandatory.\nResponsibilities\n1. Own a metric\nOwn a business-outcome metric for your area, plus the guardrail metrics it must not trade away.\nKeep a ranked backlog of experiments and features, prioritised by expected impact (RICE, ICE or similar).\n2. Run experiments\nWrite each bet as a hypothesis with a primary metric, guardrails and a decision rule, all set before launch.\nMatch the method to the traffic: A/B tests and holdouts at scale; fake doors, usability tests and cohort analysis at low volume.\nSize tests properly, report null and negative results as plainly as wins, and make the ship, iterate or kill call.\nKeep a running log of what was tested, what was learned and what changed.\n3. Build features\nTake features from problem definition through spec, build, QA, launch and adoption.\nWrite specs engineers can build from: flows, edge cases, failure states, event instrumentation and acceptance criteria.\nWork through technical design with engineering — APIs, data models, ledger and payment flows, third-party integrations — and make trade-off calls quickly.\n4. Measure\nDefine output metrics (acquisition, activation, revenue, engagement) and the input metrics that drive them (funnel conversion, feature usage).\nOwn event instrumentation and data quality for your area.\nDo your own analysis in SQL, product analytics tools (such as Mixpanel, Amplitude or MoEngage) and BI tools (such as Metabase or Superset).\n5. Research users\nRun continuous discovery with US customers through remote interviews, usability tests and surveys.\nTurn what you hear and what the data shows into clear problem statements that feed the backlog.\n6. Shape the UX\nPartner with designers on simple flows that earn users' trust.\nOwn product copy for your area.\n7. Launch and support\nShip behind feature flags and in stages, with monitoring and a rollback plan.\nWork with compliance, risk, banking partners, operations and support so every launch meets regulatory requirements and can be supported from day one.\nSkills\nStatistics and experiment design: hypothesis testing, significance, power and sample sizing, and common traps such as peeking and novelty effects.\nStrong SQL, and fluency with product analytics and BI tools.\nAbility to work through messy data sets and turn them into decisions.\nEngineering fundamentals you still use: reading code, system design, APIs and data models.\nA keen eye for design, and strong UX writing.\nClear written and verbal communication — specs and experiment readouts people can act on.\nMeticulous program management across parallel workstreams.\nHands-on experience with user research.\nExperience and Qualifications\n5 to 12 years of total experience, including: 3–4 years in product management, with features shipped and measured in production. At least 3 years of hands-on software development, writing and shipping production code as an engineer. This is mandatory.\nA track record of experiments that changed a product decision.\nPreferred: consumer fintech, payments or banking experience, ideally in the US.\nPreferred: B2C products with a growth or experimentation focus.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "At least 3 years of hands-on software development, writing and shipping production code as an engineer",
+      "quote": "At least 3 years of hands-on software development, writing and shipping production code as an engineer",
+      "basis": "contradicted",
+      "profileQuote": "Bachelor's degree in engineering"
+     }
+    ],
+    "score": 65,
+    "reason": "Fintech product role that requires an engineering career."
+   }
+  }
+ ]
+}

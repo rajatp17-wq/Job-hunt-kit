@@ -11,7 +11,8 @@
     "build": "node build.mjs",
     "test": "node build.mjs && node --test .build/test.mjs",
     "typecheck": "tsc --noEmit",
-    "smoke": "node dist/jobkit.mjs smoke"
+    "smoke": "node dist/jobkit.mjs smoke",
+    "eval": "node dist/jobkit.mjs eval"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

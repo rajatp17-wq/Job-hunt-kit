@@ -9,13 +9,27 @@ import { DEFAULT_RULES, parseRules, type Board, type Rules } from './config';
 const real = (p: string): string => (existsSync(p) || dirname(p) === p ? realpathSync(p) : join(real(dirname(p)), basename(p)));
 const inside = (root: string, p: string) => { const r = relative(root, p); return r === '' || (r !== '..' && !r.startsWith('..' + sep) && !isAbsolute(r)); };
 
-export function dataDir(env = process.env, repo = resolve(dirname(fileURLToPath(import.meta.url)), '..'), store = '/cursor/stores/self') {
-  const dir = real(resolve((env.JOBKIT_DATA || (existsSync(store) ? join(store, 'job-kit-data') : join(homedir(), '.job-kit'))).replace(/^~(?=$|[\\/])/, homedir())));
-  let root = real(repo);
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const expand = (p: string) => p.replace(/^~(?=$|[\\/])/, homedir());
+function repoRoot(repo: string) {
+  const root = real(repo);
   for (let p = root; ; p = dirname(p)) {
-    if (existsSync(join(p, '.git'))) { root = p; break; }
-    if (dirname(p) === p) break;
+    if (existsSync(join(p, '.git'))) return p;
+    if (dirname(p) === p) return root;
   }
+}
+/** Resolves a private file. Relative paths are tried from the working directory, then the data directory. */
+export function privateFile(p: string, repo = REPO) {
+  let f = real(resolve(expand(p)));
+  if (!existsSync(f) && !isAbsolute(expand(p))) f = real(resolve(dataDir(), p));
+  if (inside(repoRoot(repo), f)) throw new Error('Keep private candidate configs outside the repo checkout.');
+  if (!existsSync(f)) throw new Error('File not found: ' + f);
+  return f;
+}
+
+export function dataDir(env = process.env, repo = REPO, store = '/cursor/stores/self') {
+  const dir = real(resolve(expand(env.JOBKIT_DATA || (existsSync(store) ? join(store, 'job-kit-data') : join(homedir(), '.job-kit')))));
+  const root = repoRoot(repo);
   if (inside(root, dir)) throw new Error(`Refusing data directory inside the repo checkout (${root}). Set JOBKIT_DATA to a private folder outside it.`);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;

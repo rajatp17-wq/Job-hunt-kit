@@ -2,7 +2,7 @@ import { DEFAULT_RULES, type Rules } from './config';
 import { clean, escCell } from './text';
 
 /** The Settings tab: columns A Setting, B Value, C Help, D Key. */
-export interface SettingsTab { read(): string[][]; write(rows: string[][]): void; set(row: number, value: string): void }
+export interface SettingsTab { read(): string[][]; write(rows: string[][]): void; set(row: number, value: string): void; add(row: number, cells: string[]): void }
 export interface TabState { v: number; vals: Record<string, string>; base?: Record<string, string>; error?: string }
 
 type K = keyof Rules;
@@ -14,7 +14,7 @@ export const FIELDS: [K, string, string][] = [
   ['remote', 'Remote jobs', 'any, from (only from the places below) or none.'],
   ['remoteFrom', 'Remote from', `Where you can work remotely. ${L}`],
   ['excludeCompanies', 'Excluded companies', L],
-  ['excludeKeywords', 'Excluded keywords', `Skips jobs with these in the title or company. ${L}`],
+  ['excludeKeywords', 'Excluded keywords', `Skips jobs about these topics. ${L}`],
   ['excludeTitles', 'Excluded title words', L],
   ['workAuth', 'Countries needing no visa', `${L} "none" if you need sponsorship everywhere, "off" to ignore visas.`],
   ['languages', 'Working languages', `${L} Blank lets the AI infer them.`],
@@ -89,6 +89,15 @@ export function clearRescore(tab: SettingsTab, note = '') {
   if (note && c._status) tab.set(c._status.i, escCell(clean(note, 400)));
 }
 
+const RUN = ['Kit status', '', 'Set by the kit. Updates every 15 minutes while live. Do not edit.', '_run'];
+const runRow = (v: string) => [RUN[0], escCell(v), RUN[2], RUN[3]];
+/** Writes only the status cell, so pending edits stay untouched. */
+export function showRun(tab: SettingsTab, v: string) {
+  const rows = tab.read(), c = cells(rows);
+  if (c._run) { if (c._run.v !== v) tab.set(c._run.i, escCell(v)); }
+  else if (c._status) tab.add(rows.length, runRow(v));
+}
+
 type Cur = { v: number; rules: Rules };
 /** Applies pending edits field by field, then rewrites the tab from the current rules. */
 export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur): TabState {
@@ -116,7 +125,7 @@ export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: 
   }
   const out = [HEAD, ['Status', `Up to date (version ${next.v})`, 'Edits apply within 15 minutes while live, or at the next run.', '_status'],
     ['Rescore now', wantsRescore(rows) ? 'TRUE' : 'FALSE', 'Tick to rescore recent jobs within 15 minutes. Uses your daily budget.', '_rescore'],
-    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k])];
+    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]), [RUN[0], c._run ? c._run.v : '', RUN[2], RUN[3]]];
   tab.write(out.map((r) => r.map((x, i) => (i === 1 && r[3] === '_rescore' ? x : escCell(x)))));
   const back = cells(tab.read()), vals: Record<string, string> = {}, base: Record<string, string> = {};
   for (const [k] of FIELDS) { vals[k] = back[k] ? back[k].v : ''; base[k] = tidy(show(k, next.rules)); }

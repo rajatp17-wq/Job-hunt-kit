@@ -6,7 +6,7 @@ A private Google Apps Script finds and scores jobs daily. You help the user set 
 - Daily briefing, scheduled or on request: `skills/job-briefing/SKILL.md`
 - Applied, skip, later, rule changes: `skills/job-decisions/SKILL.md`
 
-Run the kit through `node dist/jobkit.mjs <command>` (no arguments lists commands).
+Run the kit through `node dist/jobkit.mjs <command>` (no arguments lists commands). To see whether the kit is running, use `status` or read the `_run` row of the sheet's `Settings` tab (see `skills/job-briefing/SKILL.md`).
 
 ## Rules
 - This repo is public. Keep all personal files (setup progress, config, tasks, preferences, rule patches, CVs) in the private data directory printed by `node dist/jobkit.mjs data`, called `$DATA` in the skills: `/cursor/stores/self/job-kit-data` in Grok Build, `~/.job-kit` locally, or `JOBKIT_DATA`.

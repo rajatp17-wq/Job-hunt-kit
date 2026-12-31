@@ -83,10 +83,25 @@ const REFUSAL = [
   `\\b${SP}\\s+(is\\s+|will\\s+)?(not\\s+(be\\s+)?(available|offered|provided|possible)|unavailable|isn't\\s+(available|offered|provided))`,
   `\\bwithout\\s+(the\\s+)?(need\\s+(for|of)\\s+|requiring\\s+|needing\\s+)?(current\\s+or\\s+future\\s+)?(company\\s+)?${SP}`,
   `\\bnot\\s+eligible\\s+for\\s+${SP}`,
+  `\\b${NOT}\\s+(currently\\s+|be able to\\s+)?(offer|provide|support)\\s+(any\\s+)?(work\\s+)?visa\\s+(support|assistance|transfers?)`,
 ].map((s) => new RegExp(s));
-export const refusesVisa = (text = '') => { const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '); const u = t.replace(/with or without/g, ''); return REFUSAL.some((re) => re.test(u)) || extra.refusals.some((p) => u.indexOf(p) >= 0); };
-export const VISA_WORDS = /sponsor|\bvisas?\b|work (permit|authori[sz]ation|rights|eligibility)|right to work|authori[sz]ed to work/i;
-export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join(' ').trim() : s);
+const RIGHTS = [
+  `\\b(must|need to|required to|should)\\s+(already\\s+)?(have|hold|possess)\\s+(an?\\s+|the\\s+|full\\s+|existing\\s+|current\\s+|valid\\s+|permanent\\s+|unrestricted\\s+)+(existing\\s+|current\\s+|valid\\s+|permanent\\s+|unrestricted\\s+|full\\s+)?(right to work|work rights|work permit|work authori[sz]ation)`,
+  `\\b(must|need to)\\s+(already\\s+)?be\\s+(legally\\s+)?(authori[sz]ed|eligible|entitled|permitted)\\s+to\\s+work\\b`,
+  `\\b(existing|current|pre-existing)\\s+(right to work|work rights|work authori[sz]ation)\\s+(is\\s+)?(required|essential|mandatory)`,
+  `\\bonly\\s+(open to|accepting|considering)\\s+[^.]{0,40}(citizens|permanent residents)`,
+  `\\b(citizens|citizenship)\\s+(or|and|/)\\s+(permanent residents?|green card holders?)\\s+only`,
+].map((s) => new RegExp(s));
+/** The posting's own words refusing sponsorship, or ''. */
+export function visaRefusal(text = '') {
+  const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/with or without/g, '');
+  const offers = /(we|will|can|do|happy to)\s+(offer|provide|support|sponsor)\w*\s+(visa|work|relocation and visa|sponsor)|visa sponsorship (is )?(available|offered|provided)/.test(t);
+  for (const re of offers ? REFUSAL : REFUSAL.concat(RIGHTS)) { const m = t.match(re); if (m) return m[0]; }
+  return extra.refusals.find((p) => t.indexOf(p) >= 0) || '';
+}
+export const refusesVisa = (text = '') => !!visaRefusal(text);
+export const VISA_WORDS = /(?<!bin |bank |event |executive |senior |stakeholder )sponsorship(?!s)|\b(no|needs?|requires?|without|visa|employer|work|unconfirmed|lacks?)\s+(visa\s+)?sponsor|\bvisas\b|\bimmigration\b|(work|employment|immigration|need\w*|requir\w*)\s+(a\s+)?visa\b|\bvisa\s+(status|support|requirement|needed|required|sponsor|transfer|holder|issues?)|work (permit|authori[sz]ation|rights|eligibility)|right to work|(authori[sz]ed|eligible) to work/i;
+export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join('; ').replace(/([.!?]);/g, '$1').trim() : s);
 
 const titleNorm = (s: string) => norm(s).replace(/\bsr\b/g, 'senior').replace(/\bjr\b/g, 'junior').replace(/\bmgr\b/g, 'manager').replace(/\bpm\b/g, 'product manager');
 export function titleMatches(title: string, r: Rules) {
@@ -98,7 +113,7 @@ export function levelOf(title: string): number {
   const t = titleNorm(title);
   for (const [w, n] of extra.levels) if (word(t, titleNorm(w))) return n;
   const tests: [number, RegExp][] = [[0, /\bintern(ship)?\b/], [6, /\b(vp|vice president|chief|cpo|cto|svp|evp)\b/], [5, /\b(director|head of)\b/],
-    [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b/]];
+    [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b|\b(manager|engineer|analyst|designer|developer|scientist|owner) i$/]];
   for (const [n, re] of tests) if (re.test(t)) return n;
   return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1; // -1: no level in the title; the model judges
 }
@@ -190,6 +205,58 @@ export function sameJob(a: Ident, b: Ident): boolean {
   if (levelOf(a.title) !== levelOf(b.title)) return false;
   const exact = ta.join(' ') === tb.join(' ');
   return (exact || sim(ta, tb) >= 0.8) && samePlace(a.location, b.location, exact);
+}
+
+// ---- tracker matching ----
+const PAREN = /[([{]([^)\]}]*)[)\]}]/g;
+const REQ_ID = /(?:\b(?:job|req(?:uisition)?|vacancy|posting|position|ref(?:erence)?|jid|gh|linkedin|greenhouse)[\s_-]*(?:id|no\.?|number|code)?|\bid|\bref)\s*[:#._-]?\s*[a-z]{0,4}-?\d{3,}[a-z]?\b|#\s*\d{3,}|\b(?:r|jr|req|ref|jid)-?\d{4,}[a-z]?\b/gi;
+const NOTE = /^(m\/w\/d|m\/f\/d|f\/m\/[dx]|w\/m\/d|[mfwdx]\/[mfwdx](\/[mfwdx])?|all genders|remote|hybrid|on-?site|in[- ]office|full[- ]time|contract|fixed[- ]term)$/i;
+const GENERIC = /^(senior|junior|lead|staff|principal|group|associate|head|of|director|chief|vp|vice|president|intern|product|manager|management|owner|engineer|engineering|software|designer|design|analyst|specialist|consultant|marketing|program|project|data|scientist|the|for|in|i|ii|iii|iv)$/;
+const singular = (w: string) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w);
+
+function aliases(c: string) {
+  const inner: string[] = [];
+  const outer = c.replace(PAREN, (_, x) => { inner.push(x); return ' '; });
+  return [outer, ...inner].reduce<string[]>((a, x) => a.concat(x.split(/\s+\/\s+|\s*\|\s*|\s+(?:aka|fka|formerly|now)\s+/i)), []).map(co).filter((x) => x.length > 1);
+}
+function titleParts(t: string, l: string) {
+  const notes: string[] = [];
+  const pw = placeWords(l);
+  const words = (s: string) => coreTitle(s, l).filter((w) => !/^(of|the|for|in|at|to)$/.test(w)).map(singular);
+  let base = t.replace(PAREN, (_, x: string) => {
+    const s = x.trim();
+    if (levelOf(s) >= 0 && words(s).length <= 2) return ` ${s} `;
+    const rest = s.replace(REQ_ID, ' ').trim();
+    if (rest && !NOTE.test(rest) && !/^\W*\d+\W*$/.test(rest) && words(rest).length && !words(rest).every((w) => pw.indexOf(w) >= 0)) notes.push(rest);
+    return ' ';
+  });
+  base = base.replace(REQ_ID, ' ');
+  let core = words(base);
+  // "Product Manager (Payments)": the bracket is the only thing that tells the role apart.
+  if (notes.length && core.every((w) => GENERIC.test(w))) return { core: core.concat(words(notes.join(' '))), notes: [] as string[] };
+  return { core, notes: words(notes.join(' ')) };
+}
+const sameSet = (a: string[], b: string[]) => a.length > 0 && a.every((w) => b.indexOf(w) >= 0) && b.every((w) => a.indexOf(w) >= 0);
+const longIds = (s: string): string[] => s.match(/\d{7,}/g) || [];
+
+/** Looser match between a job and a hand-kept tracker row. */
+export function inTracker(j: Ident, t: Ident): boolean {
+  if (sameJob(j, t)) return true;
+  const ids = longIds((t.title.match(REQ_ID) || []).join(' '));
+  if (ids.length && keysOf(j).some((k) => longIds(k).some((x) => ids.indexOf(x) >= 0))) return true;
+  const ca = aliases(j.company), cb = aliases(t.company);
+  if (!ca.some((c) => cb.indexOf(c) >= 0)) return false;
+  const kj = linkKey(j.url), kt = linkKey(t.url), src = kj.split(':')[0];
+  // Different postings on the same board stay distinct.
+  if (kt && kj !== kt && /^(greenhouse|lever|ashby)$/.test(src) && kt.split(':')[0] === src) return false;
+  const tl = /^(not (checked|confirmed|known)|unknown|n\/?a|tbd|-)$/i.test(t.location.trim()) ? '' : t.location;
+  const l = j.location + ' ' + tl;
+  const a = titleParts(j.title, l), b = titleParts(t.title, l);
+  const lv = (x: string) => levelOf(x.replace(/[()[\]]/g, ' '));
+  if (lv(j.title) !== lv(t.title)) return false;
+  const full = sameSet(a.core.concat(a.notes), b.core.concat(b.notes));
+  const near = sameSet(a.core, b.core) && (!a.notes.length || !b.notes.length || sim(a.notes, b.notes) >= 0.5);
+  return (full || near) && samePlace(j.location, tl, true);
 }
 
 // ---- tiers and selection ----
