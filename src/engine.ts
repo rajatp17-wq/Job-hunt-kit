@@ -1,7 +1,7 @@
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
-import { clearRescore, syncTab, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
+import { clearRescore, showRun, syncTab, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
-import { dropVisa, tune, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, visaFor, VISA_WORDS, type Tier } from './match';
+import { tune, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
 import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
@@ -10,7 +10,7 @@ import { Tracker, type Grid } from './tracker';
 
 export interface Env {
   now(): number;
-  local(ms: number, tz: string): { day: string; hour: number };
+  local(ms: number, tz: string): { day: string; hour: number; min?: number };
   get<T>(k: string): T | null;
   set(k: string, v: unknown): void;
   loadJobs(): Rec[];
@@ -100,6 +100,18 @@ export class Kit {
       finally { this.syncing = false; }
     });
   }
+  /** Records run state and the last scheduled check-in on the Settings tab. */
+  checkIn(tick = false) {
+    const tab = this.env.settingsTab;
+    if (!tab || !this.rules().v) return;
+    try {
+      if (tick) this.env.set('checkIn', this.env.now());
+      const at = this.env.get<number>('checkIn'), tz = this.settings().timeZone, two = (n: number) => (n < 10 ? '0' : '') + n;
+      const t = at ? this.env.local(at, tz) : null;
+      const state = this.stopped() ? 'Stopped' : this.env.get('live') ? 'Live' : 'Not live';
+      showRun(tab(), `${state}. Last check-in: ${t ? `${t.day} ${two(t.hour)}:${two(t.min || 0)} ${tz}` : 'never'}`);
+    } catch { /* status is best effort */ }
+  }
   private sheetRescore(): string | null {
     const tab = this.env.settingsTab;
     if (!tab) return null;
@@ -150,6 +162,7 @@ export class Kit {
   /** Called by the 15-minute trigger. */
   tick(): string {
     if (this.stopped() || !this.env.get('live')) return 'off';
+    this.checkIn(true);
     const run = this.env.get<Run>('run'), { day, hour } = this.today();
     if (run && run.day === day && run.phase !== 'done') return this.guarded(day);
     const asked = this.sheetRescore();
@@ -382,10 +395,9 @@ export class Kit {
             const u = p.parse(res.body);
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text);
-            const full = !!r.job.description, visa = visaFor(r.job, rules);
-            if (visa === 'none') { sc.gaps = dropVisa(sc.gaps); sc.reason = dropVisa(sc.reason) || 'Matches your search.'; if (VISA_WORDS.test(sc.violates)) sc.violates = ''; }
-            const { out, score, gaps } = applyFindings(sc, rules, full);
-            Object.assign(r, { state: 'scored', score, reason: out ? 'Excluded: ' + out : sc.reason, gaps,
+            const full = !!r.job.description;
+            const { out, score, gaps, reason } = applyFindings(sc, rules, r.job);
+            Object.assign(r, { state: 'scored', score, reason, gaps,
               about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
             r.job.description = undefined;
             run.stats.scored++; okCount++;
@@ -432,7 +444,7 @@ export class Kit {
     const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
     try {
       this.env.mutex(() => this.tracker(this.settings())?.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
-        notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).join(' ') })), sameJob));
+        notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).map((x) => (/[.!?…]$/.test(x!) ? x : x + '.')).join(' ') })), sameJob));
     } catch (e) { b.errors.push('Tracker write failed: ' + clean((e as Error).message, 150)); }
     const shadow = this.settings().shadow !== false;
     for (const r of picked) { r.shown = run.day; r.shadowShown = shadow; r.dirty = true; }
@@ -480,7 +492,7 @@ export class Kit {
     if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
     const out = this.leased(() => {
       const cur = this.env.get<Run>('run'), now = this.env.now();
-      if (cur && cur.day === this.today().day && cur.phase !== 'done') return cur.rescore ? this.advance() : 'busy';
+      if (cur && cur.day === this.today().day && cur.phase !== 'done') { if (!cur.rescore) return 'busy'; this.unask(); return this.advance(); }
       const run = this.newRun(), rules = this.rules().rules, dec = this.decisions(), shadow = this.settings().shadow !== false;
       const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
       const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && r.reason !== 'duplicate' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
@@ -504,10 +516,15 @@ export class Kit {
       }
       run.rescore = true;
       this.env.saveJobs(pick); this.env.set('run', run);
+      this.unask();
       return this.advance();
     });
     if (out === 'busy') throw new Error('A run is in progress. Try again in a few minutes.');
     return out;
+  }
+
+  private unask() {
+    try { const t = this.env.settingsTab?.(); if (t && wantsRescore(t.read())) clearRescore(t); } catch { /* best effort */ }
   }
 
   testEmail() {
@@ -521,7 +538,8 @@ export class Kit {
     switch (req?.action) {
       case 'status': {
         const run = this.env.get<Run>('run'), l = this.ledger(), s = this.settings();
-        return { live: !!this.env.get('live'), stopped: this.stopped(), shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
+        const seen = this.env.get<number>('checkIn');
+        return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
           lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
           spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps() };
       }

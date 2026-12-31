@@ -5,7 +5,7 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 .w{width:100%}.n{width:90px}button{font:inherit;padding:6px 12px;margin:6px 6px 0 0;cursor:pointer}#msg{position:sticky;top:0;background:#eef4ff;padding:8px;white-space:pre-wrap;word-break:break-all}
 #stop{background:#b3261e;color:#fff;border:0;border-radius:4px}label{display:inline-block;margin:4px 12px 4px 0}</style>
 <h1>Job kit</h1><div id="msg" role="status">Loading…</div><p id="status"></p>
-<button id="stop" onclick="call('stop')">Stop everything</button><button onclick="call('resume')">Resume</button>
+<button id="stop" onclick="call('stop')">Stop everything</button><button id="resume" hidden onclick="call('resume')">Resume</button>
 <section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
 <section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
@@ -30,6 +30,7 @@ function call(a,arg,done){say('Working…');google.script.run.withFailureHandler
 function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(s){
 var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
 $('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
+$('stop').hidden=!!s.stopped;$('resume').hidden=!s.stopped;
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 $('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
 if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}

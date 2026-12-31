@@ -83,10 +83,25 @@ const REFUSAL = [
   `\\b${SP}\\s+(is\\s+|will\\s+)?(not\\s+(be\\s+)?(available|offered|provided|possible)|unavailable|isn't\\s+(available|offered|provided))`,
   `\\bwithout\\s+(the\\s+)?(need\\s+(for|of)\\s+|requiring\\s+|needing\\s+)?(current\\s+or\\s+future\\s+)?(company\\s+)?${SP}`,
   `\\bnot\\s+eligible\\s+for\\s+${SP}`,
+  `\\b${NOT}\\s+(currently\\s+|be able to\\s+)?(offer|provide|support)\\s+(any\\s+)?(work\\s+)?visa\\s+(support|assistance|transfers?)`,
 ].map((s) => new RegExp(s));
-export const refusesVisa = (text = '') => { const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '); const u = t.replace(/with or without/g, ''); return REFUSAL.some((re) => re.test(u)) || extra.refusals.some((p) => u.indexOf(p) >= 0); };
-export const VISA_WORDS = /sponsor|\bvisas?\b|work (permit|authori[sz]ation|rights|eligibility)|right to work|authori[sz]ed to work/i;
-export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join(' ').trim() : s);
+const RIGHTS = [
+  `\\b(must|need to|required to|should)\\s+(already\\s+)?(have|hold|possess)\\s+(an?\\s+|the\\s+|full\\s+|existing\\s+|current\\s+|valid\\s+|permanent\\s+|unrestricted\\s+)+(existing\\s+|current\\s+|valid\\s+|permanent\\s+|unrestricted\\s+|full\\s+)?(right to work|work rights|work permit|work authori[sz]ation)`,
+  `\\b(must|need to)\\s+(already\\s+)?be\\s+(legally\\s+)?(authori[sz]ed|eligible|entitled|permitted)\\s+to\\s+work\\b`,
+  `\\b(existing|current|pre-existing)\\s+(right to work|work rights|work authori[sz]ation)\\s+(is\\s+)?(required|essential|mandatory)`,
+  `\\bonly\\s+(open to|accepting|considering)\\s+[^.]{0,40}(citizens|permanent residents)`,
+  `\\b(citizens|citizenship)\\s+(or|and|/)\\s+(permanent residents?|green card holders?)\\s+only`,
+].map((s) => new RegExp(s));
+/** The posting's own words refusing sponsorship, or ''. */
+export function visaRefusal(text = '') {
+  const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/with or without/g, '');
+  const offers = /(we|will|can|do|happy to)\s+(offer|provide|support|sponsor)\w*\s+(visa|work|relocation and visa|sponsor)|visa sponsorship (is )?(available|offered|provided)/.test(t);
+  for (const re of offers ? REFUSAL : REFUSAL.concat(RIGHTS)) { const m = t.match(re); if (m) return m[0]; }
+  return extra.refusals.find((p) => t.indexOf(p) >= 0) || '';
+}
+export const refusesVisa = (text = '') => !!visaRefusal(text);
+export const VISA_WORDS = /(?<!bin |bank |event |executive |senior |stakeholder )sponsorship(?!s)|\b(no|needs?|requires?|without|visa|employer|work|unconfirmed|lacks?)\s+(visa\s+)?sponsor|\bvisas\b|\bimmigration\b|(work|employment|immigration|need\w*|requir\w*)\s+(a\s+)?visa\b|\bvisa\s+(status|support|requirement|needed|required|sponsor|transfer|holder|issues?)|work (permit|authori[sz]ation|rights|eligibility)|right to work|(authori[sz]ed|eligible) to work/i;
+export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join('; ').replace(/([.!?]);/g, '$1').trim() : s);
 
 const titleNorm = (s: string) => norm(s).replace(/\bsr\b/g, 'senior').replace(/\bjr\b/g, 'junior').replace(/\bmgr\b/g, 'manager').replace(/\bpm\b/g, 'product manager');
 export function titleMatches(title: string, r: Rules) {
@@ -98,7 +113,7 @@ export function levelOf(title: string): number {
   const t = titleNorm(title);
   for (const [w, n] of extra.levels) if (word(t, titleNorm(w))) return n;
   const tests: [number, RegExp][] = [[0, /\bintern(ship)?\b/], [6, /\b(vp|vice president|chief|cpo|cto|svp|evp)\b/], [5, /\b(director|head of)\b/],
-    [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b/]];
+    [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b|\b(manager|engineer|analyst|designer|developer|scientist|owner) i$/]];
   for (const [n, re] of tests) if (re.test(t)) return n;
   return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1; // -1: no level in the title; the model judges
 }

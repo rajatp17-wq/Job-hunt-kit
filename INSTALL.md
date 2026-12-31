@@ -35,7 +35,7 @@ Without this step the briefing arrives by email.
 ## Everyday use
 - **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
 - **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
-- **Stop:** click **Stop everything** on the settings page.
+- **Stop and resume:** click **Stop everything** on the settings page. **Resume** restarts the schedule. The **Kit status** row at the bottom of the Settings tab shows whether the kit is live and when it last checked in.
 - **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.
 - **Upgrade:** paste the new `Code.gs` (step 2.3), then **Deploy > Manage deployments > Edit > New version** for each deployment. Your data stays.
 - **Remove:** stop the kit, delete the script project and the `Job kit (private settings)` sheet.

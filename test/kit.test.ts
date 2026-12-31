@@ -1,3 +1,4 @@
+import { evalRules, outcome, passes } from '../src/eval';
 import { FIELDS, show } from '../src/sheetcfg';
 import { applyFindings, parseScore } from '../src/model';
 import { parseRates, parseShared, refresh, DEFAULTS_URL } from '../src/defaults';
@@ -9,7 +10,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
-import { dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from '../src/prefs';
+import { execFileSync } from 'node:child_process';
+import { privateFile, dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from '../src/prefs';
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
@@ -253,7 +255,10 @@ test('apps script bundle against stubbed services', () => {
   assert.match(ctx.api('state').settingsUrl, /#gid=7$/); assert.equal(books.book0.getSheetByName('Settings').d[3][3], 'titles');
   ctx.api('shadow', { on: false });
   assert.equal(post({ action: 'applied', token, ref: b.picked[0].ref }).ok.tracker, 'added');
-  ctx.api('stop'); assert.equal(triggers.length, 0);
+  const run = () => books.book0.getSheetByName('Settings').d.find((r: any[]) => r[3] === '_run')[1];
+  assert.match(run(), /^Live\. Last check-in: \d{4}-/);
+  ctx.api('stop'); assert.equal(triggers.length, 0); assert.match(run(), /^Stopped/);
+  assert.match(ctx.api('resume'), /schedule is running/); assert.equal(triggers.length, 1); assert.match(run(), /^Live/); assert.equal(ctx.api('state').live, true);
 });
 
 test('data dir stays outside the repo', () => {
@@ -341,8 +346,8 @@ test('only code misses make Worth a look; visa noise and empty blurbs dropped', 
   const w = world({ model: () => reply(90, { miss: 'asks 5 years', gaps: 'Sponsorship unconfirmed; no SQL', company: 'x' }) });
   w.kit.setRules({ workAuth: ['Portugal'] }); w.kit.tick();
   const n = w.jobs().find((j) => j.job.company === 'Northwind Pay')!, g = w.jobs().find((j) => j.job.company === 'Globex')!;
-  assert.equal(n.tier, 'Strong'); assert.equal(n.gaps, 'no SQL'); assert.equal(n.about, '');
-  assert.match(g.gaps!, /Sponsorship/);
+  assert.equal(n.tier, 'Strong'); assert.equal(n.gaps, 'no SQL.'); assert.equal(n.about, '');
+  assert.equal(g.gaps, 'no SQL.');
 });
 
 test('lead lookup, cap without description, preview rejects', () => {
@@ -417,23 +422,86 @@ test('shared defaults and tuning rules', () => {
   assert.ok(off.env.get<any>('briefing').stats.sources > 3);
 });
 
-test('rubric and separate findings', () => {
-  const r = parseRules({ ...RULES, languages: ['English', 'Portuguese'] });
-  const f = (o: object, full = true) => applyFindings(parseScore(JSON.stringify({ score: 90, reason: 'r', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...o })), r, full);
-  assert.deepEqual(f({}), { out: '', score: 90, gaps: '' });
+test('rubric and grounded findings', () => {
+  const r = parseRules({ ...RULES, profile: 'Senior PM with 8 years in payments. No treasury experience. Has not worked in insurance.', languages: ['English', 'Portuguese'],
+    excludeKeywords: ['crypto', 'web3'], guidance: 'Prefer fintech. Exclude gambling companies and pure sales roles.' });
+  const description = ['Acme builds payment tools for shops.', 'Responsibilities', 'Own the treasury roadmap for merchants', 'Requirements',
+    '5+ years of product experience', 'Experience with treasury management', 'Hands-on insurance underwriting experience', 'Active CPA certification',
+    "Bachelor's degree in engineering", 'Experience shipping 0-to-1 products', 'Deep payments knowledge', 'Fluent German required', 'Fluent Portuguese', 'French is a plus',
+    'This role asks for 1-2 years in total', 'Preferred qualifications', 'Experience in treasury operations', 'Benefits', 'We will never ask for crypto payments. No crypto fees.'].join('\n');
+  const job = J({ title: 'Product Manager', description });
+  const f = (o: object, j: Job = job, rr = r) => applyFindings(parseScore(JSON.stringify({ score: 90, reason: 'Good overlap', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...o })), rr, j);
+  const need = (n: string, quote: string, basis = 'distinct', profileQuote = '') => ({ need: n, quote, basis, profileQuote });
+  const tre = need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience');
+  const ins = need('insurance underwriting', 'Hands-on insurance underwriting experience', 'contradicted', 'Has not worked in insurance');
+
+  assert.deepEqual(f({}), { out: '', capped: false, score: 90, gaps: '', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 90);
-  assert.equal(f({ levelFit: 'too_junior' }).out, 'Too junior');
-  assert.equal(f({ levelFit: 'slightly_off' }).score, 79);
-  assert.equal(f({ missingLanguage: 'German' }).out, 'Requires German');
-  assert.equal(f({ missingLanguage: 'Portuguese' }).out, '');
-  assert.deepEqual(f({ missingMustHaves: ['SQL'] }), { out: '', score: 79, gaps: 'Missing: SQL.' });
-  assert.match(f({ missingMustHaves: ['SQL', 'Kubernetes'] }).out, /Missing SQL/);
-  assert.equal(f({ missingMustHaves: ['SQL', 'Kubernetes'] }, false).out, '');
-  assert.equal(applyFindings(parseScore('{"score":70,"reason":"r"}'), r, true).score, 70);
+  const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 1-2 years' });
+  assert.equal(jr.reason, 'Excluded: Too junior ("asks for 1-2 years"). Model: Good overlap');
+  assert.equal(f({ levelFit: 'too_junior' }).out, '');
+  assert.equal(f({ levelFit: 'too_junior', levelQuote: 'entry level role' }).out, '');
+  assert.equal(f({ levelFit: 'slightly_off', levelQuote: 'Product Manager' }).score, 79);
+  assert.equal(f({ levelFit: 'slightly_off' }).score, 90);
+  assert.equal(f({ levelFit: 'too_senior', levelQuote: 'Senior Product Manager' }, { ...job, title: 'Senior Product Manager' }).out, '');
+  assert.equal(levelOf('Product Manager I'), 1); assert.equal(levelOf('Product Manager II'), 2);
+
+  assert.match(f({ missingLanguage: 'German', languageQuote: 'Fluent German required' }).out, /Requires German/);
+  assert.equal(f({ missingLanguage: 'German', languageQuote: 'Fluent Portuguese' }).out, '');
+  assert.equal(f({ missingLanguage: 'Portuguese', languageQuote: 'Fluent Portuguese' }).out, '');
+  assert.equal(f({ missingLanguage: 'French', languageQuote: 'French is a plus' }).out, '');
+
+  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', capped: true, score: 79, gaps: 'No SQL. Missing: treasury.', reason: 'Good overlap' });
+  assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
+  assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
+  assert.ok(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).capped);
+  for (const bad of ['SQL', need('treasury', 'Own the treasury roadmap', 'contradicted', 'No treasury experience'),
+    need('treasury operations', 'Experience in treasury operations', 'contradicted', 'No treasury experience'),
+    need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury background at all'),
+    need('treasury', 'Experience with treasury management', 'contradicted', '8 years in payments'),
+    need('5+ years', '5+ years of product experience'), need("Bachelor's degree", "Bachelor's degree in engineering"),
+    need('0-to-1 products', 'Experience shipping 0-to-1 products'), need('payments', 'Deep payments knowledge'), need('payouts', 'Experience with payouts')])
+    assert.equal(f({ missingMustHaves: [bad] }).score, 90, JSON.stringify(bad));
+  assert.equal(f({ missingMustHaves: [tre, ins] }, J()).gaps, 'No full description found.');
+  assert.equal(applyFindings(parseScore('{"score":70,"reason":"r"}'), r, job).score, 70);
+
+  const ex = (violates: string, violatesQuote: string, d = description, rr = r) => f({ violates, violatesQuote }, { ...job, description: d }, rr).out;
+  assert.equal(ex('crypto, web3', 'Acme builds payment tools'), '');
+  assert.equal(ex('crypto', 'never ask for crypto payments'), '');
+  assert.match(ex('crypto, web3', 'leading crypto exchange', 'Acme is a leading crypto exchange.\nTrade crypto daily.'), /^crypto \(/);
+  assert.equal(ex('crypto', 'banks and crypto firms', 'Our clients include banks and crypto firms.'), '');
+  assert.match(ex('gambling', 'online gambling operator', 'Acme is an online gambling operator.'), /^gambling/);
+  assert.equal(ex('too corporate', 'Acme builds payment tools'), '');
+
+  const v = parseRules({ ...r, workAuth: ['Spain'] });
+  assert.equal(ex('No visa sponsorship', 'Acme builds payment tools', description, v), '');
+  assert.match(ex('', '', 'You must have the right to work in Portugal.', v), /No visa sponsorship \("must have the right to work"\)/);
+  assert.equal(ex('No visa sponsorship', 'We cannot sponsor visas', 'We cannot sponsor visas.', parseRules({ ...r, workAuth: ['Portugal'] })), '');
+  assert.ok(refusesVisa('Unfortunately we do not offer visa support.'));
+  assert.ok(!refusesVisa('You must be legally authorized to work here. We offer visa sponsorship.'));
+
+  const long = parseScore(JSON.stringify({ score: 50, reason: 'word '.repeat(100) })).reason;
+  assert.ok(long.length <= 300 && /word…$/.test(long));
   const sys = buildPrompt(J(), r).system;
-  assert.match(sys, /35-59: plausible but unremarkable/); assert.match(sys, /English, Portuguese/);
-  const w = world({ model: () => reply(90, { levelFit: 'too_junior' }) }); w.kit.tick();
-  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p3/')));
+  assert.match(sys, /60-79: solid, relevant role/); assert.match(sys, /English, Portuguese/);
+  const w = world({ model: (q) => reply(90, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
+  w.kit.setRules({ seniority: [] }); w.kit.tick();
+  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p4/') && /Model: Fits/.test(j.reason!)));
+});
+
+test('eval set', () => {
+  const set = JSON.parse(readFileSync('eval/cases.json', 'utf8')), r = evalRules(set);
+  assert.ok(set.cases.length >= 8);
+  for (const c of set.cases) { const o = outcome(c, r, JSON.stringify(c.sample)); assert.ok(passes(c, o.got), `${c.name}: ${o.got}`); }
+  assert.throws(() => privateFile('config.example.json', '.'), /outside the repo/);
+  const t = mkdtempSync(join(tmpdir(), 'jk-'));
+  try {
+    writeFileSync(join(t, 'c.json'), JSON.stringify({ rules: { ...RULES, excludeKeywords: ['stripe'] } }));
+    assert.ok(privateFile(join(t, 'c.json'), '.').endsWith('c.json'));
+    const run = (...a: string[]) => execFileSync('node', ['dist/jobkit.mjs', 'eval', ...a], { encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH } });
+    assert.throws(() => run(), /XAI_API_KEY/);
+    assert.match(run('--offline', '--config', join(t, 'c.json')), /excluded:excluded keyword[\s\S]*scored with your config/);
+  } finally { rmSync(t, { recursive: true }); }
 });
 
 test('cross-source dedupe and per-company cap', () => {
@@ -461,7 +529,7 @@ test('settings tab', () => {
   const row = (k: string) => rows.find((r) => r[3] === k)!;
   const val = (k: string) => row(k)[1];
   const edit = (k: string, v: string) => { row(k)[1] = v; };
-  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; } });
+  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }, add: (i, c) => { rows[i] = c; } });
   assert.deepEqual(FIELDS.map((f) => f[0]).sort(), Object.keys(DEFAULT_RULES).sort());
   assert.equal(w.kit.syncSettings(), ''); assert.equal(val('titles'), 'product manager, product lead'); assert.equal(val('minPay'), '80000 EUR per year');
   assert.ok(!/test-key|usdPerDay|shadow|apiKey/i.test(JSON.stringify(rows)));
@@ -494,6 +562,13 @@ test('settings tab', () => {
   const before = w.calls; edit('_rescore', 'TRUE');
   assert.equal(w.kit.tick(), 'done'); assert.ok(w.calls > before); assert.equal(val('_rescore'), 'FALSE');
   assert.equal(w.kit.tick(), 'idle');
+  assert.equal(val('_run'), 'Live. Last check-in: 2027-01-04 08:00 UTC');
+  edit('_rescore', 'TRUE'); assert.equal(w.kit.rescore(), 'done'); assert.equal(val('_rescore'), 'FALSE');
+  rows.pop(); edit('keywords', 'cards'); w.t += 15 * 60e3; w.kit.checkIn(true);
+  assert.equal(val('keywords'), 'cards'); assert.match(val('_run'), /^Live/);
+  w.env.set('killed', true); w.env.set('live', null); w.kit.checkIn(); assert.match(val('_run'), /^Stopped\. Last check-in: 2027/);
+  w.kit.syncSettings(); assert.match(val('_run'), /^Stopped/);
+  w.env.set('killed', null); w.env.set('live', true);
 
   w.kit.setRules({ locations: ['Lisbon, Portugal', 'Rome'], boards: [{ kind: 'lever', slug: 'acme', company: 'Acme', eu: true }], minPay: { amount: 100, currency: 'USD', period: 'month', margin: 0.07 } });
   const saved = w.kit.rules();

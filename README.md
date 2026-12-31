@@ -6,7 +6,7 @@ Daily job discovery and scoring in your own Google account. See `INSTALL.md`.
 - `dist/` prebuilt Apps Script bundle and CLI
 - `skills/`, `AGENTS.md` agent instructions
 
-Develop: `npm install && npm test && npm run typecheck`. Live check: `npm run smoke`.
+Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`.
 Add a model provider by implementing `Provider` in `src/model.ts`.
 
 ## Privacy
@@ -21,4 +21,17 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
 
 ## Scoring
-The model scores against an anchored rubric and separately reports level fit, a missing required language and missing must-have skills. Code excludes roles that are clearly off level, require a missing language, or lack two or more must-haves. One missing must-have or a slight level mismatch caps a role at Okay.
+The model scores against an anchored rubric: clear targets reach Strong and solid, relevant roles reach Okay. It separately reports exclusions, level fit, a missing required language and missing must-haves.
+
+Each of those findings needs a short quote from the posting. `src/ground.ts` checks that the quote appears there and drops findings that fail:
+- Visa: only an explicit refusal or an existing-work-rights requirement excludes. Silence is neutral.
+- Excluded keywords must appear in the posting and describe the role or company. Passing mentions and boilerplate are ignored. Other exclusions must trace back to `guidance` or `scoringNotes`.
+- Must-haves come only from stated requirements, and count only when the profile contradicts them or they are a distinct profession or credential. Duties, preferred items, years, level and general degrees never count.
+
+Code excludes roles that break an exclusion, are clearly off level, require a missing language, or lack two or more must-haves. The model's own reason is kept after the exclusion. One missing must-have or a slight level mismatch caps a role at Okay.
+
+### Eval
+`eval/cases.json` holds real public postings, a fictional candidate and expected outcomes. `npm test` replays canned replies offline.
+- `XAI_API_KEY=... npm run eval` scores them live (about $0.05).
+- `npm run eval -- --config ~/private/config.json` scores the same postings for a private candidate (`config.json` or `preferences.md` outside the repo) and prints outcomes without grading.
+- `--cases <file>` uses another set in the same format. With `--config`, its `expect` values are graded.
