@@ -9,6 +9,7 @@
     "seniority": ["senior", "lead"],
     "locations": ["London", "Europe"],
     "remote": "any",
+    "workAuth": ["United Kingdom"],
     "minPay": { "amount": 90000, "currency": "GBP", "period": "year", "flexible": true, "margin": 0.15 }
   }
 }

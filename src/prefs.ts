@@ -25,7 +25,7 @@ export function dataDir(env = process.env, repo = resolve(dirname(fileURLToPath(
 const KEYS = Object.keys(DEFAULT_RULES) as (keyof Rules)[];
 const PAY = ['amount', 'currency', 'period', 'flexible', 'margin'];
 const HINTS: Partial<Record<keyof Rules, string>> = {
-  remote: 'any, from or none', minPay: 'none, or one "- field: value" per line', boards: '- kind/slug Company, add [eu] for EU Lever boards',
+  remote: 'any, from or none', workAuth: 'countries where you need no visa sponsorship; off disables the rule', minPay: 'none, or one "- field: value" per line', boards: '- kind/slug Company, add [eu] for EU Lever boards',
 };
 const same = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === 'object' && typeof b === 'object' &&
   Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => same((a as any)[k], (b as any)[k])));
@@ -52,6 +52,7 @@ function encBoard(b: Board) {
 function encField(k: keyof Rules, v: any): string {
   if (k === 'profile' || k === 'guidance') return encText(v);
   if (k === 'minPay') return v ? Object.keys(v).map((f) => `- ${f}: ${v[f]}`).join('\n') : 'none';
+  if (k === 'workAuth' && v === null) return 'off';
   if (Array.isArray(v)) return v.map((x) => '- ' + (k === 'boards' ? encBoard(x) : enc(x))).join('\n');
   return String(v);
 }
@@ -60,7 +61,8 @@ function decField(k: keyof Rules, s: string): any {
   if (k === 'profile' || k === 'guidance') return decText(s);
   if (k === 'remote') return s;
   if (k === 'minPay' && (s === 'none' || s === '')) return null;
-  if (k !== 'minPay' && !Array.isArray(d)) return val(s);
+  if (k === 'workAuth' && s === 'off') return null;
+  if (k !== 'minPay' && k !== 'workAuth' && !Array.isArray(d)) return val(s);
   const items = s.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^[-*] /.test(l) ? l.slice(2).trim() : fail(`${k}: expected "- item", got "${l}"`)));
   if (k === 'boards') return items.map(decBoard);
   if (k !== 'minPay') return items.map(dec);
@@ -89,6 +91,7 @@ export function fromMarkdown(md: string): Rules {
     if (key in out) fail('duplicate section ' + key);
   }
   flush();
+  if (!('workAuth' in out) && 'titles' in out) out.workAuth = null; // files written before this rule existed
   const missing = KEYS.filter((k) => !(k in out));
   if (missing.length) fail('missing sections ' + missing.join(', '));
   return out;

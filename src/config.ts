@@ -5,7 +5,7 @@ export interface Pay { min: number; max: number; currency: string; period: 'year
 export interface Job {
   id: string; source: string; title: string; company: string; location: string; url: string;
   description?: string; remote?: boolean; pay?: Pay; payText?: string; verified: boolean;
-  aliases?: string[]; detailUrl?: string; tags?: string[];
+  aliases?: string[]; detailUrl?: string; tags?: string[]; board?: string;
 }
 
 export const LEVELS = ['intern', 'junior', 'mid', 'senior', 'lead', 'director', 'executive'];
@@ -26,6 +26,7 @@ export interface Rules {
   excludeCompanies: string[];
   excludeKeywords: string[];
   minPay: { amount: number; currency: string; period: 'year' | 'month'; flexible: boolean; margin: number } | null;
+  workAuth: string[] | null;   // countries needing no sponsorship; null = rule off
   boards: Board[];             // watch list, read daily
   useDirectory: boolean;
   boardsPerDay: number;
@@ -42,7 +43,7 @@ export interface TrackerMap { sheetId: string; tab: string; columns: Record<stri
 export const DEFAULT_RULES: Rules = {
   profile: '', guidance: '', titles: [], excludeTitles: [], keywords: [], seniority: [], seniorityFlexible: true,
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
-  minPay: null, boards: [], useDirectory: true, boardsPerDay: 20,
+  minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
@@ -109,7 +110,8 @@ export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
         period: oneOf(v.period, 'period', ['year', 'month']), flexible: v.flexible !== false,
         margin: num(v.margin ?? 0.15, 'margin', 0, 0.5),
       };
-    } else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
+    } else if (k === 'workAuth') r.workAuth = v === null ? null : list(v, k);
+    else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
     else if (k === 'boardsPerDay') r[k] = num(v, k, 0, 300);
     else if (Array.isArray(d)) r[k] = list(v, k);
     else if (typeof d === 'boolean') r[k] = bool(v, k);

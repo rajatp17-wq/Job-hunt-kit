@@ -8,17 +8,20 @@ In the [Grok console](https://console.x.ai), create a separate team, add a small
 ## 2. Create the script
 1. Sign in to the Gmail account that receives your LinkedIn job alerts. A private browser window avoids Google's multi-account errors.
 2. Open [script.google.com](https://script.google.com) and click **New project**. Name it `Job kit`.
-3. Replace everything in `Code.gs` with the contents of `dist/Code.gs`.
-4. Open **Project Settings** (gear icon) and tick **Show "appsscript.json" manifest file in editor**. Back in the editor, replace `appsscript.json` with `dist/appsscript.json`.
-5. Save, choose `setup` in the function menu, and click **Run**. Approve access. If Google warns the app is unverified, choose **Advanced**, then **Go to Job kit**. This is your own private script.
+3. Replace everything in `Code.gs` with the kit's code. Copy it by running this in Terminal, then paste with Cmd+V:
+   `curl -fsSL https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs | pbcopy`
+4. Open **Project Settings** (gear icon) and tick **Show "appsscript.json" manifest file in editor**. Back in the editor, replace `appsscript.json` the same way and save:
+   `curl -fsSL https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.json | pbcopy`
 
-To copy a file, open Terminal in this folder and run `pbcopy < dist/Code.gs` (then `pbcopy < dist/appsscript.json`).
+Prefer the browser? Open [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) or [appsscript.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.json), press Cmd+A, then Cmd+C.
 
 ## 3. Open your settings page
-Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Only myself**, then **Deploy**. Open the web app URL and bookmark it.
+Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Only myself**, then **Deploy** and approve access. If Google warns the app is unverified, choose **Advanced**, then **Go to Job kit**. This is your own private script. Open the web app URL and bookmark it.
+
+If the page reports a missing permission, go back to the editor, choose `setup`, click **Run**, approve, and reload the page.
 
 ## 4. Try it
-On the settings page, save your key, paste the config your agent prepared (or a copy of `config.example.json` kept outside this folder), check the schedule, and click **Preview**, then **Send test email**, then **Go live**.
+On the settings page, save your key, paste the config your agent prepared (or a copy of `config.example.json` kept outside this folder), check the schedule and save it, then click **Preview**, then **Send test email**, then **Go live**.
 
 Shadow mode starts on. The kit reads your tracker to hide known roles and writes nothing to it. Turn shadow mode off on the settings page when you trust the results.
 
@@ -30,9 +33,10 @@ Without this step the briefing arrives by email.
 4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your scheduled hour.
 
 ## Everyday use
+- **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
 - **Stop:** click **Stop everything** on the settings page.
 - **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.
-- **Upgrade:** paste the new `Code.gs`, then **Deploy > Manage deployments > Edit > New version** for each deployment. Your data stays.
+- **Upgrade:** paste the new `Code.gs` (step 2.3), then **Deploy > Manage deployments > Edit > New version** for each deployment. Your data stays.
 - **Remove:** stop the kit, delete the script project and the `Job kit (private settings)` sheet.
 
 ## Why there is no installer

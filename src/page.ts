@@ -21,7 +21,8 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <section><h2>5. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
 <section><h2>6. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
 <section><h2>7. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
-<button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button><div id="pv"></div></section>
+<button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button>
+<button onclick="if(confirm('Rescore recent jobs that were not shown or were shown in shadow mode? This uses your daily budget.'))call('rescore')">Rescore recent jobs</button><div id="pv"></div></section>
 <script>
 var S,fill,$=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
 function call(a,arg,done){say('Working…');google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(r){if(done)done(r);else say(r);load()}).api(a,arg)}
@@ -30,7 +31,7 @@ var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
 $('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 if(first||fill){$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
-$('hour').value=c.hour;$('tz').value=c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
+$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
 $('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
 $('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
 $('caps').innerHTML='';Object.keys(s.caps).forEach(function(k){var l=document.createElement('label'),i=document.createElement('input');i.className='n';i.type='number';i.step='any';i.value=s.caps[k];i.dataset.k=k;l.appendChild(document.createTextNode(k+' '));l.appendChild(i);$('caps').appendChild(l)})}).api('state')}

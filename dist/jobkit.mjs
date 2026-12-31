@@ -22,6 +22,7 @@ var DEFAULT_RULES = {
   excludeCompanies: [],
   excludeKeywords: [],
   minPay: null,
+  workAuth: null,
   boards: [],
   useDirectory: true,
   boardsPerDay: 20
@@ -95,7 +96,8 @@ function parseRules(input, base = DEFAULT_RULES) {
         flexible: v.flexible !== false,
         margin: num(v.margin ?? 0.15, "margin", 0, 0.5)
       };
-    } else if (k === "remote") r.remote = oneOf(v, k, ["any", "from", "none"]);
+    } else if (k === "workAuth") r.workAuth = v === null ? null : list(v, k);
+    else if (k === "remote") r.remote = oneOf(v, k, ["any", "from", "none"]);
     else if (k === "boardsPerDay") r[k] = num(v, k, 0, 300);
     else if (Array.isArray(d)) r[k] = list(v, k);
     else if (typeof d === "boolean") r[k] = bool(v, k);
@@ -149,6 +151,7 @@ var KEYS = Object.keys(DEFAULT_RULES);
 var PAY = ["amount", "currency", "period", "flexible", "margin"];
 var HINTS = {
   remote: "any, from or none",
+  workAuth: "countries where you need no visa sponsorship; off disables the rule",
   minPay: 'none, or one "- field: value" per line',
   boards: "- kind/slug Company, add [eu] for EU Lever boards"
 };
@@ -178,6 +181,7 @@ function encBoard(b2) {
 function encField(k, v) {
   if (k === "profile" || k === "guidance") return encText(v);
   if (k === "minPay") return v ? Object.keys(v).map((f) => `- ${f}: ${v[f]}`).join("\n") : "none";
+  if (k === "workAuth" && v === null) return "off";
   if (Array.isArray(v)) return v.map((x) => "- " + (k === "boards" ? encBoard(x) : enc(x))).join("\n");
   return String(v);
 }
@@ -186,7 +190,8 @@ function decField(k, s) {
   if (k === "profile" || k === "guidance") return decText(s);
   if (k === "remote") return s;
   if (k === "minPay" && (s === "none" || s === "")) return null;
-  if (k !== "minPay" && !Array.isArray(d)) return val(s);
+  if (k === "workAuth" && s === "off") return null;
+  if (k !== "minPay" && k !== "workAuth" && !Array.isArray(d)) return val(s);
   const items = s.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => /^[-*] /.test(l) ? l.slice(2).trim() : fail2(`${k}: expected "- item", got "${l}"`));
   if (k === "boards") return items.map(decBoard);
   if (k !== "minPay") return items.map(dec);
@@ -223,6 +228,7 @@ function fromMarkdown(md) {
     if (key in out) fail2("duplicate section " + key);
   }
   flush();
+  if (!("workAuth" in out) && "titles" in out) out.workAuth = null;
   const missing = KEYS.filter((k) => !(k in out));
   if (missing.length) fail2("missing sections " + missing.join(", "));
   return out;
@@ -355,6 +361,8 @@ function feedUrl(b2) {
   if (b2.kind === "lever") return `https://api${b2.eu ? ".eu" : ""}.lever.co/v0/postings/${b2.slug}?mode=json`;
   return `https://api.ashbyhq.com/posting-api/job-board/${b2.slug}?includeCompensation=true`;
 }
+var boardKey = (b2) => `${b2.kind}:${b2.slug}${b2.eu ? ":eu" : ""}`;
+var detailUrl = (slug, id) => `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs/${encodeURIComponent(id)}?pay_transparency=true`;
 function job(b2, id, title, loc, url, extra = {}) {
   const location = clean(loc, 200);
   return {
@@ -366,6 +374,7 @@ function job(b2, id, title, loc, url, extra = {}) {
     url: safeUrl(url),
     verified: true,
     tags: b2.tags,
+    board: boardKey(b2),
     ...extra,
     remote: extra.remote ?? /\bremote\b/i.test(location)
   };
@@ -381,7 +390,7 @@ function parseFeed(b2, body, want = () => true) {
     if (!r.id || !want(title)) continue;
     let j;
     if (b2.kind === "greenhouse") {
-      j = job(b2, r.id, title, r.location?.name, r.absolute_url, { detailUrl: `${feedUrl(b2)}/${encodeURIComponent(r.id)}?pay_transparency=true` });
+      j = job(b2, r.id, title, r.location?.name, r.absolute_url, { detailUrl: detailUrl(b2.slug, String(r.id)) });
     } else if (b2.kind === "lever") {
       const c = r.categories || {}, s = r.salaryRange;
       const text = [r.descriptionPlain, ...(r.lists || []).map((l) => `${l.text}

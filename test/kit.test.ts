@@ -7,10 +7,10 @@ import vm from 'node:vm';
 import { dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from '../src/prefs';
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
-import { evaluate, sameJob, select, tierOf } from '../src/match';
-import { buildPrompt, CAPS_EARLY, grok, maxCost, record, reserve, rollLedger, settle } from '../src/model';
+import { evaluate, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
+import { blurb, buildPrompt, CAPS_EARLY, grok, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
-import { applyDetail, gmailQuery, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
+import { applyDetail, gmailQuery, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
 import { COLUMNS, guessMap, Tracker } from '../src/tracker';
 import feeds from './fixtures/feeds.json';
@@ -90,10 +90,11 @@ test('filters, tiers, selection', () => {
   assert.equal(evaluate(J({ location: 'Tokyo' }), rules).ok, false);
   assert.equal(evaluate(J({ location: 'Remote - US', remote: true }), rules).ok, false);
   assert.equal(evaluate(J({ title: 'Junior Product Manager' }), rules).ok, false);
-  assert.match(evaluate(J({ title: 'Product Manager' }), rules).miss!, /mid/);
+  assert.match(evaluate(J({ title: 'Director Product Manager' }), rules).miss!, /director/);
+  assert.deepEqual(evaluate(J({ title: 'Product Manager' }), rules), { ok: true, miss: undefined });
   assert.match(evaluate(J({ pay: pay(72000) }), rules).miss!, /10%/);
   assert.equal(evaluate(J({ pay: pay(60000) }), rules).ok, false);
-  assert.equal(evaluate(J({ title: 'Product Manager', pay: pay(72000) }), rules).ok, false);
+  assert.equal(evaluate(J({ title: 'Director Product Manager', pay: pay(72000) }), rules).ok, false);
   assert.equal(evaluate(J(), { ...rules, excludeCompanies: ['acme'] }).ok, false);
   assert.deepEqual([tierOf(80), tierOf(79), tierOf(59), tierOf(85, 'm'), tierOf(70, 'm')], ['Strong', 'Okay', null, 'Worth a look', null]);
   const mk = (tier: any, n: number) => Array.from({ length: n }, (_, i) => ({ tier, score: 90 - i }));
@@ -239,6 +240,10 @@ test('apps script bundle against stubbed services', () => {
   assert.equal(Object.keys(books).length, 1);
   assert.ok(sent.every((m) => m.to === 'owner@example.com'));
   user = 'owner@example.com';
+  const jobsTab = books.book0.getSheetByName('Jobs').d;
+  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link']); assert.equal(jobsTab[1][6], 79);
+  books.book0.getSheetByName('Jobs').d.forEach((r: any[], i: number) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
+  assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
   ctx.api('shadow', { on: false });
   assert.equal(post({ action: 'applied', token, ref: b.picked[0].ref }).ok.tracker, 'added');
   ctx.api('stop'); assert.equal(triggers.length, 0);
@@ -259,7 +264,7 @@ test('data dir stays outside the repo', () => {
 
 test('preferences round-trip every field', () => {
   const full = parseRules({ ...RULES, guidance: 'Intro\n\n## Heading\n\\slash\n- bullet', excludeTitles: ['intern'], seniorityFlexible: false,
-    flexibleLocations: ['Lisbon, Portugal'], excludeCompanies: ['"Quoted" Co', 'two\nlines'], excludeKeywords: ['gambling'], boardsPerDay: 7,
+    flexibleLocations: ['Lisbon, Portugal'], excludeCompanies: ['"Quoted" Co', 'two\nlines'], excludeKeywords: ['gambling'], boardsPerDay: 7, workAuth: ['Portugal'],
     minPay: { amount: 5000, currency: 'USD', period: 'month', flexible: false, margin: 0.2 },
     boards: [{ kind: 'lever', slug: 'acme', company: 'Acme [eu]', eu: true }, { kind: 'ashby', slug: 'a.io', company: 'Odd [eu]' }] });
   for (const r of [DEFAULT_RULES, full, { ...full, profile: ' padded\r\n', titles: [''], boards: [{ kind: 'lever' as const, slug: 'x', company: 'X', tags: ['t'] }] }])
@@ -267,6 +272,8 @@ test('preferences round-trip every field', () => {
   assert.deepEqual(fromMarkdown(toMarkdown(full).replace(/\n/g, '\r\n')), full);
   assert.throws(() => fromMarkdown(toMarkdown(full).replace('## titles', '## titlez')), /unknown section/);
   assert.throws(() => fromMarkdown('# empty'), /missing sections/);
+  assert.deepEqual(fromMarkdown(toMarkdown({ ...full, workAuth: [] })).workAuth, []);
+  assert.equal(fromMarkdown(toMarkdown(full).replace(/## workAuth[^#]*/, '')).workAuth, null);
 });
 
 test('preferences diff', () => {
@@ -301,4 +308,70 @@ test('preferences pull, push and conflict', async () => {
     await assert.rejects(p.push(true), /changed since[\s\S]*raced/);
     assert.match(readFileSync(f, 'utf8'), /lending/);
   } finally { rmSync(t, { recursive: true }); }
+});
+
+test('work authorisation and SEA', () => {
+  const r = parseRules({ ...RULES, workAuth: ['Portugal'], remoteFrom: ['Portugal'] });
+  assert.equal(visaFor(J(), rules), 'off');
+  assert.equal(visaFor(J({ location: 'Porto' }), r), 'none');
+  assert.equal(visaFor(J({ location: 'Madrid, Spain' }), r), 'needed');
+  assert.equal(visaFor(J({ location: 'Remote - Europe', remote: true }), r), 'none');
+  assert.equal(visaFor(J({ location: 'Atlantis' }), r), 'unknown');
+  for (const t of ['We are unable to sponsor visas.', 'Visa sponsorship is not available for this role.', 'Must be authorized to work without sponsorship.', 'We do not offer visa sponsorship.']) assert.ok(refusesVisa(t), t);
+  for (const t of ['We offer visa sponsorship.', 'Sponsorship may be available.', 'Candidates with or without sponsorship welcome.']) assert.ok(!refusesVisa(t), t);
+  const no = 'We cannot provide visa sponsorship.';
+  assert.equal(evaluate(J({ location: 'Madrid', description: no }), r).why, 'no visa sponsorship');
+  assert.ok(evaluate(J({ description: no }), r).ok);
+  assert.match(buildPrompt(J(), r).system, /Never mention visas/);
+  const sea = parseRules({ titles: ['product manager'], locations: ['Southeast Asia'] });
+  assert.ok(evaluate(J({ location: 'SEA' }), sea).ok);
+  assert.ok(!evaluate(J({ location: 'SF, NYC, SEA' }), sea).ok);
+  assert.ok(evaluate(J({ location: 'SF / SEA' }), { ...sea, locations: ['Seattle'] }).ok);
+});
+
+test('only code misses make Worth a look; visa noise and empty blurbs dropped', () => {
+  assert.equal(blurb('Acme', 'Acme'), ''); assert.equal(blurb('Acme builds payment tools for shops', 'Acme'), 'Acme builds payment tools for shops');
+  const w = world({ model: () => reply(90, { miss: 'asks 5 years', gaps: 'Sponsorship unconfirmed; no SQL', company: 'x' }) });
+  w.kit.setRules({ workAuth: ['Portugal'] }); w.kit.tick();
+  const n = w.jobs().find((j) => j.job.company === 'Northwind Pay')!, g = w.jobs().find((j) => j.job.company === 'Globex')!;
+  assert.equal(n.tier, 'Strong'); assert.equal(n.gaps, 'no SQL'); assert.equal(n.about, '');
+  assert.match(g.gaps!, /Sponsorship/);
+});
+
+test('lead lookup, cap without description, preview rejects', () => {
+  assert.equal(guessBoards('Contoso Travel Ltd', []).boards.length, 3);
+  assert.ok(guessBoards('Contoso Technologies', []).boards.length <= 6);
+  const urls: string[] = [];
+  const w = world({ model: (q) => reply(/Contoso/.test(q.body!) ? 40 : 90), feed: (q) => {
+    urls.push(q.url);
+    if (q.url.includes('lever.co/v0/postings/contosotravel')) return { status: 200, body: JSON.stringify([{ id: 'c1', text: 'Product Lead', categories: { location: 'Porto' }, hostedUrl: 'https://jobs.lever.co/contosotravel/c1', descriptionPlain: 'Lead travel products.' }]) };
+    return { status: 404, body: "" };
+  } });
+  w.g.rows.pop();
+  w.kit.setRules({ boards: [] });
+  const p = w.kit.preview();
+  assert.deepEqual(p.picked.map((i) => [i.company, i.tier, i.score]), [['Northwind Pay', 'Okay', 79]]);
+  assert.deepEqual(p.rejected!.map((i) => [i.company, i.score, i.unverified]), [['Contoso Travel', 40, undefined]]);
+  assert.ok(urls.length <= 12 && urls.every((u) => !u.includes('linkedin')));
+  assert.match(renderBriefing(p).html, /40\/100/);
+  const v = world(); const f = v.kit.preview();
+  assert.deepEqual(f.filtered, { 'in tracker': 1, title: 1, location: 1 });
+  assert.match(renderBriefing(f).text, /Filtered out: /);
+});
+
+test('rescore and legacy rules', () => {
+  let score = 50;
+  const w = world({ model: () => reply(score) });
+  const { workAuth, ...legacy } = w.kit.rules().rules;
+  w.env.set('rules', [{ v: 1, at: 0, rules: legacy }]);
+  assert.equal(w.kit.rules().rules.workAuth, null);
+  w.kit.tick(); assert.equal(w.calls, 3);
+  score = 90;
+  assert.equal(w.kit.rescore(), 'done'); assert.equal(w.calls, 6);
+  const b: any = w.kit.sync({ action: 'briefing' }); assert.equal(b.picked.length, 3);
+  w.kit.sync({ action: 'skip', ref: b.picked[0].ref, reason: 'no' });
+  w.env.set('caps', { ...CAPS_EARLY, jobsPerDay: 7 });
+  w.kit.rescore(); assert.equal(w.calls, 7);
+  const live = world({ shadow: false }); live.kit.tick();
+  assert.throws(() => live.kit.rescore(), /No recent jobs/);
 });
