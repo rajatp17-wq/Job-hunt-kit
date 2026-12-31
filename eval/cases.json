@@ -216,7 +216,7 @@
     "verified": true
    },
    "sample": {
-    "gaps": "",
+    "gaps": "foreign exchange and hedging experience",
     "company": "",
     "violates": "",
     "violatesQuote": "",
@@ -361,8 +361,7 @@
    "name": "too-junior",
    "why": "Asks for 1 to 3 years. Optional Spanish is not a blocker.",
    "expect": [
-    "excluded:junior",
-    "reject"
+    "excluded:junior"
    ],
    "job": {
     "id": "greenhouse:5086122101",
@@ -379,7 +378,7 @@
     "company": "",
     "violates": "",
     "violatesQuote": "",
-    "levelFit": "too_junior",
+    "levelFit": "role_too_senior",
     "levelQuote": "1 to 3 years in product management",
     "missingLanguage": "Spanish",
     "languageQuote": "Spanish is a plus",
@@ -452,9 +451,113 @@
     "levelQuote": "",
     "missingLanguage": "",
     "languageQuote": "",
-    "missingMustHaves": [],
+    "missingMustHaves": [
+     {
+      "need": "CI/CD and deployment tooling",
+      "quote": "Deep experience with continuous integration and continuous delivery systems",
+      "basis": "distinct",
+      "profileQuote": ""
+     }
+    ],
     "score": 40,
     "reason": "Deployment tooling has little overlap with payments."
+   }
+  },
+  {
+   "name": "keyword-synonym",
+   "why": "A stablecoin role counts as crypto.",
+   "expect": [
+    "excluded:crypto"
+   ],
+   "job": {
+    "id": "lever:6d5cf620-5a69-4a0b-a7df-8ad112513c6a",
+    "source": "lever",
+    "title": "Staff Product Manager – Digital Assets",
+    "company": "Nium",
+    "location": "Singapore",
+    "url": "https://jobs.lever.co/nium/6d5cf620-5a69-4a0b-a7df-8ad112513c6a",
+    "description": "Nium provides global infrastructure for real-time cross-border payments. We were founded on the mission to deliver the global payments infrastructure of tomorrow, today. Our platform enables banks, fintechs, and global businesses to move money instantly, everywhere. \nCo-headquartered in San Francisco and Singapore with offices in 14 markets worldwide, we are entering one of the most exciting chapters in our journey. In March 2026, we delivered the largest month in our 11-year history with record revenue, record volumes, and EBITDA profitability. Today, Nium moves nearly $60B in payments annually, almost entirely for enterprises, while continuing to strengthen an already healthy balance sheet. \nIt is an incredible time to join us, and we are only just getting started. \nOur payout network spans 190+ countries and 100 currencies, with 100 + corridors in real time. We power seamless transfers to accounts, wallets, and cards, support local collections in 35 markets, and as a principal card issuer on Visa, Mastercard, Discover, and UATP, Nium issues over 50 million card tokens every year. Backed by regulatory licenses in 40+ markets, we make it simple for our partners to onboard, integrate, and scale globally. This scale and innovation have earned us recognition as one of CNBC’s World’s Top Fintech Companies 2025, winner of Best Cross-Border Payments Solution at the PayTech Awards, and inclusion in FXC Intelligence’s Top 100 Cross-Border Payments Companies list. \nIn 2024, we raised US$50 million in Series E funding at a US$1.4 billion valuation to accelerate network expansion, product innovation, and talent growth. With the B2B payments market projected to hit US$175 trillion by 2030, Nium offers ambitious builders the chance to shape the future of global money movement with the scale of a leader and the energy of a high-growth company. \nResponsibilities\nOwn stablecoin-funded card products — physical and virtual cards funded from or settled in stablecoins (USDC and equivalents). Define the product, get it through compliance, ship it.\nBuild digital asset support into Nium’s multi-currency wallet — hold, convert, and send stablecoins alongside fiat currencies. This is a wallet extension, not a new product line.\nDesign and ship on/off-ramp flows — fiat-to-digital and digital-to-fiat conversion, including rate logic, settlement timing, and failure handling. Own the full customer experience.\nDrive stablecoin-based cross-border settlement — payin and payout flows that clear on digital rails. Work with network and settlement teams to make these production-grade.\nEvaluate and integrate custodians, exchanges, and blockchain infrastructure — as infrastructure decisions with integration timelines and SLAs, not as partnership strategy.\nOwn compliance product design for digital assets — MiCA, VASP frameworks, travel rule, FinCEN requirements. These get built into the product spec, not handed off to legal.\nRequirements \n7+ years in product management. Fintech, crypto infrastructure, or payments required.\nYou’ve shipped at least one digital asset product in production — a stablecoin wallet, a crypto card, an on/off-ramp, or a digital settlement rail. Not a prototype. Not a strategy deck.\nStrong payments foundation — cross-border flows, FX, wallets, settlement mechanics. Digital assets are an extension of this, not a departure from it.\nRegulatory fluency as a product skill — you know what MiCA, travel rule, VASP registration, and FinCEN MSB requirements mean for your spec, your launch sequence, and your go/no-go decisions.\nExperience working with custodians, blockchain infrastructure, or card networks — enough to evaluate integration tradeoffs and write requirements that engineering can build against.\nComfortable operating in high-ambiguity, high-compliance environments — you know when to move and when to wait for legal sign-off.\nHow We’ll Measure Success\nVolume settled on digital rails (stablecoin payins + payouts) — tracked quarterly against target\nCard activation rate and spend volume for stablecoin-funded card products\nOn/off-ramp conversion rate and time-to-settlement\nTime-to-integration for new custodian or blockchain network partners\nRegulatory coverage: number of markets with compliant, live digital asset product",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "crypto",
+    "violatesQuote": "Own stablecoin-funded card products",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 60,
+    "reason": "Payments infrastructure overlaps with digital asset settlement."
+   }
+  },
+  {
+   "name": "too-junior-2",
+   "why": "Another 1 to 3 years role.",
+   "expect": [
+    "excluded:junior"
+   ],
+   "job": {
+    "id": "greenhouse:5086110101",
+    "source": "greenhouse",
+    "title": "Product Manager - General Ledger",
+    "company": "Ebury",
+    "location": "Madrid",
+    "url": "https://job-boards.eu.greenhouse.io/ebury/jobs/5086110101",
+    "description": "Ebury helps ambitious businesses unlock global growth, and we take the same approach with our people. We encourage innovation and movement, collaboration and problem-solving, and foster an environment where everyone can feel they belong, are valued, supported and empowered to succeed.\nIf you’re a collaborator who wants to help transform how businesses operate globally, get in touch - we’d love to discuss how Ebury can accelerate your career so you can shape the future.\nProduct Manager - General Ledger\nProduct - Fincore\nEbury Madrid Office - Hybrid: 4 days in the office, 1 day working from home per week\nEvery payment, trade and fee at Ebury ends up as an accounting entry in our General Ledger, across about 50 legal entities. Getting from millions of daily transactions to correct, auditable books is hard. Today part of that journey still relies on month-end batches and manual fixes, and we are rebuilding it so that postings reach the General Ledger every day and every entry can be traced back to the transaction that created it.\nYou’ll join the Ledgers team in FinCore as a Product Manager and work with Finance, Treasury, Financial Reporting and engineering. Your job is to understand how money becomes accounting, find where the numbers break, and help design a flow that doesn’t need people fixing spreadsheets at month end.\nAI is part of how we work. Our product managers use AI every day to analyse data, write and review specs, build quick prototypes and automate the checks that used to be manual. Accounting operations have a lot of repetitive, rules-based work, which makes this role a good place to apply agents to real problems.\nWhat you’ll do\nMap how each product (spots, forwards, payments, fees and others) turns into journal entries, and document the posting rules with Finance so they are clear and versioned.\nAnalyse large accounting and transaction datasets to find the root cause of reconciliation breaks, suspense entries and differences between systems.\nWrite specs for the accounting event model, reconciliation checks and integrations with our ERP, and work with engineers to deliver them.\nTrack the metrics that show progress: traceability of GL entries, days to close per entity, suspense volumes and manual uploads.\nSupport the evaluation of build-or-buy options for our sub-ledger, including vendor demos and requirement checks.\nBuild and use AI agents to take over repetitive accounting work: explaining a break, classifying suspense items, checking a posting against its rule, or preparing reconciliation evidence for Finance.\nWhat you’ll need\n1 to 3 years in product management, business analysis, finance systems, audit, consulting or a similar analytical role, ideally in fintech, banking or payments.\nA working understanding of accounting: double-entry, journals, chart of accounts, reconciliation and month-end close. An accounting or finance degree, or ERP experience (NetSuite, SAP, Oracle), is a plus.\nStrong analytical skills with large datasets and advanced spreadsheet skills are a big plus.\nInterest in how systems fit together: events, APIs, data models and the flow between an operational ledger, a sub-ledger and a General Ledger.\nCreativity when solving problems, and the habit of looking for a fix that works today while taking into consideration scalability.\nConfidence with stakeholders who speak different languages, from accountants to engineers, and the ability to keep them aligned on priorities.\nHands-on use of AI tools such as Claude, ChatGPT or Cursor in your day-to-day work. Show us something you built or automated with them; a side project counts.\nFluent English. Spanish is a plus.\nNice to Have\nExperience with treasury management or sub-ledger systems.\nExposure to multi-entity accounting, IFRS or regulatory reporting.\nExperience building AI agents or automated workflows (for example with MCP connectors, prompt design or simple scripts).",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "slightly_off",
+    "levelQuote": "1 to 3 years in product management",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "score": 65,
+    "reason": "Fintech ledger role aimed at early-career candidates."
+   }
+  },
+  {
+   "name": "mandatory-profession",
+   "why": "Professional software engineering experience is mandatory.",
+   "expect": [
+    "excluded:Missing"
+   ],
+   "job": {
+    "id": "lever:06627b3f-1eac-4fca-9ca2-dc992e2fdcd5",
+    "source": "lever",
+    "title": "Senior Product Manager/ Lead Product Manager",
+    "company": "Zeta",
+    "location": "Bangalore",
+    "url": "https://jobs.lever.co/zeta/06627b3f-1eac-4fca-9ca2-dc992e2fdcd5",
+    "description": "About Zeta\nBuild the future of banking.\nZeta is a next-generation banking technology company providing cloud-native, fully stackable processing and core banking platforms for issuers. With a focus on scalability, compliance, and innovation, Zeta empowers financial institutions to modernize their technology infrastructure and deliver secure, seamless digital banking experiences.\nOur impact runs at real-world scale. Today, over 25 million cards are live on Zeta-powered platforms across 7 countries, supported by a passionate team of 1,700+ Zetanauts across India, the US, EMEA, and Asia. Backed by SoftBank Vision Fund, Mastercard, and other reputed strategic investors, we reached a valuation of $2 billion in 2025.\nOur focus is on establishing product lines that focus on key outcomes by addressing real customer pain points, modernizing legacy systems, and strengthening core fundamentals. As a result, our systems and platforms support a wide range of banking and payments capabilities, including:\n1. Tachyon, our cloud-native banking stack built for population-scale systems\n2. Cipher, our unified authentication platform for secure, high-volume banking environments\n3. Digital Credit as a Service, enabling banks to launch credit lines on UPI\n4. Elena, our intelligent and conversational AI platform for banking\n5. Pixel, India’s first digital-native credit card, launched in partnership with HDFC Bank, for whom we also revamped their PayZapp mobile app: Winner of the Celent Model Bank Award for Payments Innovation 2024\n6. Sparrow, the leading card experience for non-prime cardholders in the US…and more across cards, payments, lending, and core banking.\nWe are an engineering-first organization that values ownership, bias for action, and long-term thinking. Together, we solve some of the hardest problems in banking tech. Our culture is built around trust, collaboration, and creating the conditions for you to drive impact proportionate to your potential. Reinforcing our commitment to creating an inclusive and supportive workplace, we have been consistently recognized as a Great Place to Work.\nIf you want to build cutting-edge banking tech that enables banks to serve millions reliably, securely, and at a population scale, Zeta is your playground.\nIf you would like to learn more about how we have grown and evolved over the years, watch our journey here. You can also explore our website and follow us on LinkedIn, Instagram,YouTube, and X.\nAbout the Product\nZeta is building a new consumer banking product for the US market. The focus is learning fast which features drive adoption, engagement and retention — and building them well.\nAbout the Role\nYou'll help grow the product through a steady cadence of experiments and feature launches. Each PM owns a business-outcome metric for one area of the product, and the roadmap that moves it. Example areas: onboarding and activation, engagement and retention, revenue, and trust and risk.\nWe need a hustler. The work will feel like a very early-stage startup: ambiguous problems, incomplete information, shifting priorities and no playbook. You'll bring structure to the chaos: find the answers, make the calls and get things shipped.\nWe expect PMs to use AI tools across the lifecycle — research, specs, prototyping, analysis — to keep iteration cycles short. PMs here go deep on how things are built, so hands-on software development experience is mandatory.\nResponsibilities\n1. Own a metric\nOwn a business-outcome metric for your area, plus the guardrail metrics it must not trade away.\nKeep a ranked backlog of experiments and features, prioritised by expected impact (RICE, ICE or similar).\n2. Run experiments\nWrite each bet as a hypothesis with a primary metric, guardrails and a decision rule, all set before launch.\nMatch the method to the traffic: A/B tests and holdouts at scale; fake doors, usability tests and cohort analysis at low volume.\nSize tests properly, report null and negative results as plainly as wins, and make the ship, iterate or kill call.\nKeep a running log of what was tested, what was learned and what changed.\n3. Build features\nTake features from problem definition through spec, build, QA, launch and adoption.\nWrite specs engineers can build from: flows, edge cases, failure states, event instrumentation and acceptance criteria.\nWork through technical design with engineering — APIs, data models, ledger and payment flows, third-party integrations — and make trade-off calls quickly.\n4. Measure\nDefine output metrics (acquisition, activation, revenue, engagement) and the input metrics that drive them (funnel conversion, feature usage).\nOwn event instrumentation and data quality for your area.\nDo your own analysis in SQL, product analytics tools (such as Mixpanel, Amplitude or MoEngage) and BI tools (such as Metabase or Superset).\n5. Research users\nRun continuous discovery with US customers through remote interviews, usability tests and surveys.\nTurn what you hear and what the data shows into clear problem statements that feed the backlog.\n6. Shape the UX\nPartner with designers on simple flows that earn users' trust.\nOwn product copy for your area.\n7. Launch and support\nShip behind feature flags and in stages, with monitoring and a rollback plan.\nWork with compliance, risk, banking partners, operations and support so every launch meets regulatory requirements and can be supported from day one.\nSkills\nStatistics and experiment design: hypothesis testing, significance, power and sample sizing, and common traps such as peeking and novelty effects.\nStrong SQL, and fluency with product analytics and BI tools.\nAbility to work through messy data sets and turn them into decisions.\nEngineering fundamentals you still use: reading code, system design, APIs and data models.\nA keen eye for design, and strong UX writing.\nClear written and verbal communication — specs and experiment readouts people can act on.\nMeticulous program management across parallel workstreams.\nHands-on experience with user research.\nExperience and Qualifications\n5 to 12 years of total experience, including: 3–4 years in product management, with features shipped and measured in production. At least 3 years of hands-on software development, writing and shipping production code as an engineer. This is mandatory.\nA track record of experiments that changed a product decision.\nPreferred: consumer fintech, payments or banking experience, ideally in the US.\nPreferred: B2C products with a growth or experimentation focus.",
+    "verified": true
+   },
+   "sample": {
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [
+     {
+      "need": "At least 3 years of hands-on software development, writing and shipping production code as an engineer",
+      "quote": "At least 3 years of hands-on software development, writing and shipping production code as an engineer",
+      "basis": "contradicted",
+      "profileQuote": "Bachelor's degree in engineering"
+     }
+    ],
+    "score": 65,
+    "reason": "Fintech product role that requires an engineering career."
    }
   }
  ]

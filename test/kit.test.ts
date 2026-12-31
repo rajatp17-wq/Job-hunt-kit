@@ -428,7 +428,7 @@ test('rubric and grounded findings', () => {
   const description = ['Acme builds payment tools for shops.', 'Responsibilities', 'Own the treasury roadmap for merchants', 'Requirements',
     '5+ years of product experience', 'Experience with treasury management', 'Hands-on insurance underwriting experience', 'Active CPA certification',
     "Bachelor's degree in engineering", 'Experience shipping 0-to-1 products', 'Deep payments knowledge', 'Fluent German required', 'Fluent Portuguese', 'French is a plus',
-    'This role asks for 1-2 years in total', 'Preferred qualifications', 'Experience in treasury operations', 'Benefits', 'We will never ask for crypto payments. No crypto fees.'].join('\n');
+    'This role asks for 3-5 years in total', 'Experience in treasury or payments', 'At least 3 years of hands-on software development. This is mandatory.', 'Experience leading technical products or a background in computer science', 'Preferred qualifications', 'Experience in treasury operations', 'Kubernetes exposure', 'Hedging derivatives', 'Benefits', 'We will never ask for crypto payments. No crypto fees.'].join('\n');
   const job = J({ title: 'Product Manager', description });
   const f = (o: object, j: Job = job, rr = r) => applyFindings(parseScore(JSON.stringify({ score: 90, reason: 'Good overlap', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...o })), rr, j);
   const need = (n: string, quote: string, basis = 'distinct', profileQuote = '') => ({ need: n, quote, basis, profileQuote });
@@ -437,8 +437,8 @@ test('rubric and grounded findings', () => {
 
   assert.deepEqual(f({}), { out: '', capped: false, score: 90, gaps: '', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 90);
-  const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 1-2 years' });
-  assert.equal(jr.reason, 'Excluded: Too junior ("asks for 1-2 years"). Model: Good overlap');
+  const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 3-5 years' });
+  assert.equal(jr.reason, 'Excluded: Too junior ("asks for 3-5 years"). Model: Good overlap');
   assert.equal(f({ levelFit: 'too_junior' }).out, '');
   assert.equal(f({ levelFit: 'too_junior', levelQuote: 'entry level role' }).out, '');
   assert.equal(f({ levelFit: 'slightly_off', levelQuote: 'Product Manager' }).score, 79);
@@ -454,7 +454,23 @@ test('rubric and grounded findings', () => {
   assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', capped: true, score: 79, gaps: 'No SQL. Missing: treasury.', reason: 'Good overlap' });
   assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
   assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
-  assert.ok(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).capped);
+  assert.match(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).out, /Missing CPA/);
+  const dev = 'At least 3 years of hands-on software development';
+  assert.match(f({ missingMustHaves: [need(dev, dev, 'contradicted', 'Senior PM with 8 years')] }).out, /^Missing hands-on software development/);
+  assert.equal(f({ missingMustHaves: [need(dev, dev)] }, job, { ...r, profile: 'Former software engineer, now a PM.' }).out, '');
+  assert.ok(f({ missingMustHaves: [need('2+ years in treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience')] }).capped);
+  assert.equal(f({ missingMustHaves: [need('treasury', 'Experience in treasury or payments', 'contradicted', 'No treasury experience')] }).score, 90);
+  assert.equal(f({ missingMustHaves: [need('technical products', 'Experience leading technical products')] }).score, 90);
+  assert.equal(f({ gaps: 'no insurance experience; hedging derivatives; SQL not relevant here; pricing' }).gaps, 'pricing.');
+
+  const lvl = (d: string, o = {}, title = 'Product Manager') => f(o, J({ title, description: 'Requirements\n' + d })).out;
+  assert.equal(lvl('1-3 years of product experience'), 'Too junior ("1-3 years")');
+  assert.match(lvl('1 to 3 years in product', { levelFit: 'role_too_senior', levelQuote: '1 to 3 years' }), /^Too junior/);
+  assert.match(lvl('2-5 years in product', { levelFit: 'too_senior', levelQuote: '2-5 years in product' }), /^Too junior/);
+  assert.equal(lvl('6+ years in product, with at least 1-2 years in APIs'), '');
+  assert.equal(lvl('2-3+ years in product'), '');
+  assert.equal(lvl('1-3 years in product', {}, 'Senior Product Manager'), '');
+  assert.match(lvl('1-3 years in product', { violates: 'too_junior', violatesQuote: '1-3 years in product' }), /^Too junior/);
   for (const bad of ['SQL', need('treasury', 'Own the treasury roadmap', 'contradicted', 'No treasury experience'),
     need('treasury operations', 'Experience in treasury operations', 'contradicted', 'No treasury experience'),
     need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury background at all'),
@@ -472,6 +488,12 @@ test('rubric and grounded findings', () => {
   assert.equal(ex('crypto', 'banks and crypto firms', 'Our clients include banks and crypto firms.'), '');
   assert.match(ex('gambling', 'online gambling operator', 'Acme is an online gambling operator.'), /^gambling/);
   assert.equal(ex('too corporate', 'Acme builds payment tools'), '');
+  assert.match(ex('crypto', 'Own stablecoin card products', 'Own stablecoin card products.\nSettle in digital assets.'), /^crypto \(/);
+  assert.equal(ex('gambling', 'Acme builds payment tools'), '');
+  const g = { ...r, guidance: 'Product management roles only. Exclude sales roles.' };
+  assert.equal(ex('no experience in B2B products', 'Experience building B2B products', 'Experience building B2B products', g), '');
+  assert.equal(ex('non-product role', 'Experience building B2B products', 'Experience building B2B products', g), '');
+  assert.match(ex('sales role', 'carry a sales quota', 'You will carry a sales quota.', g), /^sales role/);
 
   const v = parseRules({ ...r, workAuth: ['Spain'] });
   assert.equal(ex('No visa sponsorship', 'Acme builds payment tools', description, v), '');
@@ -486,7 +508,7 @@ test('rubric and grounded findings', () => {
   assert.match(sys, /60-79: solid, relevant role/); assert.match(sys, /English, Portuguese/);
   const w = world({ model: (q) => reply(90, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
   w.kit.setRules({ seniority: [] }); w.kit.tick();
-  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p4/') && /Model: Fits/.test(j.reason!)));
+  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p5/') && /Model: Fits/.test(j.reason!)));
 });
 
 test('eval set', () => {
