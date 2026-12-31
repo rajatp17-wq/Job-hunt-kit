@@ -1,7 +1,7 @@
 import { num, type Job, type Rules } from './config';
 import type { Req, Res } from './sources';
 import { excerpt, ground, titleSignal, type Findings } from './ground';
-import { checkLevel, languagePref, outsideHome } from './level';
+import { checkLevel, languagePref, matchBar } from './level';
 import { dropVisa, visaFor, type Visa } from './match';
 import { clean, clip, has, norm } from './text';
 
@@ -168,7 +168,9 @@ export function applyFindings(sc: Score, r: Rules, j: Job) {
   const close = domain >= 3 && work >= 3;
   const keptGap = !!out && lacks.length === 1 && r.specialistGap === 'keep' && close && /^Missing /.test(out);
   if (keptGap) out = '';
-  if (!out && outsideHome(j, r) && !close) out = 'Needs a closer experience match outside your home places';
+  const bar = matchBar(j, r);
+  if (!out && bar === 'strict' && !close) out = 'Needs a closer experience match outside your home places';
+  if (!out && bar === 'relaxed' && !(domain >= 3 && work >= 2)) out = 'Needs a close domain match in this place';
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
   let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === 'slightly_off' || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);

@@ -42,10 +42,11 @@ export interface Rules {
   levelRules: string[];        // "place=India|title=senior product manager|action=below"
   specialistGap: 'exclude' | 'keep'; // one gap in an otherwise close match
   languagePreference: 'required' | 'strong'; // strong also excludes a strong preference the candidate lacks
-  homePlaces: string[];        // outside these, a close experience match is required; empty = off
+  homePlaces: string[];        // inside these, the location match bars are not applied; empty with relaxedMatchPlaces empty = off
+  relaxedMatchPlaces: string[]; // close domain is enough even if day-to-day work is only a partial overlap
 }
 
-/** Settings only the owner changes on the settings page. */
+/** Settings only the owner changes, on the settings page or the Settings tab. */
 export interface Settings {
   hour: number; timeZone: string; shadow: boolean; notify: 'email' | 'none'; workspaceUrl: string;
   forwarders: string[]; includeTrash: boolean; agentSync: boolean; sharedDefaults: boolean;
@@ -60,7 +61,7 @@ export const DEFAULT_RULES: Rules = {
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
   minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
   strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [], languages: [], maxPerCompany: 2,
-  juniorYearsMax: 0, flexibleLeveling: true, openYearsNeedSenior: false, levelRules: [], specialistGap: 'exclude', languagePreference: 'required', homePlaces: [],
+  juniorYearsMax: 0, flexibleLeveling: true, openYearsNeedSenior: false, levelRules: [], specialistGap: 'exclude', languagePreference: 'required', homePlaces: [], relaxedMatchPlaces: [],
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,

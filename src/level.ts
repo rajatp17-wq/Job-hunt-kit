@@ -1,5 +1,5 @@
 import type { Job, Rules } from './config';
-import { countriesIn, levelOf } from './match';
+import { countriesIn, inPlaces, levelOf } from './match';
 import { norm, yearlyUsd } from './text';
 
 export interface LevelRule {
@@ -74,7 +74,7 @@ export function yearsAsked(title: string, text: string): Years[] {
     s.replace(YRS, (m, a, plus, b, bplus, at: number) => {
       const before = s.slice(Math.max(0, at - 50), at), after = s.slice(at + m.length, at + m.length + 40);
       if (/^\W*(ago|old|of (history|age|growth)|in business|running|warranty|anniversary)/i.test(after) || /(last|past|next|up to|founded|history|every)\W*$/i.test(before)) return m;
-      if (!titled && !/experience|exp\b|worked|working|background|career/i.test(before + ' ' + m + ' ' + after)) return m;
+      if (!titled && !/experience|exp\b|worked|working|background|career|required|requirement|must|need/i.test(before + ' ' + m + ' ' + after)) return m;
       const lo = +a, hi = b && !bplus ? +b : 0;
       if (lo > 0 && lo <= 30 && (!hi || (hi > lo && hi <= 40))) all.push({ lo, hi, open: !hi, text: m.trim() });
       return m;
@@ -94,7 +94,8 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
   const text = `${j.title}\n${j.description || ''}`;
   const max = rule?.years ?? r.juniorYearsMax;
   const senior = SENIOR.test(j.title) || seniorPay(j, r);
-  const years = j.description || /\d/.test(j.title) ? yearsAsked(j.title, j.description || '') : [];
+  // Title-only year figures are not a ceiling. Only the posting body counts.
+  const years = j.description ? yearsAsked('', j.description) : [];
   const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : undefined;
   const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : undefined;
   const flex = r.flexibleLeveling && flexibleLevel(text);
@@ -147,8 +148,14 @@ export function languagePref(j: Job, r: Rules): { language: string; strength: 's
   return null;
 }
 
+export type MatchBar = 'off' | 'home' | 'relaxed' | 'strict';
+/** Which location match bar applies. Blank home and relaxed lists turn the bars off. */
+export function matchBar(j: Job, r: Rules): MatchBar {
+  if (!r.homePlaces.length && !r.relaxedMatchPlaces.length) return 'off';
+  if (inPlaces(j.location, r.homePlaces)) return 'home';
+  if (inPlaces(j.location, r.relaxedMatchPlaces)) return 'relaxed';
+  return 'strict';
+}
 export function outsideHome(j: Job, r: Rules) {
-  if (!r.homePlaces.length) return false;
-  const cs = countriesIn(j.location), loc = ' ' + norm(j.location) + ' ';
-  return !r.homePlaces.some((p) => cs.indexOf(p.toLowerCase()) >= 0 || loc.indexOf(' ' + norm(p) + ' ') >= 0 || countriesIn(p).some((c) => cs.indexOf(c) >= 0));
+  return matchBar(j, r) === 'strict';
 }

@@ -92,7 +92,3 @@ export async function compare(a: string[]) {
   writeFileSync(join(outDir, 'results.json'), JSON.stringify({ prompt: PROMPT_VERSION, effort, models, spent, results }, null, 1), { mode: 0o600 });
   return header.concat(`Wrote ${results.length} results to ${outDir}`, `Billed about $${spent.toFixed(3)}`).join('\n');
 }
-
-function MAX_NOTE(providers: { effort: string }[]) {
-  return providers.some((p) => p.effort) ? 'the reasoning allowance' : 'no reasoning allowance';
-}

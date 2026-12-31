@@ -43,7 +43,8 @@ var DEFAULT_RULES = {
   levelRules: [],
   specialistGap: "exclude",
   languagePreference: "required",
-  homePlaces: []
+  homePlaces: [],
+  relaxedMatchPlaces: []
 };
 var DEFAULT_SETTINGS = {
   hour: 8,
@@ -328,6 +329,7 @@ var inAny = (l, ps) => {
   const c = loc(l);
   return places(ps).some((p) => expand(p).some((x) => word(c, x)));
 };
+var inPlaces = (location, ps) => !!location && ps.length > 0 && inAny(location, ps);
 var countryOf = (p) => {
   const c = canon(p);
   return Object.keys(REGIONS).find((k) => cities(k).indexOf(c) >= 0) || c;
@@ -508,7 +510,7 @@ function yearsAsked(title, text) {
     s.replace(YRS, (m, a, plus, b2, bplus, at) => {
       const before = s.slice(Math.max(0, at - 50), at), after = s.slice(at + m.length, at + m.length + 40);
       if (/^\W*(ago|old|of (history|age|growth)|in business|running|warranty|anniversary)/i.test(after) || /(last|past|next|up to|founded|history|every)\W*$/i.test(before)) return m;
-      if (!titled && !/experience|exp\b|worked|working|background|career/i.test(before + " " + m + " " + after)) return m;
+      if (!titled && !/experience|exp\b|worked|working|background|career|required|requirement|must|need/i.test(before + " " + m + " " + after)) return m;
       const lo = +a, hi = b2 && !bplus ? +b2 : 0;
       if (lo > 0 && lo <= 30 && (!hi || hi > lo && hi <= 40)) all.push({ lo, hi, open: !hi, text: m.trim() });
       return m;
@@ -525,7 +527,7 @@ function checkLevel(j, r) {
 ${j.description || ""}`;
   const max = rule?.years ?? r.juniorYearsMax;
   const senior = SENIOR.test(j.title) || seniorPay(j, r);
-  const years = j.description || /\d/.test(j.title) ? yearsAsked(j.title, j.description || "") : [];
+  const years = j.description ? yearsAsked("", j.description) : [];
   const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : void 0;
   const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : void 0;
   const flex = r.flexibleLeveling && flexibleLevel(text);
@@ -570,10 +572,11 @@ ${j.description || ""}`;
   }
   return null;
 }
-function outsideHome(j, r) {
-  if (!r.homePlaces.length) return false;
-  const cs = countriesIn(j.location), loc2 = " " + norm(j.location) + " ";
-  return !r.homePlaces.some((p) => cs.indexOf(p.toLowerCase()) >= 0 || loc2.indexOf(" " + norm(p) + " ") >= 0 || countriesIn(p).some((c) => cs.indexOf(c) >= 0));
+function matchBar(j, r) {
+  if (!r.homePlaces.length && !r.relaxedMatchPlaces.length) return "off";
+  if (inPlaces(j.location, r.homePlaces)) return "home";
+  if (inPlaces(j.location, r.relaxedMatchPlaces)) return "relaxed";
+  return "strict";
 }
 
 // src/ground.ts
@@ -1151,7 +1154,9 @@ function applyFindings(sc, r, j) {
   const close = domain >= 3 && work >= 3;
   const keptGap = !!out && lacks.length === 1 && r.specialistGap === "keep" && close && /^Missing /.test(out);
   if (keptGap) out = "";
-  if (!out && outsideHome(j, r) && !close) out = "Needs a closer experience match outside your home places";
+  const bar = matchBar(j, r);
+  if (!out && bar === "strict" && !close) out = "Needs a closer experience match outside your home places";
+  if (!out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = "Needs a close domain match in this place";
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
   let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);
@@ -1232,7 +1237,8 @@ var HINTS = {
   levelRules: "- place=India|title=senior product manager|action=below",
   specialistGap: "exclude or keep",
   languagePreference: "required or strong",
-  homePlaces: "places where a looser match is allowed"
+  homePlaces: "places where the location match bars are not applied",
+  relaxedMatchPlaces: "places where a close domain match is enough"
 };
 var same2 = (a, b2) => a === b2 || !!a && !!b2 && typeof a === "object" && typeof b2 === "object" && Object.keys(a).length === Object.keys(b2).length && Object.keys(a).every((k) => same2(a[k], b2[k]));
 var plain = (s) => s !== "" && s === s.trim() && !/[\r\n]/.test(s) && !s.startsWith('"');

@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, type Rules } from './config';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, MODELS, parseSettings, type Rules, type Settings } from './config';
 import { clean, escCell } from './text';
 
 /** The Settings tab: columns A Setting, B Value, C Help, D Key. */
@@ -36,13 +36,19 @@ export const FIELDS: [K, string, string][] = [
   ['boardsPerDay', 'Boards per day', '0-300.'],
   ['locationAliases', 'Location aliases', 'Like "nyc=new york". Separate with commas.'],
   ['seniorityWords', 'Level words', 'Like "guru=lead". Separate with commas.'],
-  ['juniorYearsMax', 'Junior year limit', 'Exclude a closed experience range that tops out at this many years. 0 turns the rule off.'],
+  ['juniorYearsMax', 'Junior year limit', 'Exclude only when the posting body states a closed range that tops out at this many years. Open minimums such as 6+ and years in the title alone do not count. 0 turns the rule off.'],
   ['flexibleLeveling', 'Flexible leveling', 'yes or no. When yes, ignore years if the posting will set title and pay from experience.'],
   ['openYearsNeedSenior', 'Open minimums need a senior role', 'yes or no. When yes, an open minimum below the year limit stays only if the title, pay or scope looks senior.'],
   ['levelRules', 'Level rules', 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: below, above, far below, far above, exclude, accept.'],
   ['specialistGap', 'One specialist gap', 'exclude, or keep to rank a single gap lower when the rest of the match is close.'],
   ['languagePreference', 'Language preference', 'required excludes only a required language. strong also excludes a strong preference you lack. A mild preference does not exclude.'],
-  ['homePlaces', 'Home places', 'Outside these places a close experience match is required. Separate with commas. Blank turns the rule off.'],
+  ['homePlaces', 'Home places', 'Places where the location match bars are not applied. Separate with commas. Blank, together with a blank relaxed-match list, turns the location bars off.'],
+  ['relaxedMatchPlaces', 'Relaxed match places', 'Places where a close domain match is enough even if day-to-day work is only a partial overlap. Separate with commas. Elsewhere, outside home places, a close match on both domain and day-to-day work is required.'],
+];
+type SK = 'model' | 'reasoningEffort';
+export const SETTING_FIELDS: [SK, string, string][] = [
+  ['model', 'Scoring model', `One of: ${MODELS.join(', ')}. Changing this does not rescore until you tick Rescore now.`],
+  ['reasoningEffort', 'Reasoning effort', 'low, medium, high or xhigh. Blank uses the model default, which is high on grok-4.6 and grok-4.7.'],
 ];
 export const HEAD = ['Setting', 'Value', 'Help', 'Key'];
 const TEXT: K[] = ['guidance', 'scoringNotes', 'profile'];
@@ -88,7 +94,19 @@ function read(k: K, s: string): unknown {
   return +s;
 }
 
+const showSetting = (k: SK, s: Settings) => String(s[k] ?? '');
+function readSetting(k: SK, v: string): unknown {
+  if (k === 'model') {
+    if (MODELS.indexOf(v) < 0) throw new Error('use ' + MODELS.join(', '));
+    return v;
+  }
+  const low = v.toLowerCase();
+  if (!low) return '';
+  if (['low', 'medium', 'high', 'xhigh'].indexOf(low) < 0) throw new Error('use low, medium, high, xhigh or blank');
+  return low;
+}
 const label = (k: K) => FIELDS.find((f) => f[0] === k)![1];
+const settingLabel = (k: SK) => SETTING_FIELDS.find((f) => f[0] === k)![1];
 const named = (msg: string) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, 'g'), n), msg.replace(/^Invalid config: /, ''));
 const cells = (rows: string[][]) => { const o: Record<string, { i: number; v: string }> = {}; rows.forEach((r, i) => { if (r[3]) o[r[3]] = { i, v: tidy(r[1]) }; }); return o; };
 export const wantsRescore = (rows: string[][]) => /^(true|yes)$/i.test(cells(rows)._rescore?.v || '');
@@ -108,12 +126,13 @@ export function showRun(tab: SettingsTab, v: string) {
 }
 
 type Cur = { v: number; rules: Rules };
+type SetCur = { settings: Settings };
 /** Applies pending edits field by field, then rewrites the tab from the current rules. */
-export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur): TabState {
+export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur, setCur: SetCur = { settings: DEFAULT_SETTINGS }, applySettings?: (patch: Partial<Settings>) => Settings): TabState {
   if (!cur.v) return st || { v: 0, vals: {} };
   const rows = tab.read(), c = cells(rows);
   const present = FIELDS.some(([k]) => c[k]);
-  let next = cur;
+  let next = cur, settings = setCur.settings;
   if (st && st.v && present) {
     try {
       const patch: any = {};
@@ -124,8 +143,17 @@ export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: 
         if (st.base && st.base[k] !== undefined && st.base[k] !== now) throw new Error(`${label(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
         try { patch[k] = read(k, c[k].v); } catch (e) { throw new Error(`${label(k)}: ${(e as Error).message}`); }
       }
+      const sp: any = {};
+      for (const [k] of SETTING_FIELDS) {
+        if (!c[k] || st.vals[k] === undefined || c[k].v === st.vals[k]) continue;
+        const now = tidy(showSetting(k, settings));
+        if (c[k].v === now) continue;
+        if (st.base && st.base[k] !== undefined && st.base[k] !== now) throw new Error(`${settingLabel(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
+        try { sp[k] = readSetting(k, c[k].v); } catch (e) { throw new Error(`${settingLabel(k)}: ${(e as Error).message}`); }
+      }
       if (Object.keys(patch).length) next = apply(patch);
-      else if (next.v === st.v && !st.error && FIELDS.every(([k]) => c[k])) return st;
+      if (Object.keys(sp).length && applySettings) settings = applySettings(parseSettings(sp, settings));
+      else if (!Object.keys(patch).length && next.v === st.v && !st.error && FIELDS.every(([k]) => c[k]) && SETTING_FIELDS.every(([k]) => c[k])) return st;
     } catch (e) {
       const error = clean(named((e as Error).message), 300);
       if (error !== st.error && c._status) tab.set(c._status.i, escCell(`Not applied, still using earlier settings. ${error}.`));
@@ -134,9 +162,12 @@ export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: 
   }
   const out = [HEAD, ['Status', `Up to date (version ${next.v})`, 'Edits apply within 15 minutes while live, or at the next run.', '_status'],
     ['Rescore now', wantsRescore(rows) ? 'TRUE' : 'FALSE', 'Tick to rescore recent jobs within 15 minutes. Uses your daily budget.', '_rescore'],
-    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]), [RUN[0], c._run ? c._run.v : '', RUN[2], RUN[3]]];
+    ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]),
+    ...SETTING_FIELDS.map(([k, n, h]) => [n, showSetting(k, settings), h, k]),
+    [RUN[0], c._run ? c._run.v : '', RUN[2], RUN[3]]];
   tab.write(out.map((r) => r.map((x, i) => (i === 1 && r[3] === '_rescore' ? x : escCell(x)))));
   const back = cells(tab.read()), vals: Record<string, string> = {}, base: Record<string, string> = {};
   for (const [k] of FIELDS) { vals[k] = back[k] ? back[k].v : ''; base[k] = tidy(show(k, next.rules)); }
+  for (const [k] of SETTING_FIELDS) { vals[k] = back[k] ? back[k].v : ''; base[k] = tidy(showSetting(k, settings)); }
   return { v: next.v, vals, base };
 }

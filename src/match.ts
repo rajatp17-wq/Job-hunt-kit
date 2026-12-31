@@ -48,6 +48,8 @@ function expand(place: string): string[] {
   return base.reduce<string[]>((a, x) => a.concat([x], cities(x)), []);
 }
 const inAny = (l: string, ps: string[]) => { const c = loc(l); return places(ps).some((p) => expand(p).some((x) => word(c, x))); };
+/** True when the job location is one of these cities, countries or regions. */
+export const inPlaces = (location: string, ps: string[]) => !!location && ps.length > 0 && inAny(location, ps);
 
 // ---- work authorisation ----
 const countryOf = (p: string) => { const c = canon(p); return Object.keys(REGIONS).find((k) => cities(k).indexOf(c) >= 0) || c; };

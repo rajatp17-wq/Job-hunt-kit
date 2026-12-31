@@ -65,7 +65,8 @@ var Kit = (() => {
     levelRules: [],
     specialistGap: "exclude",
     languagePreference: "required",
-    homePlaces: []
+    homePlaces: [],
+    relaxedMatchPlaces: []
   };
   var DEFAULT_SETTINGS = {
     hour: 8,
@@ -315,13 +316,18 @@ var Kit = (() => {
     ["boardsPerDay", "Boards per day", "0-300."],
     ["locationAliases", "Location aliases", 'Like "nyc=new york". Separate with commas.'],
     ["seniorityWords", "Level words", 'Like "guru=lead". Separate with commas.'],
-    ["juniorYearsMax", "Junior year limit", "Exclude a closed experience range that tops out at this many years. 0 turns the rule off."],
+    ["juniorYearsMax", "Junior year limit", "Exclude only when the posting body states a closed range that tops out at this many years. Open minimums such as 6+ and years in the title alone do not count. 0 turns the rule off."],
     ["flexibleLeveling", "Flexible leveling", "yes or no. When yes, ignore years if the posting will set title and pay from experience."],
     ["openYearsNeedSenior", "Open minimums need a senior role", "yes or no. When yes, an open minimum below the year limit stays only if the title, pay or scope looks senior."],
     ["levelRules", "Level rules", 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: below, above, far below, far above, exclude, accept.'],
     ["specialistGap", "One specialist gap", "exclude, or keep to rank a single gap lower when the rest of the match is close."],
     ["languagePreference", "Language preference", "required excludes only a required language. strong also excludes a strong preference you lack. A mild preference does not exclude."],
-    ["homePlaces", "Home places", "Outside these places a close experience match is required. Separate with commas. Blank turns the rule off."]
+    ["homePlaces", "Home places", "Places where the location match bars are not applied. Separate with commas. Blank, together with a blank relaxed-match list, turns the location bars off."],
+    ["relaxedMatchPlaces", "Relaxed match places", "Places where a close domain match is enough even if day-to-day work is only a partial overlap. Separate with commas. Elsewhere, outside home places, a close match on both domain and day-to-day work is required."]
+  ];
+  var SETTING_FIELDS = [
+    ["model", "Scoring model", `One of: ${MODELS.join(", ")}. Changing this does not rescore until you tick Rescore now.`],
+    ["reasoningEffort", "Reasoning effort", "low, medium, high or xhigh. Blank uses the model default, which is high on grok-4.6 and grok-4.7."]
   ];
   var HEAD = ["Setting", "Value", "Help", "Key"];
   var TEXT = ["guidance", "scoringNotes", "profile"];
@@ -364,7 +370,22 @@ var Kit = (() => {
     if (!/^\d+$/.test(s)) throw new Error("use a whole number");
     return +s;
   }
+  var showSetting = (k, s) => {
+    var _a;
+    return String((_a = s[k]) != null ? _a : "");
+  };
+  function readSetting(k, v) {
+    if (k === "model") {
+      if (MODELS.indexOf(v) < 0) throw new Error("use " + MODELS.join(", "));
+      return v;
+    }
+    const low = v.toLowerCase();
+    if (!low) return "";
+    if (["low", "medium", "high", "xhigh"].indexOf(low) < 0) throw new Error("use low, medium, high, xhigh or blank");
+    return low;
+  }
   var label = (k) => FIELDS.find((f) => f[0] === k)[1];
+  var settingLabel = (k) => SETTING_FIELDS.find((f) => f[0] === k)[1];
   var named = (msg) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, "g"), n), msg.replace(/^Invalid config: /, ""));
   var cells = (rows) => {
     const o = {};
@@ -390,11 +411,11 @@ var Kit = (() => {
       if (c._run.v !== v) tab.set(c._run.i, escCell(v));
     } else if (c._status) tab.add(rows.length, runRow(v));
   }
-  function syncTab(tab, st, cur, apply) {
+  function syncTab(tab, st, cur, apply, setCur = { settings: DEFAULT_SETTINGS }, applySettings) {
     if (!cur.v) return st || { v: 0, vals: {} };
     const rows = tab.read(), c = cells(rows);
     const present = FIELDS.some(([k]) => c[k]);
-    let next = cur;
+    let next = cur, settings = setCur.settings;
     if (st && st.v && present) {
       try {
         const patch = {};
@@ -409,8 +430,21 @@ var Kit = (() => {
             throw new Error(`${label(k)}: ${e.message}`);
           }
         }
+        const sp = {};
+        for (const [k] of SETTING_FIELDS) {
+          if (!c[k] || st.vals[k] === void 0 || c[k].v === st.vals[k]) continue;
+          const now = tidy(showSetting(k, settings));
+          if (c[k].v === now) continue;
+          if (st.base && st.base[k] !== void 0 && st.base[k] !== now) throw new Error(`${settingLabel(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
+          try {
+            sp[k] = readSetting(k, c[k].v);
+          } catch (e) {
+            throw new Error(`${settingLabel(k)}: ${e.message}`);
+          }
+        }
         if (Object.keys(patch).length) next = apply(patch);
-        else if (next.v === st.v && !st.error && FIELDS.every(([k]) => c[k])) return st;
+        if (Object.keys(sp).length && applySettings) settings = applySettings(parseSettings(sp, settings));
+        else if (!Object.keys(patch).length && next.v === st.v && !st.error && FIELDS.every(([k]) => c[k]) && SETTING_FIELDS.every(([k]) => c[k])) return st;
       } catch (e) {
         const error = clean(named(e.message), 300);
         if (error !== st.error && c._status) tab.set(c._status.i, escCell(`Not applied, still using earlier settings. ${error}.`));
@@ -422,6 +456,7 @@ var Kit = (() => {
       ["Status", `Up to date (version ${next.v})`, "Edits apply within 15 minutes while live, or at the next run.", "_status"],
       ["Rescore now", wantsRescore(rows) ? "TRUE" : "FALSE", "Tick to rescore recent jobs within 15 minutes. Uses your daily budget.", "_rescore"],
       ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]),
+      ...SETTING_FIELDS.map(([k, n, h]) => [n, showSetting(k, settings), h, k]),
       [RUN[0], c._run ? c._run.v : "", RUN[2], RUN[3]]
     ];
     tab.write(out.map((r) => r.map((x, i) => i === 1 && r[3] === "_rescore" ? x : escCell(x))));
@@ -429,6 +464,10 @@ var Kit = (() => {
     for (const [k] of FIELDS) {
       vals[k] = back[k] ? back[k].v : "";
       base[k] = tidy(show(k, next.rules));
+    }
+    for (const [k] of SETTING_FIELDS) {
+      vals[k] = back[k] ? back[k].v : "";
+      base[k] = tidy(showSetting(k, settings));
     }
     return { v: next.v, vals, base };
   }
@@ -554,7 +593,7 @@ var Kit = (() => {
       s.replace(YRS, (m, a, plus, b2, bplus, at) => {
         const before = s.slice(Math.max(0, at - 50), at), after = s.slice(at + m.length, at + m.length + 40);
         if (/^\W*(ago|old|of (history|age|growth)|in business|running|warranty|anniversary)/i.test(after) || /(last|past|next|up to|founded|history|every)\W*$/i.test(before)) return m;
-        if (!titled && !/experience|exp\b|worked|working|background|career/i.test(before + " " + m + " " + after)) return m;
+        if (!titled && !/experience|exp\b|worked|working|background|career|required|requirement|must|need/i.test(before + " " + m + " " + after)) return m;
         const lo = +a, hi = b2 && !bplus ? +b2 : 0;
         if (lo > 0 && lo <= 30 && (!hi || hi > lo && hi <= 40)) all.push({ lo, hi, open: !hi, text: m.trim() });
         return m;
@@ -572,7 +611,7 @@ var Kit = (() => {
 ${j.description || ""}`;
     const max = (_a = rule == null ? void 0 : rule.years) != null ? _a : r.juniorYearsMax;
     const senior = SENIOR.test(j.title) || seniorPay(j, r);
-    const years = j.description || /\d/.test(j.title) ? yearsAsked(j.title, j.description || "") : [];
+    const years = j.description ? yearsAsked("", j.description) : [];
     const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : void 0;
     const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : void 0;
     const flex = r.flexibleLeveling && flexibleLevel(text);
@@ -617,10 +656,11 @@ ${j.description || ""}`;
     }
     return null;
   }
-  function outsideHome(j, r) {
-    if (!r.homePlaces.length) return false;
-    const cs = countriesIn(j.location), loc2 = " " + norm(j.location) + " ";
-    return !r.homePlaces.some((p) => cs.indexOf(p.toLowerCase()) >= 0 || loc2.indexOf(" " + norm(p) + " ") >= 0 || countriesIn(p).some((c) => cs.indexOf(c) >= 0));
+  function matchBar(j, r) {
+    if (!r.homePlaces.length && !r.relaxedMatchPlaces.length) return "off";
+    if (inPlaces(j.location, r.homePlaces)) return "home";
+    if (inPlaces(j.location, r.relaxedMatchPlaces)) return "relaxed";
+    return "strict";
   }
 
   // src/match.ts
@@ -710,6 +750,7 @@ ${j.description || ""}`;
     const c = loc(l);
     return places(ps).some((p) => expand(p).some((x) => word(c, x)));
   };
+  var inPlaces = (location, ps) => !!location && ps.length > 0 && inAny(location, ps);
   var countryOf = (p) => {
     const c = canon(p);
     return Object.keys(REGIONS).find((k) => cities(k).indexOf(c) >= 0) || c;
@@ -1537,7 +1578,9 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
     const close = domain >= 3 && work >= 3;
     const keptGap = !!out && lacks.length === 1 && r.specialistGap === "keep" && close && /^Missing /.test(out);
     if (keptGap) out = "";
-    if (!out && outsideHome(j, r) && !close) out = "Needs a closer experience match outside your home places";
+    const bar = matchBar(j, r);
+    if (!out && bar === "strict" && !close) out = "Needs a closer experience match outside your home places";
+    if (!out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = "Needs a close domain match in this place";
     const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
     const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
     let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);
@@ -2024,7 +2067,11 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         const st = this.env.get("tabState");
         this.syncing = true;
         try {
-          const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+          const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p), { settings: this.settings() }, (p) => {
+            const s = parseSettings(p, this.settings());
+            this.env.set("settings", s);
+            return s;
+          });
           if (next !== st) this.env.set("tabState", next);
           return next.error || "";
         } catch (e) {
@@ -2790,18 +2837,23 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
 <section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
 <details id="adv"><summary>Advanced: raw config</summary><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></details></section>
-<section><h2>3. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
+<section><h2>3. Scoring model</h2>
+<label>Model <select id="model"><option value="grok-4.20-0309-non-reasoning">grok-4.20-0309-non-reasoning</option><option value="grok-4.6">grok-4.6</option><option value="grok-4.7">grok-4.7</option></select></label>
+<label>Reasoning effort <select id="effort"><option value="">model default</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
+<button onclick="call('saveSettings',{model:$('model').value,reasoningEffort:$('effort').value})">Save scoring model</button>
+<p><small>The daily default stays grok-4.20 until you save a different model. After saving, use Rescore only when you want recent jobs scored again.</small></p></section>
+<section><h2>4. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
 <label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
 <label><input id="trash" type="checkbox"> Include Trash</label><br>
 <input id="fwd" class="w" placeholder="Addresses that forward alerts to you (comma separated)">
 <input id="ws" class="w" placeholder="Agent workspace link (optional)">
 <button onclick="call('saveSettings',{hour:+$('hour').value,timeZone:$('tz').value,notify:$('notify').value,includeTrash:$('trash').checked,forwarders:$('fwd').value.split(',').map(function(x){return x.trim()}).filter(Boolean),workspaceUrl:$('ws').value.trim()})">Save schedule</button></section>
-<section><h2>4. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
+<section><h2>5. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
 <input id="ttab" placeholder="Tab name"><textarea id="tmap" style="height:60px" placeholder='Optional mapping: {"columns":{"role":"Job"},"statuses":{"Shortlisted":"To apply"}}'></textarea>
 <button onclick="mapT()">Use this tracker</button><button id="sh" onclick="toggleShadow()"></button></section>
-<section><h2>5. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
-<section><h2>6. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
-<section><h2>7. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
+<section><h2>6. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
+<section><h2>7. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
+<section><h2>8. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
 <button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button>
 <button onclick="if(confirm('Rescore recent jobs that were not shown or were shown in shadow mode? This uses your daily budget.'))call('rescore')">Rescore recent jobs</button><div id="pv"></div></section>
 <script>
@@ -2814,7 +2866,7 @@ $('stop').hidden=!!s.stopped;$('resume').hidden=!s.stopped;
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 $('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
 if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
-$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
+$('model').value=c.model||'grok-4.20-0309-non-reasoning';$('effort').value=c.reasoningEffort||'';$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
 $('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
 $('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
 $('caps').innerHTML='';Object.keys(s.caps).forEach(function(k){var l=document.createElement('label'),i=document.createElement('input');i.className='n';i.type='number';i.step='any';i.value=s.caps[k];i.dataset.k=k;l.appendChild(document.createTextNode(k+' '));l.appendChild(i);$('caps').appendChild(l)})}).api('state')}
