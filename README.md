@@ -25,10 +25,11 @@ The model scores against an anchored rubric: clear targets reach Strong and soli
 
 Each of those findings needs a short quote from the posting. `src/ground.ts` checks that the quote appears there and drops findings that fail:
 - Visa: only an explicit refusal or an existing-work-rights requirement excludes. Silence is neutral.
-- Excluded keywords must appear in the posting and describe the role or company. Passing mentions and boilerplate are ignored. Other exclusions must trace back to `guidance` or `scoringNotes`.
-- Must-haves come only from stated requirements, and count only when the profile contradicts them or they are a distinct profession or credential. Duties, preferred items, years, level and general degrees never count.
+- Excluded keywords, or close synonyms such as stablecoin for crypto, must appear in the posting and describe the role or company. Passing mentions and boilerplate are ignored. Other exclusions must trace back to `guidance` or `scoringNotes` and relate to their quote.
+- A closed experience range far below the candidate's, such as 1-3 years for someone with 8, is excluded as too junior.
+- Must-haves come only from stated requirements, and count only when the profile contradicts them or they belong to a short list of distinct professions and credentials. Duties, preferred items, years alone, level and general degrees never count. Gap notes that cite only preferred skills or echo an unsupported profile gap are removed.
 
-Code excludes roles that break an exclusion, are clearly off level, require a missing language, or lack two or more must-haves. The model's own reason is kept after the exclusion. One missing must-have or a slight level mismatch caps a role at Okay.
+Code excludes roles that break an exclusion, are clearly off level, require a missing language, lack two or more must-haves, or lack a credential or an explicitly mandatory profession. The model's own reason is kept after the exclusion. One missing must-have or a slight level mismatch caps a role at Okay.
 
 ### Eval
 `eval/cases.json` holds real public postings, a fictional candidate and expected outcomes. `npm test` replays canned replies offline.
