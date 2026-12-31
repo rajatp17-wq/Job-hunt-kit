@@ -33,6 +33,7 @@ Without this step the briefing arrives by email.
 4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your scheduled hour.
 
 ## Everyday use
+- **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
 - **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
 - **Stop:** click **Stop everything** on the settings page.
 - **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.

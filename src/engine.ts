@@ -1,4 +1,5 @@
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
+import { clearRescore, syncTab, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { dropVisa, tune, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, visaFor, VISA_WORDS, type Tier } from './match';
 import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
@@ -21,6 +22,7 @@ export interface Env {
   mutex<T>(fn: () => T): T;
   sleep(ms: number): void;
   provider: Provider;
+  settingsTab?: () => SettingsTab;
 }
 
 export interface Rec {
@@ -78,8 +80,33 @@ export class Kit {
       const cur = this.rules();
       const next = { v: cur.v + 1, at: this.env.now(), rules: parseRules(patch, replace ? DEFAULT_RULES : cur.rules) };
       this.env.set('rules', this.rulesLog().concat(next).slice(-10));
+      if (!this.syncing) this.syncSettings();
       return next;
     });
+  }
+  private syncing = false;
+  /** Two-way sync with the Settings tab. Returns the error for invalid edits, or ''. */
+  syncSettings(): string {
+    const tab = this.env.settingsTab;
+    if (!tab || !this.rules().v) return '';
+    return this.env.mutex(() => {
+      const st = this.env.get<TabState>('tabState');
+      this.syncing = true;
+      try {
+        const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+        if (next !== st) this.env.set('tabState', next);
+        return next.error || '';
+      } catch (e) { return 'Settings tab unavailable: ' + clean((e as Error).message, 150); }
+      finally { this.syncing = false; }
+    });
+  }
+  private sheetRescore(): string | null {
+    const tab = this.env.settingsTab;
+    if (!tab) return null;
+    this.syncSettings();
+    let t: SettingsTab;
+    try { t = tab(); if (!wantsRescore(t.read())) return null; clearRescore(t); } catch { return null; }
+    try { return this.rescore(); } catch (e) { clearRescore(t, 'Rescore failed: ' + (e as Error).message); return 'idle'; }
   }
   revertRules() {
     const l = this.rulesLog();
@@ -124,8 +151,10 @@ export class Kit {
   tick(): string {
     if (this.stopped() || !this.env.get('live')) return 'off';
     const run = this.env.get<Run>('run'), { day, hour } = this.today();
-    if (run && run.day === day && run.phase === 'done') return this.watchdog(run);
-    if (run && run.day === day) return this.guarded(day);
+    if (run && run.day === day && run.phase !== 'done') return this.guarded(day);
+    const asked = this.sheetRescore();
+    if (asked) return asked;
+    if (run && run.day === day) return this.watchdog(run);
     if (hour < this.settings().hour) return 'idle';
     return this.guarded(day);
   }
@@ -149,6 +178,7 @@ export class Kit {
   }
 
   private newRun(preview = false): Run {
+    const bad = this.syncSettings();
     const { v, rules } = this.rules();
     if (!v) throw new Error('No rules saved yet');
     this.prepare(rules);
@@ -162,7 +192,7 @@ export class Kit {
     const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b) => fit(b) - fit(a)).slice(0, rules.boardsPerDay);
     const boards = rules.boards.concat(hot, rot).filter((b) => !rules.excludeCompanies.some((c) => has(b.company, c)));
     return { day: this.today().day, started: this.env.now(), phase: 'alerts', boards: preview ? boards.slice(0, 6) : boards, cursor: 0, calls: 0, v,
-      stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 }, errors: [], preview, filtered: {} };
+      stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 }, errors: bad ? ['Settings tab edits not applied: ' + bad] : [], preview, filtered: {} };
   }
 
   private advance(): string {
@@ -491,7 +521,7 @@ export class Kit {
     switch (req?.action) {
       case 'status': {
         const run = this.env.get<Run>('run'), l = this.ledger(), s = this.settings();
-        return { live: !!this.env.get('live'), stopped: this.stopped(), shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v,
+        return { live: !!this.env.get('live'), stopped: this.stopped(), shadow: s.shadow !== false, hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
           lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
           spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps() };
       }
@@ -503,9 +533,10 @@ export class Kit {
         return { ...b, ageHours: Math.round((this.env.now() - b.at) / 36e5), picked: b.picked.filter(keep), moreCount: b.more.length, more: req.more === true ? b.more.filter(keep) : undefined };
       }
       case 'applied': case 'skip': case 'later': return this.decide(req);
-      case 'get_rules': return this.rules();
+      case 'get_rules': this.syncSettings(); return this.rules();
       case 'set_rules': case 'revert_rules': {
         if (req.confirmed !== true) throw new Error('Rule changes need user confirmation');
+        this.syncSettings();
         if (req.action === 'set_rules' && req.version !== this.rules().v) throw new Error('Rules changed; fetch them again');
         const r = req.action === 'set_rules' ? this.setRules(req.patch) : this.revertRules();
         return { version: r.v, appliesFrom: 'next run' };

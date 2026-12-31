@@ -11,7 +11,7 @@ declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, Url
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
 const props = () => PropertiesService.getUserProperties();
-const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults'];
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults', 'tabState'];
 const CHUNK = 40000;
 
 let book: any;
@@ -46,6 +46,29 @@ function mutex<T>(fn: () => T): T {
   depth++;
   try { return fn(); } finally { SpreadsheetApp.flush(); depth--; lock.releaseLock(); }
 }
+
+function settingsSheet() {
+  stateSheet();
+  let sh = book.getSheetByName('Settings');
+  if (!sh) {
+    sh = book.insertSheet('Settings', 0);
+    sh.setFrozenRows(1); sh.setColumnWidth(1, 200); sh.setColumnWidth(2, 420); sh.setColumnWidth(3, 420);
+    sh.getRange('A1:D1').setFontWeight('bold'); sh.getRange('B:C').setWrap(true); sh.getRange('D:D').setFontColor('#999999');
+  }
+  return sh;
+}
+const settingsTab = () => {
+  const sh = settingsSheet();
+  return {
+    read: () => sh.getDataRange().getDisplayValues(),
+    set: (r: number, v: string) => sh.getRange(r + 1, 2).setValue(v === 'FALSE' ? false : v),
+    write: (rows: string[][]) => {
+      sh.getRange(4, 2, rows.length - 3, 1).setNumberFormat('@'); // keep typed values as text
+      sh.getRange(1, 1, rows.length, 4).setValues(rows);
+      sh.getRange(3, 2).insertCheckboxes().setValue(rows[2][1] === 'TRUE');
+    },
+  };
+};
 
 let rowOf: Record<string, number> = {};
 const owner = () => props().getProperty('owner') || Session.getEffectiveUser().getEmail();
@@ -117,7 +140,7 @@ const env: Env = {
     if (!sh) throw new Error(`No tab "${tab}"`);
     return { read: () => sh.getDataRange().getDisplayValues(), append: (r) => sh.appendRow(r), set: (r, c, v) => sh.getRange(r + 1, c + 1).setValue(v) };
   },
-  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok,
+  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab,
 };
 const kit = new Kit(env);
 
@@ -180,9 +203,10 @@ const actions: Record<string, (a: any) => unknown> = {
   state: () => {
     const fresh = !env.get('settings');
     if (fresh) setup();
-    const id = props().getProperty('settingsSheet');
+    kit.syncSettings();
+    const id = props().getProperty('settingsSheet'), tab = book && book.getSheetByName('Settings');
     return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh,
-      dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '' };
+      dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '', settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : '' };
   },
   saveKey: (a) => {
     const k = String(a.key || '').trim();
