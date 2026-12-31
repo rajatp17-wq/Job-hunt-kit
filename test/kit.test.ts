@@ -1,3 +1,4 @@
+import { applyFindings, parseScore } from '../src/model';
 import { parseRates, parseShared, refresh, DEFAULTS_URL } from '../src/defaults';
 import { levelOf, tune } from '../src/match';
 import { FX, setRates, yearlyUsd } from '../src/text';
@@ -402,7 +403,7 @@ test('shared defaults and tuning rules', () => {
   assert.ok(evaluate(J({ location: 'LX' }), rules).ok); assert.equal(levelOf('Guru PM'), 4); assert.ok(refusesVisa('Sorry, visas are off the table'));
   tune();
   const r = parseRules({ ...RULES, strongScore: 90, okayScore: 70, scoringNotes: 'Favour B2B', maxStrong: 1, minBriefing: 0, maxWorthALook: 0 });
-  assert.equal(tierOf(85, undefined, r), 'Okay'); assert.match(buildPrompt(J(), r).system, /90\+ strong[\s\S]*Favour B2B/);
+  assert.equal(tierOf(85, undefined, r), 'Okay'); assert.match(buildPrompt(J(), r).system, /90-100: clear target[\s\S]*Favour B2B/);
   assert.equal(select([{ tier: 'Strong' }, { tier: 'Strong' }, { tier: 'Worth a look' }], r).picked.length, 1);
   assert.deepEqual(fromMarkdown(toMarkdown(r)), r);
   assert.equal(fromMarkdown(toMarkdown(r).split('\n## strongScore')[0]).strongScore, 80);
@@ -412,4 +413,42 @@ test('shared defaults and tuning rules', () => {
   assert.equal(w.jobs().find((j) => j.job.company === 'Globex')!.tier, 'Okay');
   const off = world({ feed, settings: { sharedDefaults: false } }); off.kit.setRules({ boards: [], useDirectory: true }); off.kit.tick();
   assert.ok(off.env.get<any>('briefing').stats.sources > 3);
+});
+
+test('rubric and separate findings', () => {
+  const r = parseRules({ ...RULES, languages: ['English', 'Portuguese'] });
+  const f = (o: object, full = true) => applyFindings(parseScore(JSON.stringify({ score: 90, reason: 'r', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...o })), r, full);
+  assert.deepEqual(f({}), { out: '', score: 90, gaps: '' });
+  assert.equal(f({ levelFit: 'unknown' }).score, 90);
+  assert.equal(f({ levelFit: 'too_junior' }).out, 'Too junior');
+  assert.equal(f({ levelFit: 'slightly_off' }).score, 79);
+  assert.equal(f({ missingLanguage: 'German' }).out, 'Requires German');
+  assert.equal(f({ missingLanguage: 'Portuguese' }).out, '');
+  assert.deepEqual(f({ missingMustHaves: ['SQL'] }), { out: '', score: 79, gaps: 'Missing: SQL.' });
+  assert.match(f({ missingMustHaves: ['SQL', 'Kubernetes'] }).out, /Missing SQL/);
+  assert.equal(f({ missingMustHaves: ['SQL', 'Kubernetes'] }, false).out, '');
+  assert.equal(applyFindings(parseScore('{"score":70,"reason":"r"}'), r, true).score, 70);
+  const sys = buildPrompt(J(), r).system;
+  assert.match(sys, /35-59: plausible but unremarkable/); assert.match(sys, /English, Portuguese/);
+  const w = world({ model: () => reply(90, { levelFit: 'too_junior' }) }); w.kit.tick();
+  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p3/')));
+});
+
+test('cross-source dedupe and per-company cap', () => {
+  const li = J({ id: 'linkedin:1', url: 'https://l.test/1', title: 'Senior Product Manager – Cards', location: 'Greater Bengaluru Area' });
+  const gh = J({ title: 'Senior Product Manager - Cards', location: 'India; Jakarta, Indonesia; Singapore' });
+  assert.ok(sameJob(li, gh));
+  assert.ok(!sameJob(li, { ...gh, location: 'Mumbai' }));
+  assert.ok(!sameJob(li, { ...gh, title: 'Senior Product Manager - Lending' }));
+  assert.ok(sameJob(J({ id: 'linkedin:2', url: 'https://l.test/2', title: 'Product Manager (m/w/d)', location: 'Berlin' }), J({ title: 'Product Manager - Berlin', location: 'Berlin, Germany' })));
+  const mk = (c: string, tier: any, score: number) => ({ c, tier, score });
+  const all = [mk('A', 'Strong', 95), mk('A Inc', 'Strong', 94), mk('A', 'Strong', 93), mk('B', 'Okay', 70), mk('A', 'Worth a look', 90)];
+  const s = select(all, rules, (x) => x.c);
+  assert.deepEqual(s.picked.map((x) => x.score), [95, 94, 70]); assert.equal(s.more.length, 2);
+  assert.equal(select(all, { ...rules, maxPerCompany: 0 }, (x) => x.c).picked.length, 5);
+  const w = world(); w.kit.tick();
+  const g = w.jobs().find((j) => j.job.company === 'Globex')!;
+  w.env.saveJobs([{ ...g, ref: 'J99', job: { ...g.job, id: 'linkedin:99', url: 'https://l.test/99', source: 'linkedin', verified: false, location: 'Spain' } }]);
+  w.kit.rescore();
+  assert.equal(w.jobs().find((j) => j.ref === 'J99')!.reason, 'duplicate'); assert.equal(w.calls, 6);
 });

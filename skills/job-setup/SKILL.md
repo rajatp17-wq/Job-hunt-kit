@@ -11,6 +11,7 @@ The kit can run in the user's existing agent workspace or a new one. Use the one
 1. **Profile.** Read the CV or pasted LinkedIn text. Draft a 2–4 sentence summary without contact details or confidential figures. Get approval.
 2. **Preferences.** Confirm titles, seniority (`intern junior mid senior lead director executive`) and locations. Titles with no level, such as "Product Manager", pass the filter and the model judges their scope, so don't add `mid` just to include them.
    Ask: "Which countries can you work in without visa sponsorship?" Put them in `workAuth` (`[]` if none, `null` if they skip the question or never need sponsorship). Keep visa rules out of `guidance`.
+   Ask which languages they can work in and put them in `languages`. Roles that strictly require another language are excluded.
    Optionally ask about remote work, minimum pay, exclusions and target companies. Put soft preferences and nuanced exclusions in `guidance`.
 3. **Config.** Write `$DATA/config.json` using `config.example.json`. Titles match as phrases. Add watch-list `boards` as `{kind, slug, company}` for greenhouse, lever or ashby (slug from the board URL). For an existing tracker add `"tracker": {"sheetId", "tab", "columns"?, "statuses"?}`. Validate with `node dist/jobkit.mjs check config.json`.
 4. **Install.** Walk the user through `INSTALL.md` one step at a time.

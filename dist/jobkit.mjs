@@ -33,7 +33,9 @@ var DEFAULT_RULES = {
   minBriefing: 5,
   maxWorthALook: 2,
   locationAliases: [],
-  seniorityWords: []
+  seniorityWords: [],
+  languages: [],
+  maxPerCompany: 2
 };
 var DEFAULT_SETTINGS = {
   hour: 8,
@@ -75,7 +77,7 @@ var DIRECTORY = [
   b("ashby", "notion", "Notion", "saas ai"),
   b("ashby", "linear", "Linear", "devtools saas")
 ];
-var LIMITS = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5] };
+var LIMITS = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5], maxPerCompany: [0, 20] };
 var pair = (s) => {
   const [a, b2, c] = s.split("=").map((x) => x.trim().toLowerCase());
   return a && b2 && c === void 0 ? [a, b2] : null;
@@ -174,6 +176,8 @@ var HINTS = {
   remote: "any, from or none",
   locationAliases: "- alias=place",
   seniorityWords: "- word=level",
+  languages: "languages you can work in",
+  maxPerCompany: "0 for no limit",
   workAuth: "countries where you need no visa sponsorship; off disables the rule",
   minPay: 'none, or one "- field: value" per line',
   boards: "- kind/slug Company, add [eu] for EU Lever boards"

@@ -156,10 +156,27 @@ export function prerank(j: Job, r: Rules, miss?: string) {
 }
 
 // ---- dedupe ----
-const co = (s: string) => norm(s).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|plc|technologies|technology|group)\b/g, '').replace(/\s+/g, '');
+const co = (s: string) => norm(s).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|corporation|plc|technologies|technology|group|holdings)\b/g, '').replace(/\s+/g, '');
 const toks = (s: string) => titleNorm(s).split(' ').filter(Boolean);
 const sim = (a: string[], b: string[]) => { const i = a.filter((x) => b.indexOf(x) >= 0).length; return i / Math.max(1, a.length + b.length - i); };
 export const keysOf = (j: Pick<Job, 'id' | 'url' | 'aliases'>) => [j.id, linkKey(j.url), ...(j.aliases || [])].filter(Boolean);
+const NOISE = /^(remote|hybrid|city|area|office|onsite|site|on|in|greater|metropolitan|metro|region|the|and|or|based|district|province|state|central|bay)$/;
+const placeWords = (l: string) => loc(l).split(' ').filter((w) => w.length > 1 && !NOISE.test(w));
+/** Title without gender tags, work mode or a trailing location. */
+const coreTitle = (t: string, l: string) => {
+  const pw = placeWords(l);
+  return toks(t.replace(/\((m\/w\/d|m\/f\/d|f\/m\/[dx]|w\/m\/d|all genders|remote|hybrid|on-?site)\)/gi, ' ')).filter((w) => pw.indexOf(canon(w)) < 0 && !/^(remote|hybrid|and)$/.test(w));
+};
+function samePlace(a: string, b: string, loose: boolean) {
+  const la = placeWords(a), lb = placeWords(b);
+  if (!la.length || !lb.length) return true;
+  if (la.some((w) => lb.indexOf(w) >= 0)) return true;
+  if (!loose) return false;
+  // "Greater X Area" matches a posting that lists only X's country.
+  const ca = countriesIn(a), cb = countriesIn(b);
+  const bare = (l: string, c: string) => word(loc(l), c) && !cities(c).some((x) => word(loc(l), x));
+  return ca.some((c) => cb.indexOf(c) >= 0 && (bare(a, c) || bare(b, c)));
+}
 
 type Ident = Pick<Job, 'id' | 'url' | 'title' | 'company' | 'location' | 'aliases'>;
 export function sameJob(a: Ident, b: Ident): boolean {
@@ -167,12 +184,12 @@ export function sameJob(a: Ident, b: Ident): boolean {
   if (keysOf(a).some((k) => kb.indexOf(k) >= 0)) return true;
   if (!a.company || co(a.company) !== co(b.company)) return false;
   // Two live postings on the same board system with different IDs are distinct unless titles are identical.
-  const ta = toks(a.title), tb = toks(b.title);
   const sameSrc = a.id.split(':')[0] === b.id.split(':')[0];
-  if (sameSrc ? ta.join(' ') !== tb.join(' ') : sim(ta, tb) < 0.8) return false;
+  if (sameSrc) return toks(a.title).join(' ') === toks(b.title).join(' ') && samePlace(a.location, b.location, false);
+  const ta = coreTitle(a.title, a.location + ' ' + b.location), tb = coreTitle(b.title, a.location + ' ' + b.location);
   if (levelOf(a.title) !== levelOf(b.title)) return false;
-  const la = canon(a.location).split(' ').filter((w) => w.length > 2), lb = canon(b.location).split(' ').filter((w) => w.length > 2);
-  return !la.length || !lb.length || la.some((w) => w !== 'remote' && lb.indexOf(w) >= 0) || (la[0] === 'remote' && lb[0] === 'remote');
+  const exact = ta.join(' ') === tb.join(' ');
+  return (exact || sim(ta, tb) >= 0.8) && samePlace(a.location, b.location, exact);
 }
 
 // ---- tiers and selection ----
@@ -181,12 +198,21 @@ export function tierOf(score: number, miss?: string, r: Rules = DEFAULT_RULES): 
   if (miss) return score >= r.strongScore ? 'Worth a look' : null;
   return score >= r.strongScore ? 'Strong' : score >= r.okayScore ? 'Okay' : null;
 }
-export function select<T extends { tier?: Tier | null; score?: number }>(all: T[], r: Rules = DEFAULT_RULES) {
+export function select<T extends { tier?: Tier | null; score?: number }>(all: T[], r: Rules = DEFAULT_RULES, company?: (x: T) => string) {
   const by = (t: Tier) => all.filter((x) => x.tier === t).sort((a, b) => (b.score || 0) - (a.score || 0));
   const strong = by('Strong'), okay = by('Okay'), look = by('Worth a look');
-  const main = strong.slice(0, r.maxStrong);
-  if (main.length < r.minBriefing) main.push(...okay.slice(0, r.minBriefing - main.length));
-  const picked = main.concat(look.slice(0, r.maxWorthALook));
+  const picked: T[] = [], per: Record<string, number> = {};
+  const take = (list: T[], n: number) => {
+    for (const x of list) {
+      if (n <= 0) break;
+      const k = company ? co(company(x)) : '';
+      if (k && r.maxPerCompany && (per[k] || 0) >= r.maxPerCompany) continue;
+      per[k] = (per[k] || 0) + 1; picked.push(x); n--;
+    }
+  };
+  take(strong, r.maxStrong);
+  take(okay, r.minBriefing - picked.length);
+  take(look, r.maxWorthALook);
   return { picked, more: strong.concat(okay, look).filter((x) => picked.indexOf(x) < 0) };
 }
 

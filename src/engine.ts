@@ -1,7 +1,7 @@
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { dropVisa, tune, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, visaFor, VISA_WORDS, type Tier } from './match';
-import { blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
 import { clean, has, norm, payLabel, setRates, yearlyUsd } from './text';
@@ -354,10 +354,9 @@ export class Kit {
             const sc = parseScore(u.text);
             const full = !!r.job.description, visa = visaFor(r.job, rules);
             if (visa === 'none') { sc.gaps = dropVisa(sc.gaps); sc.reason = dropVisa(sc.reason) || 'Matches your search.'; if (VISA_WORDS.test(sc.violates)) sc.violates = ''; }
-            const score = full ? sc.score : Math.min(sc.score, rules.strongScore - 1);
-            const gaps = full ? sc.gaps : [sc.gaps, 'No full description found.'].filter(Boolean).join(' ');
-            Object.assign(r, { state: 'scored', score, reason: sc.violates ? 'Excluded: ' + sc.violates : sc.reason, gaps,
-              about: full ? blurb(sc.about, r.job.company) : '', tier: sc.violates ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
+            const { out, score, gaps } = applyFindings(sc, rules, full);
+            Object.assign(r, { state: 'scored', score, reason: out ? 'Excluded: ' + out : sc.reason, gaps,
+              about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
             r.job.description = undefined;
             run.stats.scored++; okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
@@ -388,7 +387,7 @@ export class Kit {
       if (d) return d.action === 'later' && (d.until || 0) <= now;
       return !r.shown && age(r, now) < 7 * DAY;
     });
-    const { picked, more } = select(open, rules);
+    const { picked, more } = select(open, rules, (r) => r.job.company);
     const queued = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
     run.stats.queued = queued.length;
     run.stats.usd = Math.round(run.stats.usd * 10000) / 10000;
@@ -454,9 +453,17 @@ export class Kit {
       if (cur && cur.day === this.today().day && cur.phase !== 'done') return cur.rescore ? this.advance() : 'busy';
       const run = this.newRun(), rules = this.rules().rules, dec = this.decisions(), shadow = this.settings().shadow !== false;
       const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
-      const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
+      const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && r.reason !== 'duplicate' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
       if (!pick.length) throw new Error('No recent jobs to rescore');
-      for (const r of pick) {
+      const kept: Rec[] = [];
+      for (const r of pick.slice().sort((a, b) => Number(b.job.verified) - Number(a.job.verified))) {
+        const twin = kept.find((k) => sameJob(k.job, r.job));
+        if (twin) {
+          twin.job.aliases = (twin.job.aliases || []).concat(keysOf(r.job)).slice(-8);
+          Object.assign(r, { state: 'rejected', reason: 'duplicate', score: undefined, tier: null, shown: undefined, dirty: true });
+          continue;
+        }
+        kept.push(r);
         for (const k of ['score', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver'] as const) delete r[k];
         Object.assign(r, { state: 'queued', redo: now, looked: false, dirty: true });
         r.rank = prerank(r.job, rules);

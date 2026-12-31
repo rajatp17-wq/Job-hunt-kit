@@ -22,7 +22,8 @@ If a reason implies a lasting preference, offer it. The Google Sheet is the sour
 4. Only after a clear yes, run `push-prefs --confirmed`.
 5. On a conflict, show the difference, `pull-prefs --force` with approval, and redo the edit.
 
-Tunable fields include `strongScore`, `okayScore`, `scoringNotes` (extra scoring instructions), `maxStrong`, `minBriefing`, `maxWorthALook`, `locationAliases` (`alias=place`) and `seniorityWords` (`word=level`).
+Tunable fields include `strongScore`, `okayScore`, `scoringNotes` (extra scoring instructions), `maxStrong`, `minBriefing`, `maxWorthALook`, `maxPerCompany` (default 2, 0 for no limit), `languages`, `locationAliases` (`alias=place`) and `seniorityWords` (`word=level`).
+Scoring is strict: a plausible but unremarkable role lands below `okayScore`. Put exceptions, such as openness to other industries, in `guidance` or `scoringNotes`. Lower `okayScore` for more results.
 
 Changes apply from the next run. To see the effect today, the user can click **Rescore recent jobs** on the settings page.
 
