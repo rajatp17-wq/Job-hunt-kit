@@ -21,8 +21,10 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
 
 ## Scoring
-In one call the model rates separate factors on small anchored scales, and `src/model.ts` combines them into a score:
-- Domain fit (0-4) and overlap with the core work (0-4) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.
+In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.
+- Domain fit (`core`, `close`, `adjacent`, `weak`, `unrelated`) and overlap with the core work (`same`, `most`, `some`, `general`, `different`) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.
+- The scoring model is a setting: `grok-4.20-0309-non-reasoning` (default), `grok-4.6` or `grok-4.7`. `reasoningEffort` is `low`, `medium`, `high` or `xhigh`. Leave it blank to send the model's own default, which is `high` on 4.6 and 4.7.
+- Optional rules, all off or neutral by default: `juniorYearsMax`, `flexibleLeveling`, `openYearsNeedSenior`, `levelRules`, `specialistGap` (`exclude` or `keep`), `languagePreference` (`required` or `strong`) and `homePlaces`.
 - Stated requirements (0-3). A notable gap costs 14 points and a clearly missing required background costs 24, and both cap the role at Okay. Such a gap needs a quoted minimum requirement for specialist experience that the profile does not cover. Otherwise it costs at most 3.
 - Level fit. A slight mismatch costs 8 and caps at Okay.
 - An explicit preference in `guidance` or `scoringNotes` moves the score by 5. Preferences also override the default ratings, for example to welcome other industries.
@@ -49,3 +51,10 @@ Jobs already in the tracker are skipped. Matching ignores bracketed notes and re
 - `XAI_API_KEY=... npm run eval` scores them live (about $0.05).
 - `npm run eval -- --config ~/private/config.json` scores the same postings for a private candidate (`config.json` or `preferences.md` outside the repo) and prints outcomes without grading.
 - `--cases <file>` uses another set in the same format. With `--config`, its `expect` values are graded.
+
+### Model comparison
+`compare` reads labeled postings and a candidate config from outside the repo. The default is a dry run: it builds the prompts, applies the code rules, and prints a cost ceiling. It makes no API call.
+```
+JOBKIT_DATA=/path/to/private node dist/jobkit.mjs compare --cases calibration/postings.json --config calibration/compare-config.json --models grok-4.6,grok-4.7 --effort high --dry-run
+```
+`--run` needs `XAI_API_KEY`. It scores each model and writes `results.json` under the private data directory. Labels stay in that directory.

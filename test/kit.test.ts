@@ -15,7 +15,7 @@ import { privateFile, dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
-import { blurb, buildPrompt, CAPS_EARLY, grok, maxCost, record, reserve, rollLedger, settle } from '../src/model';
+import { blurb, buildPrompt, CAPS_EARLY, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
@@ -135,8 +135,10 @@ test('budget, breaker, grok adapter', () => {
   const n = rollLedger(l, '2027-01-02'); assert.equal(n.tripped, ''); assert.equal(n.monthUsd, 0.6);
   assert.equal(rollLedger(l, '2027-02-01').monthUsd, 0);
   const q = buildPrompt(J({ description: 'x'.repeat(50000) }), rules);
-  assert.ok(maxCost(grok, q) <= (4000 * 1.25 + 500 * 2.5) / 1e6 + 1e-9);
-  const body = JSON.parse(grok.request('k', 's', 'u').body!); assert.equal(body.max_output_tokens, 500); assert.equal(body.store, false);
+  assert.ok(maxCost(grok, q) <= (4000 * 1.25 + 800 * 2.5) / 1e6 + 1e-9);
+  const body = JSON.parse(grok.request('k', 's', 'u').body!); assert.equal(body.max_output_tokens, 800); assert.equal(body.store, false); assert.equal(body.temperature, 0);
+  const big = JSON.parse(grokModel('grok-4.7', 'high').request('k', 's', 'u').body!);
+  assert.equal(big.model, 'grok-4.7'); assert.equal(big.reasoning.effort, 'high'); assert.equal(big.temperature, 0.7);
   assert.equal(grok.classify({ status: 400, body: 'Incorrect API key provided' }), 'auth');
   assert.equal(grok.classify({ status: 429, body: 'used all available credits' }), 'credit');
   assert.equal(grok.classify({ status: 503, body: '' }), 'retry');
@@ -366,7 +368,7 @@ test('lead lookup, cap without description, preview rejects', () => {
   assert.deepEqual(p.picked.map((i) => [i.company, i.tier, i.score]), [['Northwind Pay', 'Okay', 76]]);
   assert.deepEqual(p.rejected!.map((i) => [i.company, i.score, i.unverified]), [['Contoso Travel', 38, undefined]]);
   assert.ok(urls.length <= 12 && urls.every((u) => !u.includes('linkedin')));
-  assert.match(renderBriefing(p).html, /38\/100/);
+  assert.match(renderBriefing(p).html, /Fit 38/);
   const v = world(); const f = v.kit.preview();
   assert.deepEqual(f.filtered, { 'in tracker': 1, title: 1, location: 1 });
   assert.match(renderBriefing(f).text, /Filtered out: /);
@@ -436,7 +438,7 @@ test('rubric and grounded findings', () => {
   const tre = need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience');
   const ins = need('insurance underwriting', 'Hands-on insurance underwriting experience', 'contradicted', 'Has not worked in insurance');
 
-  assert.deepEqual(f({}), { out: '', capped: false, score: 88, gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit', reason: 'Good overlap' });
+  assert.deepEqual(f({}), { out: '', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 88);
   const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 3-5 years' });
   assert.equal(jr.reason, 'Excluded: Too junior ("asks for 3-5 years"). Model: Good overlap');
@@ -452,7 +454,7 @@ test('rubric and grounded findings', () => {
   assert.equal(f({ missingLanguage: 'Portuguese', languageQuote: 'Fluent Portuguese' }).out, '');
   assert.equal(f({ missingLanguage: 'French', languageQuote: 'French is a plus' }).out, '');
 
-  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', capped: true, score: 74, gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit', reason: 'Good overlap' });
+  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
   assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
   assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
   assert.match(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).out, /Missing CPA/);
@@ -521,10 +523,10 @@ test('rubric and grounded findings', () => {
   const long = parseScore(JSON.stringify({ ...fac(50), reason: 'word '.repeat(100) })).reason;
   assert.ok(long.length <= 300 && /word…$/.test(long));
   const sys = buildPrompt(J(), r).system;
-  assert.match(sys, /domainFit 0-4[\s\S]*workOverlap 0-4/); assert.match(sys, /English, Portuguese/);
+  assert.match(sys, /domainFit, the specific field[\s\S]*workOverlap, how much/); assert.match(sys, /English, Portuguese/); assert.match(sys, /Do not give an overall score/);
   const w = world({ model: (q) => reply(88, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
   w.kit.setRules({ seniority: [] }); w.kit.tick();
-  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p6/') && /Model: Fits/.test(j.reason!)));
+  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p7/') && /Model: Fits/.test(j.reason!)));
 });
 
 test('eval set', () => {
@@ -665,4 +667,35 @@ test('tracker matching and rechecks', () => {
   v.g.rows.push(['Northwind Pay (NW)', 'Senior PM - Payments [R12345]', 'Lisbon']);
   const calls = v.calls; v.kit.rescore();
   assert.equal(of('Northwind Pay').reason, 'in tracker'); assert.equal(v.calls, calls + 1);
+});
+
+test('configured level, language and place rules', () => {
+  const base = parseRules({ ...RULES, locations: ['India', 'Europe'], seniority: ['senior', 'lead'], seniorityFlexible: true,
+    juniorYearsMax: 9, openYearsNeedSenior: true, flexibleLeveling: true, languagePreference: 'strong', languages: ['English'],
+    locations: ['India', 'Europe', 'Singapore'], homePlaces: ['India'], specialistGap: 'keep', minPay: { amount: 6000, currency: 'USD', period: 'month' },
+    levelRules: ['place=India|title=senior product manager|not=lead, group|action=below', 'company=Xendit|title=product manager|not=senior, lead, staff, director|action=far below'] });
+  const job = (o: Partial<Job>) => J({ location: 'Bengaluru', ...o });
+  assert.match(evaluate(job({ title: 'Product Manager', description: 'Requirements\n6-9 years of product experience' }), base).why || '', /6-9 years/);
+  assert.equal(evaluate(job({ title: 'Senior Product Manager', description: 'Requirements\n5+ years of product experience' }), base).ok, true);
+  assert.match(evaluate(job({ title: 'Product Manager', description: 'Requirements\n5+ years of product experience' }), base).why || '', /5\+ years/);
+  assert.equal(evaluate(job({ title: 'Product Lead', description: 'This role is open to candidates with varying levels of experience. The final job title, grade, and compensation will be calibrated and re-leveled accordingly based on the successful candidate\'s qualifications.\nRequirements\n6-9 years of experience' }), base).ok, true);
+  assert.match(evaluate(job({ company: 'Xendit', title: 'Product Manager', location: 'Singapore', description: 'Own developer experience.' }), base).why || '', /well below/);
+  const scored = applyFindings(parseScore(JSON.stringify({ domainFit: 'core', workOverlap: 'same', requirements: 'met', preference: 'none', reason: 'Close match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
+    job({ title: 'Senior Product Manager', description: 'Requirements\nPayments experience' }));
+  assert.ok(scored.score < 80 && !scored.out);
+  const lang = applyFindings(parseScore(JSON.stringify({ domainFit: 4, workOverlap: 4, requirements: 3, preference: 0, reason: 'Close match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
+    job({ title: 'Senior Product Manager', location: 'Milan', description: 'Italian is highly recommended.\nRequirements\nPayments onboarding' }));
+  assert.match(lang.out, /Italian/);
+  const mild = applyFindings(parseScore(JSON.stringify({ domainFit: 4, workOverlap: 4, requirements: 3, preference: 0, reason: 'Close match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
+    job({ title: 'Senior Product Manager', location: 'Bengaluru', description: 'Italian is a plus.\nRequirements\nPayments onboarding' }));
+  assert.equal(mild.out, '');
+  const beside = applyFindings(parseScore(JSON.stringify({ domainFit: 4, workOverlap: 4, requirements: 3, preference: 0, reason: 'Close match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
+    job({ title: 'Senior Product Manager', location: 'Bengaluru', description: 'Fluent English required; Swedish is an advantage.\nRequirements\nPayments onboarding' }));
+  assert.equal(beside.out, '');
+  const away = applyFindings(parseScore(JSON.stringify({ domainFit: 'adjacent', workOverlap: 'some', requirements: 'met', preference: 'none', reason: 'Some overlap', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
+    job({ title: 'Senior Product Manager', location: 'Milan', description: 'Messaging products for clinics.' }));
+  assert.match(away.out, /closer experience match/);
+  assert.throws(() => parseRules({ ...RULES, specialistGap: 'maybe' }));
+  assert.throws(() => parseSettings({ model: 'grok-9' }, DEFAULT_SETTINGS));
+  assert.equal(parseSettings({ model: 'grok-4.6', reasoningEffort: 'high' }, DEFAULT_SETTINGS).model, 'grok-4.6');
 });

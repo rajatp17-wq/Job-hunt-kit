@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { DIRECTORY, parseRules, parseSettings, DEFAULT_SETTINGS } from './config';
+import { compare } from './compare';
 import { evalRules, filtered, outcome, passes, type EvalCase, type EvalSet } from './eval';
 import { buildPrompt, grok, PROMPT_VERSION } from './model';
 import { evaluate, tune } from './match';
@@ -26,6 +27,8 @@ const HELP = `jobkit <command>
   smoke [slug]               fetch one public board
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
+  compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
+                             dry-run estimates cost; --run scores labeled postings and writes results beside the private data
 Needs JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
 
 async function sync(body: object) {
@@ -112,6 +115,7 @@ async function main([cmd, ...a]: string[]) {
     case 'set-rules': return sync({ action: 'set_rules', version: Number(a[0]), patch: json(a[1]), confirmed });
     case 'revert-rules': return sync({ action: 'revert_rules', confirmed });
     case 'eval': return runEval(a);
+    case 'compare': return compare(a);
     case 'smoke': {
       const b = DIRECTORY.find((x) => x.slug === (a[0] || 'xendit'));
       if (!b) throw new Error('Unknown board');
