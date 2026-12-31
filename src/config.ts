@@ -34,6 +34,8 @@ export interface Rules {
   maxStrong: number; minBriefing: number; maxWorthALook: number;
   locationAliases: string[];   // "alias=place"
   seniorityWords: string[];    // "word=level"
+  languages: string[];         // working languages; empty = infer from profile
+  maxPerCompany: number;       // per briefing; 0 = no limit
 }
 
 /** Settings only the owner changes on the settings page. */
@@ -48,7 +50,7 @@ export const DEFAULT_RULES: Rules = {
   profile: '', guidance: '', titles: [], excludeTitles: [], keywords: [], seniority: [], seniorityFlexible: true,
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
   minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
-  strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [],
+  strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [], languages: [], maxPerCompany: 2,
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
@@ -85,7 +87,7 @@ export const DIRECTORY: Board[] = [
   b('ashby', 'linear', 'Linear', 'devtools saas'),
 ];
 
-export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5] };
+export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5], maxPerCompany: [0, 20] };
 export const pair = (s: string) => { const [a, b, c] = s.split('=').map((x) => x.trim().toLowerCase()); return a && b && c === undefined ? [a, b] : null; };
 
 const fail = (m: string): never => { throw new Error('Invalid config: ' + m); };

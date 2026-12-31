@@ -10,6 +10,7 @@
     "locations": ["London", "Europe"],
     "remote": "any",
     "workAuth": ["United Kingdom"],
+    "languages": ["English"],
     "minPay": { "amount": 90000, "currency": "GBP", "period": "year", "flexible": true, "margin": 0.15 }
   }
 }
