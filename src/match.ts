@@ -1,4 +1,5 @@
 import { DEFAULT_RULES, LEVELS, pair, type Job, type Rules } from './config';
+import { checkLevel } from './level';
 import { has, linkKey, norm, yearlyUsd } from './text';
 
 const ALIAS: Record<string, string> = { bangalore: 'bengaluru', gurgaon: 'gurugram', bombay: 'mumbai', 'new delhi': 'delhi', uk: 'united kingdom', england: 'united kingdom', 'united states of america': 'united states', usa: 'united states', us: 'united states', uae: 'united arab emirates', holland: 'netherlands', nyc: 'new york', 'czech republic': 'czechia' };
@@ -156,6 +157,10 @@ export function evaluate(j: Job, r: Rules): Verdict {
     }
   }
   if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === 'needed') return no('no visa sponsorship');
+  if (j.description || r.levelRules.length) {
+    const lv = checkLevel(j, r);
+    if (lv.out) return no(lv.out);
+  }
   if (misses.length > 1) return no('several flexible misses');
   return { ok: true, miss: misses[0] };
 }

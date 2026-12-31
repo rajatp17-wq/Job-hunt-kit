@@ -1,5 +1,5 @@
 {
- "about": "Public job postings captured in December 2026, trimmed. The candidate is fictional. \"sample\" holds a canned model reply for offline tests.",
+ "about": "Public job postings captured in December 2026, trimmed. The candidate is fictional. \"sample\" holds a canned model reply for offline tests. Cases named no-description-* are synthetic. \"below\" names a case that should score higher.",
  "rules": {
   "profile": "Senior product manager with 8 years in payments and fintech. Owns card acquiring, checkout, local payment methods, payment provider integrations, reconciliation and a cross-border payments API platform for merchants. Earlier built a mobile banking app. Bachelor's degree in engineering. No experience with e-invoicing or tax compliance.",
   "guidance": "Product management roles only. Best fit: payments and fintech. Open to adjacent fintech areas. Exclude non-product roles such as sales or operations, and gambling companies.",
@@ -52,6 +52,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 4,
+    "workOverlap": 4,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -68,7 +73,6 @@
       "profileQuote": ""
      }
     ],
-    "score": 90,
     "reason": "Owns a cross-border payments API platform, the core of this role."
    }
   },
@@ -90,6 +94,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 4,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "Sponsorship unconfirmed",
     "company": "",
     "violates": "No visa sponsorship",
@@ -106,7 +115,6 @@
       "profileQuote": "No experience with e-invoicing"
      }
     ],
-    "score": 84,
     "reason": "Local payment methods and provider integrations fit refunds expansion."
    }
   },
@@ -128,6 +136,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 4,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "crypto, cryptocurrency, blockchain, web3",
@@ -150,7 +163,6 @@
       "profileQuote": ""
      }
     ],
-    "score": 82,
     "reason": "Payments API platform ownership fits Connect."
    }
   },
@@ -172,6 +184,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 3,
+    "requirements": 1,
+    "requirementsQuote": "hands-on experience building 0-to-1 products",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -194,13 +211,12 @@
       "profileQuote": ""
      }
     ],
-    "score": 85,
     "reason": "Senior fintech product role with a growth focus."
    }
   },
   {
    "name": "adjacent-domain",
-   "why": "Adjacent fintech area. FX experience is preferred only.",
+   "why": "Adjacent fintech area, ranked below the core payments role. FX experience is preferred only.",
    "expect": [
     "okay",
     "strong"
@@ -216,6 +232,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "foreign exchange and hedging experience",
     "company": "",
     "violates": "",
@@ -232,9 +253,9 @@
       "profileQuote": ""
      }
     ],
-    "score": 70,
     "reason": "Payments infrastructure background carries over to FX."
-   }
+   },
+   "below": "clear-target"
   },
   {
    "name": "passing-mention",
@@ -254,6 +275,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "crypto",
@@ -263,7 +289,6 @@
     "missingLanguage": "",
     "languageQuote": "",
     "missingMustHaves": [],
-    "score": 72,
     "reason": "Banking and payments background fits embedded banking."
    }
   },
@@ -284,6 +309,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "crypto, cryptocurrency, blockchain, web3",
@@ -293,7 +323,6 @@
     "missingLanguage": "",
     "languageQuote": "",
     "missingMustHaves": [],
-    "score": 70,
     "reason": "Deposit and withdrawal flows overlap with payments."
    }
   },
@@ -314,6 +343,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -323,7 +357,6 @@
     "missingLanguage": "",
     "languageQuote": "",
     "missingMustHaves": [],
-    "score": 88,
     "reason": "Payment success work matches the core experience."
    }
   },
@@ -344,6 +377,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -353,7 +391,6 @@
     "missingLanguage": "French",
     "languageQuote": "Professional fluency in French and English",
     "missingMustHaves": [],
-    "score": 62,
     "reason": "Integration-heavy product role outside payments."
    }
   },
@@ -374,6 +411,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -383,7 +425,6 @@
     "missingLanguage": "Spanish",
     "languageQuote": "Spanish is a plus",
     "missingMustHaves": [],
-    "score": 55,
     "reason": "Ledger role aimed at early-career candidates."
    }
   },
@@ -405,6 +446,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 3,
+    "requirements": 1,
+    "requirementsQuote": "Deep familiarity with the e-invoicing landscape",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -421,7 +467,6 @@
       "profileQuote": "No experience with e-invoicing"
      }
     ],
-    "score": 85,
     "reason": "Fintech API background, but e-invoicing is required."
    }
   },
@@ -443,6 +488,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 0,
+    "workOverlap": 1,
+    "requirements": 0,
+    "requirementsQuote": "Deep experience with continuous integration and continuous delivery systems",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -459,7 +509,6 @@
       "profileQuote": ""
      }
     ],
-    "score": 40,
     "reason": "Deployment tooling has little overlap with payments."
    }
   },
@@ -480,6 +529,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "crypto",
@@ -489,7 +543,6 @@
     "missingLanguage": "",
     "languageQuote": "",
     "missingMustHaves": [],
-    "score": 60,
     "reason": "Payments infrastructure overlaps with digital asset settlement."
    }
   },
@@ -510,6 +563,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -519,7 +577,6 @@
     "missingLanguage": "",
     "languageQuote": "",
     "missingMustHaves": [],
-    "score": 65,
     "reason": "Fintech ledger role aimed at early-career candidates."
    }
   },
@@ -540,6 +597,11 @@
     "verified": true
    },
    "sample": {
+    "domainFit": 3,
+    "workOverlap": 2,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
     "gaps": "",
     "company": "",
     "violates": "",
@@ -556,8 +618,143 @@
       "profileQuote": "Bachelor's degree in engineering"
      }
     ],
-    "score": 65,
     "reason": "Fintech product role that requires an engineering career."
+   }
+  },
+  {
+   "name": "required-background",
+   "why": "Core payments work, but years at Accenture or a Big4 firm are required.",
+   "expect": [
+    "capped",
+    "reject"
+   ],
+   "job": {
+    "id": "greenhouse:5090043101",
+    "source": "greenhouse",
+    "title": "Product Manager - Money Flows",
+    "company": "Ebury",
+    "location": "Madrid",
+    "url": "https://job-boards.eu.greenhouse.io/ebury/jobs/5090043101",
+    "description": "Ebury helps ambitious businesses unlock global growth, and we take the same approach with our people. We encourage innovation and movement, collaboration and problem-solving, and foster an environment where everyone can feel they belong, are valued, supported and empowered to succeed.\nIf you’re a collaborator who wants to help transform how businesses operate globally, get in touch - we’d love to discuss how Ebury can accelerate your career so you can shape the future.\nProduct Manager - Money Flows\nProduct\nEbury Madrid Office - Hybrid: 4 days in the office, 1 day working from home per week\nRole Summary\nDo you want to solve the hardest problem when it comes to moving money globally supporting SMEs thriving with their international businesses? Do you want to be part of an ambitious team that wants to democratize access to currencies and corridors to all Businesses and Entrepreneurs?\nIf you are result oriented, a problem solver hungry for learning more, then Ebury is the place for you!\nWe are seeking an experienced and strategically-minded Product Manager to support the continuous growth of our Money Flows platform with new products, features, and even greater access to corridors and currencies. You will support the vision, strategy and execution of a domain within Money Flows going from ideation to execution.\nWhat you’ll do\nProduct Vision & Strategy\nYou will own and drive the execution of a key product area within Money Flow, from the why and the what to the how\nYou will ensure alignment with the long-term product vision balancing feature development, technical debt, and experimentation\nYou will present market and competitive analysis to identify opportunities and threats within your specific product domain\nExecution & Delivery\nYou will be in charge of the product backlog for your area and you will be directly responsible for achieving defined success metrics\nYou will translate regulatory changes or rulebooks to actual money flows\nEngineering will be your key stakeholder\nYou will ensure timely and highest quality delivery through the full development cycle\nNetworks and payment schemes are second nature to you. You will be fluent in any of the following: SWIFT, SEPA, FPS APIs implementation. Payment flows, whether on corresponding banking or cards or schemes, are core part of the experiences you bring to the table\nYou will regularly gather feedback from clients, translating needs, and opportunities into clear requirements so that our clients’ money moves as smooth as possible\nYou will run your Shows&Tell, communicating feature updates, product decisions, and trade-offs\nYou will be the go-to person for your product, proactively resolving queries and providing clarity to the any stakeholder\nYou are comfortable with product's architecture and you have a solid understanding of technology stack\nBe able to speak to technical constraints that impact product development\nLeadership & People Development\nYou will drive and own day-to-day decision-making within your focussed area with minimal supervision\nYou will help onboarding and mentoring new or junior members on processes, product and payment contexts\nWhat you’ll need\nThis role requires a unique combination of technical product leadership and deep domain expertise, often gained through top-tier consulting or banking roles.\nConsulting Experience: Minimum of 3-5 years of experience in Accenture or Big4, specifically working on financial services or payments transformation project\nBanking/Financial Services Domain: Minimum of 2 years experience in Fintech or Bank working in the payment chain OR\nProduct Management: Minimum of 2 years in Product for a Fintech successfully launching and scaling complex, regulated financial products",
+    "verified": true
+   },
+   "sample": {
+    "domainFit": 4,
+    "workOverlap": 3,
+    "requirements": 0,
+    "requirementsQuote": "Minimum of 3-5 years of experience in Accenture or Big4",
+    "preference": 0,
+    "gaps": "No Accenture or Big4 consulting experience",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "reason": "Cross-border money movement fits, but consulting experience is required."
+   }
+  },
+  {
+   "name": "generic-overlap",
+   "why": "Internal data platform at an e-commerce company. Only general product skills carry over.",
+   "expect": [
+    "reject",
+    "capped"
+   ],
+   "job": {
+    "id": "lever:97ce9e5a-a8bb-446d-a8db-9078603b106f",
+    "source": "lever",
+    "title": "Senior Product Manager - Data & Analytics Platform",
+    "company": "Meesho",
+    "location": "Bangalore, Karnataka",
+    "url": "https://jobs.lever.co/meesho/97ce9e5a-a8bb-446d-a8db-9078603b106f",
+    "description": "About the Team\nProduct Management in Meesho closely resembles our rocketship growth. Because we obsess over understanding customer behaviour, we’ve been able to carve out an e-commerce niche in Tier 2/3/4 towns in Bharat. Our business growth is testimony to a singular focus on how we think of ‘product’ for our unique customers - ones that have barely shopped online, but are now able to because of Meesho.\nFun fact: Nearly 7% of India’s households shop with us. 😉\nWe are driven by a ‘user-first’ mindset. We have a strong bias for action. Above all, our team is driven by impact, not features. We drive ‘problem discovery’ & delivery - not only obsess over “what to build”, but execute with rigour to create impact.\nBut there’s more – we love to have fun as much as we love to work hard. From movie buffs, to sportspersons, we have a super cool team. So, if a game of badminton after a day of brainstorming at work sounds like something you would love to do, then join us!\nAbout the Role\nWe are looking for a Senior Product Manager who is passionate about solving high impact problems in a fast paced start-up environment with a high degree of autonomy. This is inherently a cross-functional leadership role where you will work closely with teams such as analytics, data engineering, business and product management, etc to solve complex problems for the organization.\nWhat you will do\nMarket & Customer Understanding: Understand the domain and technology landscape deeply through landscape analysis, user interviews/research, competition analysis and other qualitative/quantitative techniques.\nProblem Identification & Prioritization: Adopt a structured approach to identify what problems need to be solved and break them down into smaller chunks. Prioritize what problems need to be solved now vs. later.\nVision: Ability to set forward looking vision and roadmap for the charter aligned with company’s goals\nSolution Discovery: Facilitate a process to come up with the best technology-led ideas to solve the prioritized problems. Harness the creativity of not just yourself but of other teams such as design, engg., business, etc. Be willing to experiment with multiple solution ideas and test them using MVPs, prototypes, etc.\nProduct Delivery: Define detailed product requirements and work collaboratively with a cross-functional team (analytics, engineering, business, etc.) to bring a product to life. Ensure high product quality through processes such as user acceptance testing, etc.\nGo-to-Market Planning: Create a go-to-market plan working with business/marketing stakeholders to maximize product adoption and success.\nAdoption & Metrics: Define product metrics for your area, and track them continuously. Identify usage patterns and come up with action plans to move metrics in the right direction.\nTeam Leadership: Manage a small team of product analysts and associate product managers, and guide them towards product execution.\nWhat you will need\nOverall experience of 7+ yrs with at least 4+ yrs in product management in a tech-led company with experience in data, analytics, engineering etc.\nExceptional problem solving skills based on first principles thinking\nGood understanding of technology and data landscape, and comfort with product management processes such as writing product requirement documents, managing product backlogs, and creating roadmaps",
+    "verified": true
+   },
+   "sample": {
+    "domainFit": 1,
+    "workOverlap": 1,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "reason": "Data platform work shares only general product skills."
+   }
+  },
+  {
+   "name": "no-description-unknown",
+   "why": "Synthetic lead with no description, a plain title and an unknown company.",
+   "expect": [
+    "reject"
+   ],
+   "job": {
+    "id": "linkedin:4000000101",
+    "source": "linkedin",
+    "title": "Senior Product Manager",
+    "company": "Quillmere Vantor",
+    "location": "Singapore",
+    "url": "https://www.linkedin.com/jobs/view/4000000101",
+    "verified": false
+   },
+   "sample": {
+    "domainFit": 2,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "reason": "No description, and the title gives no field."
+   }
+  },
+  {
+   "name": "no-description-signal",
+   "why": "Synthetic lead with no description whose title names the core field.",
+   "expect": [
+    "okay"
+   ],
+   "job": {
+    "id": "linkedin:4000000102",
+    "source": "linkedin",
+    "title": "Senior Product Manager, Cross-border Payments",
+    "company": "Quillmere Vantor",
+    "location": "Singapore",
+    "url": "https://www.linkedin.com/jobs/view/4000000102",
+    "verified": false
+   },
+   "sample": {
+    "domainFit": 4,
+    "workOverlap": 3,
+    "requirements": 3,
+    "requirementsQuote": "",
+    "preference": 0,
+    "gaps": "",
+    "company": "",
+    "violates": "",
+    "violatesQuote": "",
+    "levelFit": "fit",
+    "levelQuote": "",
+    "missingLanguage": "",
+    "languageQuote": "",
+    "missingMustHaves": [],
+    "reason": "The title matches the core cross-border payments work."
    }
   }
  ]

@@ -4,10 +4,11 @@ import { clean, escHtml as h, safeUrl } from './text';
 export interface Mail { subject: string; text: string; html: string }
 
 const facts = (i: Item) => [i.location, i.pay, i.unverified && 'unverified', i.change, i.miss && 'Miss: ' + i.miss].filter(Boolean).join(' · ');
-const itemText = (i: Item) => [`[${i.ref}] ${i.tier ? i.tier + ': ' : i.score !== undefined ? i.score + '/100: ' : ''}${i.title} at ${i.company}`, facts(i), i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps, safeUrl(i.url)].filter(Boolean).join('\n  ');
+const fit = (i: Item) => i.score === undefined ? '' : `Fit ${i.score}${i.chance ? ` · Chance ${i.chance}` : ''}`;
+const itemText = (i: Item) => [`[${i.ref}] ${i.tier ? i.tier + ': ' : ''}${fit(i) ? fit(i) + ': ' : ''}${i.title} at ${i.company}`, facts(i), i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps, safeUrl(i.url)].filter(Boolean).join('\n  ');
 const itemHtml = (i: Item) => {
   const u = safeUrl(i.url), t = h(`${i.title} at ${i.company}`);
-  return `<li>${i.tier || i.score === undefined ? '' : h(i.score) + '/100 '}<b>${u ? `<a href="${h(u)}">${t}</a>` : t}</b> <small>${h(i.ref)}</small><br><small>${h(facts(i))}</small>` +
+  return `<li>${i.tier || !fit(i) ? '' : h(fit(i)) + ' '}<b>${u ? `<a href="${h(u)}">${t}</a>` : t}</b> <small>${h(i.ref)}</small><br><small>${h(facts(i))}</small>` +
     [i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps].filter(Boolean).map((x) => `<br>${h(x)}`).join('') + '</li>';
 };
 

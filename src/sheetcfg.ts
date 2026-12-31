@@ -36,6 +36,13 @@ export const FIELDS: [K, string, string][] = [
   ['boardsPerDay', 'Boards per day', '0-300.'],
   ['locationAliases', 'Location aliases', 'Like "nyc=new york". Separate with commas.'],
   ['seniorityWords', 'Level words', 'Like "guru=lead". Separate with commas.'],
+  ['juniorYearsMax', 'Junior year limit', 'Exclude a closed experience range that tops out at this many years. 0 turns the rule off.'],
+  ['flexibleLeveling', 'Flexible leveling', 'yes or no. When yes, ignore years if the posting will set title and pay from experience.'],
+  ['openYearsNeedSenior', 'Open minimums need a senior role', 'yes or no. When yes, an open minimum below the year limit stays only if the title, pay or scope looks senior.'],
+  ['levelRules', 'Level rules', 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: below, above, far below, far above, exclude, accept.'],
+  ['specialistGap', 'One specialist gap', 'exclude, or keep to rank a single gap lower when the rest of the match is close.'],
+  ['languagePreference', 'Language preference', 'required excludes only a required language. strong also excludes a strong preference you lack. A mild preference does not exclude.'],
+  ['homePlaces', 'Home places', 'Outside these places a close experience match is required. Separate with commas. Blank turns the rule off.'],
 ];
 export const HEAD = ['Setting', 'Value', 'Help', 'Key'];
 const TEXT: K[] = ['guidance', 'scoringNotes', 'profile'];
@@ -48,6 +55,7 @@ export function show(k: K, r: Rules): string {
   if (k === 'workAuth') return v === null ? 'off' : v.length ? join(v) : 'none';
   if (k === 'minPay') return v ? `${v.amount} ${v.currency} per ${v.period}${!v.flexible ? ', firm' : v.margin !== 0.15 ? `, ${+(v.margin * 100).toFixed(2)}% below ok` : ''}` : '';
   if (k === 'boards') return v.map((b: any) => `${b.kind}/${b.slug}${b.eu ? '@eu' : ''} ${b.company}`).join('; ');
+  if (k === 'levelRules') return v.join('; ');
   if (Array.isArray(v)) return join(v);
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   return String(v);
@@ -56,7 +64,8 @@ export function show(k: K, r: Rules): string {
 function read(k: K, s: string): unknown {
   const d = DEFAULT_RULES[k], low = s.toLowerCase();
   if (TEXT.indexOf(k) >= 0) return s;
-  if (k === 'remote') return low;
+  if (k === 'remote' || k === 'specialistGap' || k === 'languagePreference') return low;
+  if (k === 'levelRules') return s.split(/[;\n]/).map((x) => x.trim()).filter(Boolean);
   if (k === 'workAuth') return !s || low === 'off' ? null : low === 'none' ? [] : split(s);
   if (k === 'minPay') {
     if (!s || low === 'none') return null;
