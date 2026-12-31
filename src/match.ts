@@ -1,34 +1,92 @@
-import { LEVELS, type Job, type Rules } from './config';
+import { DEFAULT_RULES, LEVELS, pair, type Job, type Rules } from './config';
 import { has, linkKey, norm, yearlyUsd } from './text';
 
-const ALIAS: Record<string, string> = { bangalore: 'bengaluru', gurgaon: 'gurugram', bombay: 'mumbai', 'new delhi': 'delhi', uk: 'united kingdom', england: 'united kingdom', usa: 'united states', us: 'united states', uae: 'united arab emirates', holland: 'netherlands', nyc: 'new york' };
+const ALIAS: Record<string, string> = { bangalore: 'bengaluru', gurgaon: 'gurugram', bombay: 'mumbai', 'new delhi': 'delhi', uk: 'united kingdom', england: 'united kingdom', 'united states of america': 'united states', usa: 'united states', us: 'united states', uae: 'united arab emirates', holland: 'netherlands', nyc: 'new york', 'czech republic': 'czechia' };
+let extra = { alias: {} as Record<string, string>, levels: [] as [string, number][], refusals: [] as string[] };
+/** Applies shared and user additions for the current run. Later entries win. */
+export function tune(aliases: string[] = [], levels: string[] = [], refusals: string[] = []) {
+  extra = { alias: {}, levels: [], refusals: refusals.map((s) => s.toLowerCase()) };
+  for (const s of aliases) { const p = pair(s); if (p && norm(p[0]) && norm(p[1])) extra.alias[norm(p[0])] = norm(p[1]); }
+  for (const s of levels) { const p = pair(s); if (p && norm(p[0])) extra.levels.unshift([norm(p[0]), LEVELS.indexOf(p[1])]); }
+}
 const canon = (s: string) => {
   let t = ' ' + norm(s) + ' ';
+  for (const k in extra.alias) t = t.split(` ${k} `).join(` ${extra.alias[k]} `);
   for (const k in ALIAS) t = t.split(` ${k} `).join(` ${ALIAS[k]} `);
   return t.trim();
 };
 const REGIONS: Record<string, string> = {
-  india: 'bengaluru,mumbai,delhi,gurugram,noida,hyderabad,pune,chennai,kolkata',
+  india: 'bengaluru,mumbai,delhi,gurugram,noida,hyderabad,pune,chennai,kolkata,ahmedabad,jaipur,kochi,karnataka,haryana,maharashtra,telangana,tamil nadu',
   'united kingdom': 'london,manchester,edinburgh,cambridge,bristol',
   'united arab emirates': 'dubai,abu dhabi',
   thailand: 'bangkok', netherlands: 'amsterdam,rotterdam,utrecht,eindhoven', germany: 'berlin,munich,hamburg,frankfurt',
   france: 'paris', spain: 'madrid,barcelona', ireland: 'dublin', portugal: 'lisbon,porto', italy: 'milan,rome',
   poland: 'warsaw,krakow', sweden: 'stockholm', switzerland: 'zurich,geneva', estonia: 'tallinn', denmark: 'copenhagen',
   belgium: 'brussels', austria: 'vienna', czechia: 'prague', finland: 'helsinki', lithuania: 'vilnius',
+  singapore: '', 'hong kong': '', 'south korea': 'seoul', 'saudi arabia': 'riyadh', brazil: 'sao paulo', mexico: 'mexico city',
+  serbia: 'belgrade', norway: 'oslo', romania: 'bucharest', greece: 'athens', hungary: 'budapest', bulgaria: 'sofia', latvia: 'riga', cyprus: 'limassol', luxembourg: '',
   indonesia: 'jakarta,bali', malaysia: 'kuala lumpur', vietnam: 'ho chi minh,hanoi', philippines: 'manila,taguig,makati',
   japan: 'tokyo', australia: 'sydney,melbourne', canada: 'toronto,vancouver,montreal',
-  'united states': 'new york,san francisco,seattle,austin,boston,chicago,los angeles',
+  'united states': 'new york,san francisco,bay area,seattle,austin,boston,chicago,los angeles,denver,atlanta,miami,bellevue,redmond,palo alto,mountain view,sunnyvale,menlo park,san jose,san diego,dallas,portland,washington',
 };
 const EU = 'united kingdom,netherlands,germany,france,spain,ireland,portugal,italy,poland,sweden,switzerland,estonia,denmark,belgium,austria,czechia,finland,lithuania,norway,luxembourg,greece,romania,hungary,cyprus,malta,latvia,bulgaria,croatia,serbia';
 const SEA = 'singapore,thailand,indonesia,malaysia,vietnam,philippines,cambodia';
 const GROUPS: Record<string, string> = { europe: EU + ',emea,eu', emea: EU + ',europe,united arab emirates', 'southeast asia': SEA + ',sea,apac,asia', apac: SEA + ',india,japan,australia,hong kong,south korea,asia', asia: SEA + ',india,japan,hong kong,apac' };
+const cities = (c: string) => (REGIONS[c] ? REGIONS[c].split(',') : []);
+const word = (hay: string, w: string) => !!w && (' ' + hay + ' ').indexOf(` ${w} `) >= 0;
+
+const US = ['united states', 'sf', 'sfo', 'la'].concat(cities('united states'));
+/** "SEA" means Seattle only when listed alongside US places. */
+const seaIsSeattle = (l: string) => word(l, 'sea') && US.some((u) => word(l, u));
+const loc = (s: string) => { const l = canon(s); return seaIsSeattle(l) ? (' ' + l + ' ').split(' sea ').join(' seattle ').trim() : l; };
+const places = (p: string[]) => (seaIsSeattle(canon(p.join(' '))) ? p.map((x) => (canon(x) === 'sea' ? 'seattle' : x)) : p);
 
 function expand(place: string): string[] {
   const p = canon(place);
   const base = [p, ...(GROUPS[p] ? GROUPS[p].split(',') : [])];
-  return base.reduce<string[]>((a, x) => a.concat([x], REGIONS[x] ? REGIONS[x].split(',') : []), []);
+  return base.reduce<string[]>((a, x) => a.concat([x], cities(x)), []);
 }
-const inAny = (loc: string, places: string[]) => { const l = ' ' + canon(loc) + ' '; return places.some((p) => expand(p).some((x) => l.indexOf(` ${x} `) >= 0)); };
+const inAny = (l: string, ps: string[]) => { const c = loc(l); return places(ps).some((p) => expand(p).some((x) => word(c, x))); };
+
+// ---- work authorisation ----
+const countryOf = (p: string) => { const c = canon(p); return Object.keys(REGIONS).find((k) => cities(k).indexOf(c) >= 0) || c; };
+export const countriesIn = (l: string) => { const c = loc(l); return Object.keys(REGIONS).filter((k) => word(c, k) || cities(k).some((x) => word(c, x))); };
+
+export type Visa = 'off' | 'none' | 'needed' | 'unknown';
+/** Whether visa sponsorship matters for this job. */
+export function visaFor(j: Job, r: Rules): Visa {
+  if (!r.workAuth) return 'off';
+  const auth = r.workAuth.map(countryOf);
+  const ok = (c: string) => auth.some((a) => a === c || (!!GROUPS[a] && inAny(c, [a])));
+  const l = loc(j.location), found = countriesIn(j.location);
+  if (found.some(ok) || auth.some((a) => word(l, a))) return 'none';
+  const region = Object.keys(GROUPS).concat(['sea', 'eu', 'emea']).find((g) => word(l, g));
+  const covers = (c: string) => !!region && (inAny(c, [region === 'sea' ? 'southeast asia' : region === 'eu' ? 'europe' : region]) || (region === 'apac' && inAny(c, ['asia'])));
+  if (j.remote && !found.length) {
+    if (r.remote === 'from') {
+      const home = r.remoteFrom.filter((p) => !region || inAny(region, [p]) || inAny(p, [region]));
+      if (home.some((p) => ok(countryOf(p)) || auth.some((a) => inAny(a, [p]) && (!region || covers(a))))) return 'none';
+      return home.length ? 'needed' : 'unknown';
+    }
+    if (!region) return 'none';
+  }
+  if (found.length) return 'needed';
+  if (region) return auth.some(covers) ? 'none' : 'needed';
+  return 'unknown';
+}
+const SP = '((visa|work|employment|immigration|employer|h-?1b|work permit)\\s+){0,2}sponsorship';
+const NOT = "(unable to|not able to|cannot|can't|can not|do not|don't|does not|doesn't|will not|won't|are not|is not|aren't|isn't)";
+const REFUSAL = [
+  `\\b${NOT}\\s+(currently\\s+|be able to\\s+)?(offer|provide|support|offering|providing)\\s+(any\\s+)?${SP}`,
+  `\\b${NOT}\\s+(currently\\s+|be able to\\s+)?sponsor(ing)?\\s+(any\\s+)?(work\\s+|employment\\s+)?(visas?|work permits?|candidates|applicants|for this|this role|h-?1b)`,
+  `\\bno\\s+(visa|work|employment|immigration|h-?1b)\\s+(visa\\s+)?sponsorship\\b`,
+  `\\b${SP}\\s+(is\\s+|will\\s+)?(not\\s+(be\\s+)?(available|offered|provided|possible)|unavailable|isn't\\s+(available|offered|provided))`,
+  `\\bwithout\\s+(the\\s+)?(need\\s+(for|of)\\s+|requiring\\s+|needing\\s+)?(current\\s+or\\s+future\\s+)?(company\\s+)?${SP}`,
+  `\\bnot\\s+eligible\\s+for\\s+${SP}`,
+].map((s) => new RegExp(s));
+export const refusesVisa = (text = '') => { const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '); const u = t.replace(/with or without/g, ''); return REFUSAL.some((re) => re.test(u)) || extra.refusals.some((p) => u.indexOf(p) >= 0); };
+export const VISA_WORDS = /sponsor|\bvisas?\b|work (permit|authori[sz]ation|rights|eligibility)|right to work|authori[sz]ed to work/i;
+export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join(' ').trim() : s);
 
 const titleNorm = (s: string) => norm(s).replace(/\bsr\b/g, 'senior').replace(/\bjr\b/g, 'junior').replace(/\bmgr\b/g, 'manager').replace(/\bpm\b/g, 'product manager');
 export function titleMatches(title: string, r: Rules) {
@@ -38,10 +96,11 @@ export function titleMatches(title: string, r: Rules) {
 
 export function levelOf(title: string): number {
   const t = titleNorm(title);
+  for (const [w, n] of extra.levels) if (word(t, titleNorm(w))) return n;
   const tests: [number, RegExp][] = [[0, /\bintern(ship)?\b/], [6, /\b(vp|vice president|chief|cpo|cto|svp|evp)\b/], [5, /\b(director|head of)\b/],
     [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b/]];
   for (const [n, re] of tests) if (re.test(t)) return n;
-  return 2;
+  return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1; // -1: no level in the title; the model judges
 }
 
 export interface Verdict { ok: boolean; miss?: string; why?: string }
@@ -52,11 +111,11 @@ export function evaluate(j: Job, r: Rules): Verdict {
   if (!titleMatches(j.title, r)) return no('title');
   if (r.excludeCompanies.some((c) => has(j.company, c))) return no('excluded company');
   const kw = r.excludeKeywords.find((k) => has(`${j.title} ${j.company} ${(j.tags || []).join(' ')}`, k));
-  if (kw) return no('excluded keyword ' + kw);
+  if (kw) return no('excluded keyword');
 
   if (r.seniority.length) {
     const lv = levelOf(j.title);
-    const dist = Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
+    const dist = lv < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
     if (dist > 1 || (dist === 1 && !r.seniorityFlexible)) return no('seniority');
     if (dist === 1) misses.push(`seniority looks ${LEVELS[lv]}`);
   }
@@ -81,7 +140,8 @@ export function evaluate(j: Job, r: Rules): Verdict {
       misses.push(`pay about ${Math.round((1 - got / want) * 100)}% below target`);
     }
   }
-  if (misses.length > 1) return no(misses.join('; '));
+  if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === 'needed') return no('no visa sponsorship');
+  if (misses.length > 1) return no('several flexible misses');
   return { ok: true, miss: misses[0] };
 }
 
@@ -117,15 +177,30 @@ export function sameJob(a: Ident, b: Ident): boolean {
 
 // ---- tiers and selection ----
 export type Tier = 'Strong' | 'Okay' | 'Worth a look';
-export function tierOf(score: number, miss?: string): Tier | null {
-  if (miss) return score >= 80 ? 'Worth a look' : null;
-  return score >= 80 ? 'Strong' : score >= 60 ? 'Okay' : null;
+export function tierOf(score: number, miss?: string, r: Rules = DEFAULT_RULES): Tier | null {
+  if (miss) return score >= r.strongScore ? 'Worth a look' : null;
+  return score >= r.strongScore ? 'Strong' : score >= r.okayScore ? 'Okay' : null;
 }
-export function select<T extends { tier?: Tier | null; score?: number }>(all: T[]) {
+export function select<T extends { tier?: Tier | null; score?: number }>(all: T[], r: Rules = DEFAULT_RULES) {
   const by = (t: Tier) => all.filter((x) => x.tier === t).sort((a, b) => (b.score || 0) - (a.score || 0));
   const strong = by('Strong'), okay = by('Okay'), look = by('Worth a look');
-  const main = strong.slice(0, 10);
-  if (main.length < 5) main.push(...okay.slice(0, 5 - main.length));
-  const picked = main.concat(look.slice(0, 2));
+  const main = strong.slice(0, r.maxStrong);
+  if (main.length < r.minBriefing) main.push(...okay.slice(0, r.minBriefing - main.length));
+  const picked = main.concat(look.slice(0, r.maxWorthALook));
   return { picked, more: strong.concat(okay, look).filter((x) => picked.indexOf(x) < 0) };
+}
+
+/** Stricter match for attaching a board posting to an alert lead. */
+export function leadMatch(lead: Pick<Job, 'title' | 'location'>, j: Pick<Job, 'title'> & { location?: string }, strict: boolean) {
+  const a = titleNorm(lead.title), b = titleNorm(j.title);
+  if (a !== b && (strict || levelOf(a) !== levelOf(b) || sim(toks(a), toks(b)) < 0.75)) return false;
+  if (j.location === undefined) return true;
+  const la = loc(lead.location), lb = loc(j.location);
+  if (!la || !lb) return !strict;
+  const skip = /^(remote|hybrid|city|area|office|onsite|site|greater|metropolitan|region|the|and|based)$/;
+  const ta = la.split(' ').filter((w) => w.length > 2 && !skip.test(w)), tb = lb.split(' ');
+  if (ta[0] && tb.indexOf(ta[0]) >= 0) return true;
+  if (strict) return false;
+  const ca = countriesIn(lead.location);
+  return ta.some((w) => tb.indexOf(w) >= 0) || countriesIn(j.location).some((c) => ca.indexOf(c) >= 0);
 }

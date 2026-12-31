@@ -1,5 +1,5 @@
 import type { Board, Job } from './config';
-import { clean, decode, htmlToText, makePay, parsePay, payLabel, safeUrl } from './text';
+import { clean, decode, htmlToText, makePay, norm, parsePay, payLabel, safeUrl } from './text';
 
 export interface Req { url: string; method?: 'post'; headers?: Record<string, string>; body?: string }
 export interface Res { status: number; body: string } // status 0 = network error or timeout
@@ -15,10 +15,13 @@ export function feedUrl(b: Board): string {
   return `https://api.ashbyhq.com/posting-api/job-board/${b.slug}?includeCompensation=true`;
 }
 
+export const boardKey = (b: Board) => `${b.kind}:${b.slug}${b.eu ? ':eu' : ''}`;
+export const detailUrl = (slug: string, id: string) => `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs/${encodeURIComponent(id)}?pay_transparency=true`;
+
 function job(b: Board, id: any, title: any, loc: any, url: any, extra: Partial<Job> = {}): Job {
   const location = clean(loc, 200);
   return { id: `${b.kind}:${clean(id, 60)}`, source: b.kind, title: clean(title), company: clean(b.company), location, url: safeUrl(url),
-    verified: true, tags: b.tags, ...extra, remote: extra.remote ?? /\bremote\b/i.test(location) };
+    verified: true, tags: b.tags, board: boardKey(b), ...extra, remote: extra.remote ?? /\bremote\b/i.test(location) };
 }
 const uniq = (a: any[]) => a.filter((x, i) => x && a.indexOf(x) === i).join(' / ');
 
@@ -33,7 +36,7 @@ export function parseFeed(b: Board, body: string, want: (title: string) => boole
     if (!r.id || !want(title)) continue;
     let j: Job;
     if (b.kind === 'greenhouse') {
-      j = job(b, r.id, title, r.location?.name, r.absolute_url, { detailUrl: `${feedUrl(b)}/${encodeURIComponent(r.id)}?pay_transparency=true` });
+      j = job(b, r.id, title, r.location?.name, r.absolute_url, { detailUrl: detailUrl(b.slug, String(r.id)) });
     } else if (b.kind === 'lever') {
       const c = r.categories || {}, s = r.salaryRange;
       const text = [r.descriptionPlain, ...(r.lists || []).map((l: any) => `${l.text}\n${htmlToText(l.content || '')}`), r.additionalPlain].join('\n');
@@ -63,6 +66,29 @@ export function applyDetail(j: Job, body: string) {
   j.pay = guess || parsePay(j.description);
   j.payText = payLabel(j.pay);
   delete j.detailUrl;
+}
+
+/** Recovers the board a stored job came from. */
+export function boardOf(j: Job, known: Board[]): Board | null {
+  const hit = known.find((b) => (j.board ? boardKey(b) === j.board : b.kind === j.source && norm(b.company) === norm(j.company)));
+  if (hit) return hit;
+  const k = j.board && j.board.split(':');
+  if (k) return { kind: k[0] as Board['kind'], slug: k[1], company: j.company, eu: k[2] === 'eu' };
+  const m = j.url.match(/^https:\/\/(?:job-boards|boards|jobs)(\.eu)?\.(greenhouse\.io|lever\.co|ashbyhq\.com)\/([A-Za-z0-9][A-Za-z0-9._-]*)\//);
+  if (!m || m[3] === 'embed') return null;
+  return { kind: m[2] === 'lever.co' ? 'lever' : m[2] === 'ashbyhq.com' ? 'ashby' : 'greenhouse', slug: m[3], company: j.company, eu: !!m[1] && m[2] === 'lever.co' };
+}
+
+/** Candidate public boards for a company named in an alert: at most 6. */
+export function guessBoards(company: string, known: Board[]): { boards: Board[]; guessed: boolean } {
+  const base = norm(company).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|corporation|plc|co)\b/g, ' ').trim();
+  const short = base.replace(/\b(technologies|technology|tech|group|labs|software|solutions|global|international|asia|india|singapore|hq|com|io|ai)\b/g, ' ').trim();
+  const hit = known.filter((b) => { const n = norm(b.company); return n === norm(company) || n === base || (!!short && n === short); });
+  if (hit.length) return { boards: hit.slice(0, 2), guessed: false };
+  const slugs = [base, short].map((s) => s.replace(/[^a-z0-9]/g, '')).filter((s, i, a) => s.length >= 3 && a.indexOf(s) === i);
+  const boards: Board[] = [];
+  for (const slug of slugs) for (const kind of ['greenhouse', 'lever', 'ashby'] as const) boards.push({ kind, slug, company });
+  return { boards, guessed: true };
 }
 
 // ---- LinkedIn alerts ----

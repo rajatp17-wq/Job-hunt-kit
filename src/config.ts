@@ -5,7 +5,7 @@ export interface Pay { min: number; max: number; currency: string; period: 'year
 export interface Job {
   id: string; source: string; title: string; company: string; location: string; url: string;
   description?: string; remote?: boolean; pay?: Pay; payText?: string; verified: boolean;
-  aliases?: string[]; detailUrl?: string; tags?: string[];
+  aliases?: string[]; detailUrl?: string; tags?: string[]; board?: string;
 }
 
 export const LEVELS = ['intern', 'junior', 'mid', 'senior', 'lead', 'director', 'executive'];
@@ -26,15 +26,20 @@ export interface Rules {
   excludeCompanies: string[];
   excludeKeywords: string[];
   minPay: { amount: number; currency: string; period: 'year' | 'month'; flexible: boolean; margin: number } | null;
+  workAuth: string[] | null;   // countries needing no sponsorship; null = rule off
   boards: Board[];             // watch list, read daily
   useDirectory: boolean;
   boardsPerDay: number;
+  strongScore: number; okayScore: number; scoringNotes: string;
+  maxStrong: number; minBriefing: number; maxWorthALook: number;
+  locationAliases: string[];   // "alias=place"
+  seniorityWords: string[];    // "word=level"
 }
 
 /** Settings only the owner changes on the settings page. */
 export interface Settings {
   hour: number; timeZone: string; shadow: boolean; notify: 'email' | 'none'; workspaceUrl: string;
-  forwarders: string[]; includeTrash: boolean; agentSync: boolean;
+  forwarders: string[]; includeTrash: boolean; agentSync: boolean; sharedDefaults: boolean;
   tracker: TrackerMap | null;
 }
 export interface TrackerMap { sheetId: string; tab: string; columns: Record<string, string>; statuses: Record<string, string> }
@@ -42,11 +47,12 @@ export interface TrackerMap { sheetId: string; tab: string; columns: Record<stri
 export const DEFAULT_RULES: Rules = {
   profile: '', guidance: '', titles: [], excludeTitles: [], keywords: [], seniority: [], seniorityFlexible: true,
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
-  minPay: null, boards: [], useDirectory: true, boardsPerDay: 20,
+  minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
+  strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [],
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
-  agentSync: false, tracker: null,
+  agentSync: false, sharedDefaults: true, tracker: null,
 };
 
 const b = (kind: BoardKind, slug: string, company: string, tags: string): Board => ({ kind, slug, company, tags: tags.split(' ') });
@@ -79,6 +85,9 @@ export const DIRECTORY: Board[] = [
   b('ashby', 'linear', 'Linear', 'devtools saas'),
 ];
 
+export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5] };
+export const pair = (s: string) => { const [a, b, c] = s.split('=').map((x) => x.trim().toLowerCase()); return a && b && c === undefined ? [a, b] : null; };
+
 const fail = (m: string): never => { throw new Error('Invalid config: ' + m); };
 const str = (v: unknown, k: string, max = 200) => (typeof v === 'string' && v.length <= max ? v.trim() : fail(k));
 const list = (v: unknown, k: string, max = 150) =>
@@ -89,6 +98,12 @@ export const num = (v: unknown, k: string, lo: number, hi: number) =>
 const oneOf = <T extends string>(v: unknown, k: string, opts: readonly T[]) =>
   opts.indexOf(v as T) >= 0 ? (v as T) : fail(`${k} must be one of ${opts.join(', ')}`);
 
+export function parseBoard(x: any): Board {
+  const slug = str(x?.slug, 'board slug', 80);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail('board slug ' + slug);
+  return { kind: oneOf(x.kind, 'board kind', ['greenhouse', 'lever', 'ashby']), slug, company: str(x.company || slug, 'company'), eu: x.eu === true };
+}
+
 export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('rules must be an object');
   const r: any = { ...base };
@@ -98,25 +113,26 @@ export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
     const d = (DEFAULT_RULES as any)[k];
     if (k === 'boards') {
       if (!Array.isArray(v) || v.length > 100) fail('boards');
-      r.boards = v.map((x: any) => {
-        const slug = str(x?.slug, 'board slug', 80);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail('board slug ' + slug);
-        return { kind: oneOf(x.kind, 'board kind', ['greenhouse', 'lever', 'ashby']), slug, company: str(x.company || slug, 'company'), eu: x.eu === true };
-      });
+      r.boards = v.map(parseBoard);
     } else if (k === 'minPay') {
       r.minPay = v === null ? null : {
         amount: num(v?.amount, 'minPay.amount', 1, 1e9), currency: str(v.currency, 'currency', 3).toUpperCase(),
         period: oneOf(v.period, 'period', ['year', 'month']), flexible: v.flexible !== false,
         margin: num(v.margin ?? 0.15, 'margin', 0, 0.5),
       };
-    } else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
-    else if (k === 'boardsPerDay') r[k] = num(v, k, 0, 300);
+    } else if (k === 'workAuth') r.workAuth = v === null ? null : list(v, k);
+    else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
+    else if (LIMITS[k]) r[k] = Math.round(num(v, k, LIMITS[k][0], LIMITS[k][1]));
+    else if (k === 'scoringNotes') r[k] = str(v, k, 1000);
     else if (Array.isArray(d)) r[k] = list(v, k);
     else if (typeof d === 'boolean') r[k] = bool(v, k);
     else r[k] = str(v, k, 2500);
   }
   r.seniority = r.seniority.map((s: string) => oneOf(s.toLowerCase(), 'seniority', LEVELS));
   if (!r.titles.length) fail('add at least one title');
+  if (r.okayScore >= r.strongScore) fail('okayScore must be below strongScore');
+  for (const a of r.locationAliases) if (!pair(a)) fail('locationAliases entries look like "alias=place"');
+  for (const a of r.seniorityWords) if (!pair(a) || LEVELS.indexOf(pair(a)![1]) < 0) fail('seniorityWords entries look like "word=level"');
   return r;
 }
 
@@ -129,7 +145,7 @@ export function parseSettings(input: any, base: Settings): Settings {
     else if (k === 'notify') s.notify = oneOf(v, k, ['email', 'none']);
     else if (k === 'workspaceUrl') s.workspaceUrl = v && !/^https:\/\/[^\s"'<>]+$/.test(v) ? fail(k) : str(v, k, 500);
     else if (k === 'forwarders') s.forwarders = list(v, k, 5).map((e) => (/^[\w.+-]+@[\w.-]+\.\w+$/.test(e) ? e.toLowerCase() : fail('forwarder email')));
-    else if (k === 'includeTrash' || k === 'agentSync') s[k] = bool(v, k);
+    else if (k === 'includeTrash' || k === 'agentSync' || k === 'sharedDefaults') s[k] = bool(v, k);
     else fail('unknown setting ' + k);
   }
   return s;

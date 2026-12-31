@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "boards": [
+    {"kind":"greenhouse","slug":"stripe","company":"Stripe","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"airbnb","company":"Airbnb","tags":["travel","marketplace"]},
+    {"kind":"greenhouse","slug":"figma","company":"Figma","tags":["design","saas"]},
+    {"kind":"greenhouse","slug":"gitlab","company":"GitLab","tags":["devtools","saas","remote"]},
+    {"kind":"greenhouse","slug":"monzo","company":"Monzo","tags":["fintech","banking"]},
+    {"kind":"greenhouse","slug":"n26","company":"N26","tags":["fintech","banking"]},
+    {"kind":"greenhouse","slug":"ebanx","company":"EBANX","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"xendit","company":"Xendit","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"thunes","company":"Thunes","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"ebury","company":"Ebury","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"careem","company":"Careem","tags":["marketplace","fintech"]},
+    {"kind":"greenhouse","slug":"razorpaysoftwareprivatelimited","company":"Razorpay","tags":["payments","fintech"]},
+    {"kind":"greenhouse","slug":"groww","company":"Groww","tags":["fintech"]},
+    {"kind":"lever","slug":"nium","company":"Nium","tags":["payments","fintech"]},
+    {"kind":"lever","slug":"meesho","company":"Meesho","tags":["ecommerce","marketplace"]},
+    {"kind":"lever","slug":"zeta","company":"Zeta","tags":["fintech","banking"]},
+    {"kind":"lever","slug":"swile","company":"Swile","tags":["fintech"]},
+    {"kind":"lever","slug":"palantir","company":"Palantir","tags":["data","ai"]},
+    {"kind":"ashby","slug":"airwallex","company":"Airwallex","tags":["payments","fintech"]},
+    {"kind":"ashby","slug":"checkout.com","company":"Checkout.com","tags":["payments","fintech"]},
+    {"kind":"ashby","slug":"ramp","company":"Ramp","tags":["fintech","ai"]},
+    {"kind":"ashby","slug":"plaid","company":"Plaid","tags":["fintech","payments"]},
+    {"kind":"ashby","slug":"qonto","company":"Qonto","tags":["fintech","banking"]},
+    {"kind":"ashby","slug":"notion","company":"Notion","tags":["saas","ai"]},
+    {"kind":"ashby","slug":"linear","company":"Linear","tags":["devtools","saas"]}
+  ],
+  "locationAliases": ["blr=bengaluru", "saigon=ho chi minh"],
+  "seniorityWords": ["snr=senior"],
+  "visaRefusals": ["sponsorship cannot be provided"]
+}

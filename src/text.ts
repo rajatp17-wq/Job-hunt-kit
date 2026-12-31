@@ -38,9 +38,11 @@ export function linkKey(url: string): string {
 }
 
 /** Approximate USD per unit, used only to compare pay. */
-const FX: Record<string, number> = { USD: 1, EUR: 1.1, GBP: 1.3, SGD: 0.75, INR: 0.012, AED: 0.272, THB: 0.029, CAD: 0.72, AUD: 0.66, CHF: 1.15, JPY: 0.0067, HKD: 0.128, SEK: 0.1, PLN: 0.26, MYR: 0.23, IDR: 0.000062, PHP: 0.017, BRL: 0.18, MXN: 0.055, DKK: 0.15, NOK: 0.095 };
+export const FX: Record<string, number> = { USD: 1, EUR: 1.1, GBP: 1.3, SGD: 0.75, INR: 0.012, AED: 0.272, THB: 0.029, CAD: 0.72, AUD: 0.66, CHF: 1.15, JPY: 0.0067, HKD: 0.128, SEK: 0.1, PLN: 0.26, MYR: 0.23, IDR: 0.000062, PHP: 0.017, BRL: 0.18, MXN: 0.055, DKK: 0.15, NOK: 0.095 };
+let rates: Record<string, number> = FX;
+export const setRates = (r?: Record<string, number>) => { rates = { ...FX, ...(r || {}) }; };
 const PER = { year: 1, month: 12, hour: 2080 };
-export const yearlyUsd = (amount: number, currency: string, period: Pay['period']) => (FX[currency] ? amount * FX[currency] * PER[period] : null);
+export const yearlyUsd = (amount: number, currency: string, period: Pay['period']) => (rates[currency] > 0 && typeof rates[currency] === 'number' ? amount * rates[currency] * PER[period] : null);
 
 export function makePay(min: any, max: any, currency: any, interval: any): Pay | undefined {
   const lo = Number(min) || Number(max), hi = Number(max) || Number(min);

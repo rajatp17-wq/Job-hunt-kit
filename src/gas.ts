@@ -3,6 +3,7 @@ import { Kit, type Env, type Rec } from './engine';
 import { parseCaps, PROVIDERS } from './model';
 import { renderMail } from './render';
 import type { Email, Res } from './sources';
+import { escCell, safeUrl } from './text';
 import { COLUMNS, guessMap, STATUSES, type Grid } from './tracker';
 import { PAGE } from './page';
 
@@ -10,7 +11,7 @@ declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, Url
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
 const props = () => PropertiesService.getUserProperties();
-const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch'];
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults'];
 const CHUNK = 40000;
 
 let book: any;
@@ -26,7 +27,8 @@ function sheet(name: string, head: string[]) {
   return sh;
 }
 const stateSheet = () => sheet('State', ['key', 'json']);
-const jobSheet = () => sheet('Jobs', ['ref', 'company', 'role', 'state', 'tier', 'json']);
+const JOB_HEAD = ['ref', 'company', 'role', 'state', 'tier', 'json', 'score', 'reason', 'location', 'link'];
+const jobSheet = () => sheet('Jobs', JOB_HEAD);
 const chunks = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length; i += CHUNK) o.push('~' + s.slice(i, i + CHUNK)); return o; };
 const unchunk = (c: any[]) => JSON.parse(c.filter((x) => x !== '').map((x) => String(x).slice(1)).join(''));
 function writeRow(sh: any, row: number, vals: any[]) {
@@ -76,18 +78,20 @@ const env: Env = {
   loadJobs() {
     const rows = jobSheet().getDataRange().getValues().slice(1);
     rowOf = {};
-    return rows.map((r: any[], i: number) => { rowOf[r[0]] = i + 2; return unchunk(r.slice(5)); });
+    return rows.map((r: any[], i: number) => { rowOf[r[0]] = i + 2; return unchunk([r[5]]); });
   },
   saveJobs(list: Rec[]) {
     if (!list.length) return;
-    const sh = jobSheet();
-    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || '', chunks(JSON.stringify(r))[0]];
+    const sh = jobSheet(), n = JOB_HEAD.length;
+    if (sh.getLastColumn() < n) sh.getRange(1, 1, 1, n).setValues([JOB_HEAD]);
+    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || '', chunks(JSON.stringify(r))[0],
+      r.score ?? '', escCell(r.reason), escCell(r.job.location), safeUrl(r.job.url)];
     const fresh: any[][] = [];
-    for (const r of list) { if (rowOf[r.ref]) sh.getRange(rowOf[r.ref], 1, 1, 6).setValues([row(r)]); else { fresh.push(row(r)); rowOf[r.ref] = sh.getLastRow() + fresh.length; } }
+    for (const r of list) { if (rowOf[r.ref]) sh.getRange(rowOf[r.ref], 1, 1, n).setValues([row(r)]); else { fresh.push(row(r)); rowOf[r.ref] = sh.getLastRow() + fresh.length; } }
     if (fresh.length) {
       const start = sh.getLastRow() + 1, need = start + fresh.length - sh.getMaxRows();
       if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need + 200);
-      sh.getRange(start, 1, fresh.length, 6).setValues(fresh);
+      sh.getRange(start, 1, fresh.length, n).setValues(fresh);
     }
     SpreadsheetApp.flush();
   },
@@ -174,8 +178,10 @@ function activateTracker(s: Settings) {
 
 const actions: Record<string, (a: any) => unknown> = {
   state: () => {
+    const fresh = !env.get('settings');
+    if (fresh) setup();
     const id = props().getProperty('settingsSheet');
-    return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(),
+    return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh,
       dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '' };
   },
   saveKey: (a) => {
@@ -219,6 +225,10 @@ const actions: Record<string, (a: any) => unknown> = {
     return t;
   },
   preview: () => renderMail('', [], kit.preview()).html,
+  rescore: () => {
+    const r = kit.rescore();
+    return r === 'done' ? 'Rescoring finished. Check your email or the data sheet.' : r === 'checkpoint' ? (env.get('live') ? 'Rescoring continues in the background.' : 'Partly done. Press Rescore again to continue.') : 'Rescoring ' + r;
+  },
   testEmail: () => { kit.testEmail(); return 'Test email sent to ' + owner(); },
   goLive: () => {
     if (!kit.rules().v) throw new Error('Save your config first');

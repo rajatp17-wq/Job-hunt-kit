@@ -4,22 +4,24 @@ import { clean, escHtml as h, safeUrl } from './text';
 export interface Mail { subject: string; text: string; html: string }
 
 const facts = (i: Item) => [i.location, i.pay, i.unverified && 'unverified', i.change, i.miss && 'Miss: ' + i.miss].filter(Boolean).join(' · ');
-const itemText = (i: Item) => [`[${i.ref}] ${i.tier ? i.tier + ': ' : ''}${i.title} at ${i.company}`, facts(i), i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps, safeUrl(i.url)].filter(Boolean).join('\n  ');
+const itemText = (i: Item) => [`[${i.ref}] ${i.tier ? i.tier + ': ' : i.score !== undefined ? i.score + '/100: ' : ''}${i.title} at ${i.company}`, facts(i), i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps, safeUrl(i.url)].filter(Boolean).join('\n  ');
 const itemHtml = (i: Item) => {
   const u = safeUrl(i.url), t = h(`${i.title} at ${i.company}`);
-  return `<li><b>${u ? `<a href="${h(u)}">${t}</a>` : t}</b> <small>${h(i.ref)}</small><br><small>${h(facts(i))}</small>` +
+  return `<li>${i.tier || i.score === undefined ? '' : h(i.score) + '/100 '}<b>${u ? `<a href="${h(u)}">${t}</a>` : t}</b> <small>${h(i.ref)}</small><br><small>${h(facts(i))}</small>` +
     [i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps].filter(Boolean).map((x) => `<br>${h(x)}`).join('') + '</li>';
 };
 
 export function summary(b: Briefing) {
-  const s = b.stats;
+  const s = b.stats, f = b.filtered || {};
+  const filtered = Object.keys(f).sort((x, y) => f[y] - f[x]).map((k) => `${f[k]} ${k}`).join(', ');
   return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
+    b.preview && filtered ? `Filtered out: ${filtered}.` : '',
     b.shadow ? 'Shadow mode: your tracker was not changed.' : '', b.more.length ? `${b.more.length} more matches available on request.` : '',
     b.cap ? `Cap reached (${b.cap}); ${s.queued} jobs wait in the queue.` : '', b.modelError || '', ...b.errors.map((e) => 'Problem: ' + e)].filter(Boolean);
 }
 
 export function renderMail(subject: string, lines: string[], b?: Briefing): Mail {
-  const groups: [string, Item[]][] = b ? ['Strong', 'Okay', 'Worth a look'].map((t): [string, Item[]] => [t, b.picked.filter((i) => i.tier === t)]).concat([['Not scored', b.unscored]]) : [];
+  const groups: [string, Item[]][] = b ? ['Strong', 'Okay', 'Worth a look'].map((t): [string, Item[]] => [t, b.picked.filter((i) => i.tier === t)]).concat([['Scored but rejected', b.rejected || []], ['Not scored', b.unscored]]) : [];
   const shown = groups.filter((g) => g[1].length);
   const foot = b ? summary(b).concat(b.picked.length || !b.preview ? [] : ['No matches in this sample.']) : [];
   return {
