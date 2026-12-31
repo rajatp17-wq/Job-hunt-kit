@@ -41,6 +41,9 @@ Code excludes roles that break an exclusion, are clearly off level, require a mi
 
 Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
 
+### Tracker matching
+Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
+
 ### Eval
 `eval/cases.json` holds real public postings, two synthetic leads without descriptions, a fictional candidate and expected outcomes. `below` names a case that must score higher. `npm test` replays canned replies offline.
 - `XAI_API_KEY=... npm run eval` scores them live (about $0.05).
