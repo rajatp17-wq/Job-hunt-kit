@@ -258,15 +258,8 @@ function alternative(c: string, hit: (s: string) => boolean, ok: (s: string) => 
   return parts.some((x) => !hit(x) && key(x).length > 0 && ok(x));
 }
 
-type Kept = { need: string; quote: string; hard: boolean; trade?: number };
-function need(n: Need, r: Rules, d: Doc): Kept | null {
-  const label = stripYears(n.need);
-  if (!label || VISA_WORDS.test(label) || /\byears?\b/i.test(label)) return null;
-  const t = key(label);
-  if (!t.length) return null;
-  const q = find(d.f, n.quote);
-  if (!q) return null;
-  const line = linesAt(d, q).find((l) => {
+function reqLine(d: Doc, q: string, t: string[]) {
+  return linesAt(d, q).find((l) => {
     if (l.sec === 'nice' || l.sec === 'boiler' || l.sec === 'duty') return false;
     const c = clause(l, q), body = c.replace(/^[-•*·–\s]+/, '');
     if (l.sec !== 'need' && (d.hasNeed ? !HARD.test(c) || !NEEDY.test(c) : DUTY.test(body) || !(NEEDY.test(c) || HARD.test(c)))) return false;
@@ -275,6 +268,50 @@ function need(n: Need, r: Rules, d: Doc): Kept | null {
     if (COMFORT.test(c) && !NEEDY.test(c) && !HARD.test(c)) return false;
     return true;
   });
+}
+
+const GENERIC = /^(0|1|zero|one|gtm|go|market|growth|roadmap|strategy|strategic|execution|launch|launching|end|experiment|experimentation|metric|metrics|data|driven|user|research|discovery|startup|scaling|b2b|b2c|saas|enterprise|consumer|customer|api|apis|ai|multi|international|global|region|initiative|mentor|mentoring|agile|sql|excel|analytic|analytics|develop|developing|deliver|delivering|delivery|ship|shipping|shipped|across|multiple|function|functional|impact|outcome|result|decision|making|problem|solve|solving|fast|paced|high|quality|excellent|ability|able|successful|success|independently|autonomy|self|motivated|passion|interest|curiosity|communication|written|verbal|english|fluency|fluent|technical|technically|engineering|engineer|design|partner|partnering|cross|senior|people|project|program|process|operational|operation|operations|financial|finance|technology|software|digital|online|mobile|web|internet|tech|led|facing|oriented|heavy|deep|depth|landscape|space|world|real|new|existing|various|different|several|many|more|most|least|time|spent|through|into|within|their|them|they|you|your|our|we|will|can|who|which|where|when|how|what|been|being|was|were|it|its|this|these|those|other|others|both|either|each|all|some|also|well|good|great|proven|demonstrated|established|track|ideally|preferably|including|include|includes|e|g|eg|ie|etc|via|per|up|out|over|under|between|about|than|then|so|if|but|not|do|does|doing|make|take|taking|bring|bringing|drive|driving|run|running|set|setting|define|defining|create|creating|identify|identifying|understand|know|learn|learning|help|helping|support|supporting|ensure|ensuring|improve|improving|measure|measuring|use|using|used|apply|applying|handle|handling|navigate|navigating|operate|operating|perform|performing)$/;
+const specific = (s: string) => key(stripYears(s)).filter((w) => w.length > 2 && !GENERIC.test(w) && !GENERIC.test(w + 's') && !GENERIC.test(w + 'e') && !GENERIC.test(w + 'ing'));
+const SPECIALIST = /\b(experience|background|expertise|knowledge|familiarity|track record|worked|working|\d+\s*\+?\s*(?:(?:-|–|to)\s*\d+\s*)?years?)\b/i;
+
+/** True when a title names a specific field from the candidate's profile. */
+export function titleSignal(title: string, r: Rules) {
+  const own = key(r.titles.join(' '));
+  const t = specific(title).filter((w) => own.indexOf(w) < 0 && !/^(lead|staff|principal|head|director|group|associat|specialist|owner|chief|junior|expert|officer|executiv|consult|analyst|remot|hybrid)$/.test(w));
+  return shared(t, specific(sentencesOf(r.profile).filter((b) => !NEG.test(b)).join(' '))).length > 0;
+}
+
+/** Checks a claimed shortfall against a stated requirement. Returns the lowest requirements rating it supports. */
+function shortfall(quote: string, r: Rules, d: Doc): number {
+  const q = find(d.f, quote);
+  if (!q || VISA_WORDS.test(quote)) return 2;
+  const line = reqLine(d, q, key(quote));
+  if (!line) return 2;
+  const core = clause(line, q).split(/,\s*(?=(?:ideally|preferably)\b)|\s+(?=(?:ideally|preferably)\b)/i)[0];
+  if (DEGREE.test(quote) || !SPECIALIST.test(core)) return 2;
+  const mine = sentencesOf(r.profile).filter((b) => !NEG.test(b)).join(' ') + ' ' + r.titles.join(' ');
+  const trade = TRADES.find(([re]) => re.test(core));
+  if (trade) { const k = need({ need: core.match(trade[0])![0], quote, basis: 'distinct', proof: '' }, r, d); return k ? 0 : 2; }
+  if (NEVER.test(quote)) return 2;
+  const known = key(mine + ' ' + r.keywords.join(' ')), stated = gapTerms(r);
+  const t = specific(quote);
+  if (!t.length) return 2;
+  const met = (x: string) => shared(key(x), known).length > 0;
+  if (/\bor\b/i.test(core) && (/\bor (a |an |any )?(similar|related|equivalent|comparable|other|adjacent)\b/i.test(core) || core.replace(/^[^:]{0,50}:\s*/, '').split(/,|\bor\b/i).some((x) => met(x) && !shared(key(x), stated).length))) return 2;
+  if (shared(t, stated).length) return 0;
+  const hit = shared(t, known).length;
+  return hit === 0 ? 0 : hit * 2 < t.length ? 1 : 2;
+}
+
+type Kept = { need: string; quote: string; hard: boolean; trade?: number };
+function need(n: Need, r: Rules, d: Doc): Kept | null {
+  const label = stripYears(n.need);
+  if (!label || VISA_WORDS.test(label) || /\byears?\b/i.test(label)) return null;
+  const t = key(label);
+  if (!t.length) return null;
+  const q = find(d.f, n.quote);
+  if (!q) return null;
+  const line = reqLine(d, q, t);
   if (!line) return null;
   const c = clause(line, q), after = line.raw.slice(line.raw.indexOf(c) + c.length, line.raw.indexOf(c) + c.length + 40);
   const core = c.split(/,\s*(?=(?:ideally|preferably)\b)|\s+(?=(?:ideally|preferably)\b)/i)[0];
@@ -323,7 +360,7 @@ function tidyGaps(gaps: string, r: Rules, d: Doc, lacks: string[]) {
   }).join('; ').replace(/([.!?]);/g, '$1');
 }
 
-export interface Findings { violates: string; violatesQuote: string; levelFit: string; levelQuote: string; language: string; languageQuote: string; mustHaves: Need[] }
+export interface Findings { violates: string; violatesQuote: string; levelFit: string; levelQuote: string; language: string; languageQuote: string; mustHaves: Need[]; reqQuote?: string; reqs?: number }
 
 /** Keeps only findings backed by a verbatim quote from the posting. */
 export function ground(f: Findings, j: Job, r: Rules, gaps = '') {
@@ -344,7 +381,19 @@ export function ground(f: Findings, j: Job, r: Rules, gaps = '') {
     : lv.fit === 'too_junior' || lv.fit === 'too_senior' ? `Too ${lv.fit.slice(4)} (${q(lv.quote)})`
     : lang ? `Requires ${lang} (${q(f.languageQuote)})`
     : lacks.length >= 2 || lacks.some((n) => n.hard) ? `Missing ${lacks.map((n) => `${n.need} (${q(n.quote)})`).join(', ')}` : '';
-  return { out, levelFit: lv.fit, lacks: listed, gaps: tidyGaps(gaps, r, d, listed) };
+  const floor = lacks.some((n) => n.trade !== undefined) ? 0 : lacks.length ? 1 : 3;
+  let support = 2, why = '';
+  if (!lacks.length && (f.reqs ?? 3) < 2) {
+    // The model sometimes leaves the quote out but names the requirement elsewhere.
+    const named = key(gaps + ' ' + f.mustHaves.map((n) => n.need).join(' '));
+    const implied = named.length ? d.lines.filter((l) => l.sec === 'need' && shared(specific(l.raw), named).length >= Math.min(2, specific(l.raw).length || 2)).map((l) => l.raw) : [];
+    for (const c of [f.reqQuote || ''].concat(f.mustHaves.map((n) => n.quote), implied)) {
+      const s = c ? shortfall(c, r, d) : 2;
+      if (s < support) { support = s; why = c; }
+      if (c === f.reqQuote && s < 2) break;
+    }
+  }
+  return { out, levelFit: lv.fit, lacks: listed, floor, support, why, gaps: tidyGaps(gaps, r, d, why ? listed.concat(why) : listed) };
 }
 
 /** Shortens a long posting: drops boilerplate first, then keeps the opening and the requirements. */

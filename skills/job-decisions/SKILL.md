@@ -69,7 +69,7 @@ Formats: lists are comma-separated (use semicolons if an item has a comma). Yes/
 5. On a conflict, show the difference, `pull-prefs --force` with approval, and redo the edit.
 
 Tunable fields include `strongScore`, `okayScore`, `scoringNotes` (extra scoring instructions), `maxStrong`, `minBriefing`, `maxWorthALook`, `maxPerCompany` (default 2, 0 for no limit), `languages`, `locationAliases` (`alias=place`) and `seniorityWords` (`word=level`).
-Clear targets land in Strong and solid, relevant roles in Okay. Put exceptions, such as openness to other industries, in `guidance` or `scoringNotes`, and phrase hard exclusions there with "Exclude". Lower `okayScore` for more results. An excluded role's reason shows the exclusion, the supporting quote and the model's own reason. Apart from a few distinct professions and credentials, only gaps the profile states outright, such as "No experience with X", can count as missing requirements.
+The score combines domain fit, overlap with the core work, stated requirements and level. Core matches land in Strong, adjacent roles with real overlap in Okay, and roles with only general overlap below Okay. Put exceptions, such as openness to other industries, in `guidance` or `scoringNotes`, and phrase hard exclusions there with "Exclude". Lower `okayScore` for more results. An excluded role's reason shows the exclusion, the supporting quote and the model's own reason. A required specialist background the profile lacks lowers the score. Apart from a few distinct professions and credentials, only gaps the profile states outright, such as "No experience with X", can exclude a role.
 
 Changes apply from the next run. To see the effect today, the user can click **Rescore recent jobs** on the settings page.
 

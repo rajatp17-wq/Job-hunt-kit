@@ -21,7 +21,15 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
 
 ## Scoring
-The model scores against an anchored rubric: clear targets reach Strong and solid, relevant roles reach Okay. It separately reports exclusions, level fit, a missing required language and missing must-haves.
+In one call the model rates separate factors on small anchored scales, and `src/model.ts` combines them into a score:
+- Domain fit (0-4) and overlap with the core work (0-4) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.
+- Stated requirements (0-3). A notable gap costs 14 points and a clearly missing required background costs 24, and both cap the role at Okay. Such a gap needs a quoted minimum requirement for specialist experience that the profile does not cover. Otherwise it costs at most 3.
+- Level fit. A slight mismatch costs 8 and caps at Okay.
+- An explicit preference in `guidance` or `scoringNotes` moves the score by 5. Preferences also override the default ratings, for example to welcome other industries.
+
+Jobs without a description top out at 76 when the title or company signals fit, and at 55 otherwise. The model is told not to guess what an unfamiliar company does. The ratings are kept on each job record and printed by the eval.
+
+The model also reports exclusions, a missing required language and missing must-haves.
 
 Each of those findings needs a short quote from the posting. `src/ground.ts` checks that the quote appears there and drops findings that fail:
 - Visa: only an explicit refusal or an existing-work-rights requirement excludes. Silence is neutral.
@@ -29,10 +37,12 @@ Each of those findings needs a short quote from the posting. `src/ground.ts` che
 - A closed experience range far below the candidate's, such as 1-3 years for someone with 8, is excluded as too junior.
 - Must-haves come only from stated requirements, and count only when the profile contradicts them or they belong to a short list of distinct professions and credentials. Duties, preferred items, years alone, level and general degrees never count. Gap notes that cite only preferred skills or echo an unsupported profile gap are removed.
 
-Code excludes roles that break an exclusion, are clearly off level, require a missing language, lack two or more must-haves, or lack a credential or an explicitly mandatory profession. The model's own reason is kept after the exclusion. One missing must-have or a slight level mismatch caps a role at Okay.
+Code excludes roles that break an exclusion, are clearly off level, require a missing language, lack two or more must-haves, or lack a credential or an explicitly mandatory profession. The model's own reason is kept after the exclusion. One missing must-have counts as a requirements gap.
+
+Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
 
 ### Eval
-`eval/cases.json` holds real public postings, a fictional candidate and expected outcomes. `npm test` replays canned replies offline.
+`eval/cases.json` holds real public postings, two synthetic leads without descriptions, a fictional candidate and expected outcomes. `below` names a case that must score higher. `npm test` replays canned replies offline.
 - `XAI_API_KEY=... npm run eval` scores them live (about $0.05).
 - `npm run eval -- --config ~/private/config.json` scores the same postings for a private candidate (`config.json` or `preferences.md` outside the repo) and prints outcomes without grading.
 - `--cases <file>` uses another set in the same format. With `--config`, its `expect` values are graded.

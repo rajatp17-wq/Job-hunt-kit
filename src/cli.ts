@@ -63,7 +63,7 @@ async function runEval(a: string[]) {
   tune(r.locationAliases, r.seniorityWords);
   const graded = (c: EvalCase) => !!c.expect?.length && (!cfg || custom);
   let usd = 0, ok = 0, total = 0, errors = 0;
-  const lines: string[] = [];
+  const lines: string[] = [], scores: Record<string, number | null> = {};
   for (const c of set.cases) {
     let o;
     try {
@@ -78,10 +78,11 @@ async function runEval(a: string[]) {
       o = outcome(c, r, reply);
     } catch (e) {
       if (/^fatal:/.test((e as Error).message)) throw e;
-      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '' };
+      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '', factors: '' };
     }
-    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
-    if (graded(c)) { const pass = passes(c, o.got); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${tail}`); }
+    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `${o.factors ? `\n     ${o.factors}` : ''}\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
+    scores[c.name] = o.score;
+    if (graded(c)) { const pass = passes(c, o.got, o.score, c.below ? scores[c.below] : null); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${c.below ? `, below ${c.below}` : ''}${tail}`); }
     else lines.push(`${c.name} [${c.job.title}, ${c.job.company}]: ${got}${tail}`);
   }
   if (ok < total || errors) process.exitCode = 1;
