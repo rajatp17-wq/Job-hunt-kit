@@ -454,9 +454,9 @@ var Kit = (() => {
   // src/match.ts
   var ALIAS = { bangalore: "bengaluru", gurgaon: "gurugram", bombay: "mumbai", "new delhi": "delhi", uk: "united kingdom", england: "united kingdom", "united states of america": "united states", usa: "united states", us: "united states", uae: "united arab emirates", holland: "netherlands", nyc: "new york", "czech republic": "czechia" };
   var extra = { alias: {}, levels: [], refusals: [] };
-  function tune(aliases = [], levels = [], refusals = []) {
+  function tune(aliases2 = [], levels = [], refusals = []) {
     extra = { alias: {}, levels: [], refusals: refusals.map((s) => s.toLowerCase()) };
-    for (const s of aliases) {
+    for (const s of aliases2) {
       const p = pair(s);
       if (p && norm(p[0]) && norm(p[1])) extra.alias[norm(p[0])] = norm(p[1]);
     }
@@ -697,6 +697,54 @@ var Kit = (() => {
     if (levelOf(a.title) !== levelOf(b2.title)) return false;
     const exact = ta.join(" ") === tb.join(" ");
     return (exact || sim(ta, tb) >= 0.8) && samePlace(a.location, b2.location, exact);
+  }
+  var PAREN = /[([{]([^)\]}]*)[)\]}]/g;
+  var REQ_ID = /(?:\b(?:job|req(?:uisition)?|vacancy|posting|position|ref(?:erence)?|jid|gh|linkedin|greenhouse)[\s_-]*(?:id|no\.?|number|code)?|\bid|\bref)\s*[:#._-]?\s*[a-z]{0,4}-?\d{3,}[a-z]?\b|#\s*\d{3,}|\b(?:r|jr|req|ref|jid)-?\d{4,}[a-z]?\b/gi;
+  var NOTE = /^(m\/w\/d|m\/f\/d|f\/m\/[dx]|w\/m\/d|[mfwdx]\/[mfwdx](\/[mfwdx])?|all genders|remote|hybrid|on-?site|in[- ]office|full[- ]time|contract|fixed[- ]term)$/i;
+  var GENERIC = /^(senior|junior|lead|staff|principal|group|associate|head|of|director|chief|vp|vice|president|intern|product|manager|management|owner|engineer|engineering|software|designer|design|analyst|specialist|consultant|marketing|program|project|data|scientist|the|for|in|i|ii|iii|iv)$/;
+  var singular = (w) => w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w;
+  function aliases(c) {
+    const inner = [];
+    const outer = c.replace(PAREN, (_, x) => {
+      inner.push(x);
+      return " ";
+    });
+    return [outer, ...inner].reduce((a, x) => a.concat(x.split(/\s+\/\s+|\s*\|\s*|\s+(?:aka|fka|formerly|now)\s+/i)), []).map(co).filter((x) => x.length > 1);
+  }
+  function titleParts(t, l) {
+    const notes = [];
+    const pw = placeWords(l);
+    const words = (s) => coreTitle(s, l).filter((w) => !/^(of|the|for|in|at|to)$/.test(w)).map(singular);
+    let base = t.replace(PAREN, (_, x) => {
+      const s = x.trim();
+      if (levelOf(s) >= 0 && words(s).length <= 2) return ` ${s} `;
+      const rest = s.replace(REQ_ID, " ").trim();
+      if (rest && !NOTE.test(rest) && !/^\W*\d+\W*$/.test(rest) && words(rest).length && !words(rest).every((w) => pw.indexOf(w) >= 0)) notes.push(rest);
+      return " ";
+    });
+    base = base.replace(REQ_ID, " ");
+    let core = words(base);
+    if (notes.length && core.every((w) => GENERIC.test(w))) return { core: core.concat(words(notes.join(" "))), notes: [] };
+    return { core, notes: words(notes.join(" ")) };
+  }
+  var sameSet = (a, b2) => a.length > 0 && a.every((w) => b2.indexOf(w) >= 0) && b2.every((w) => a.indexOf(w) >= 0);
+  var longIds = (s) => s.match(/\d{7,}/g) || [];
+  function inTracker(j, t) {
+    if (sameJob(j, t)) return true;
+    const ids = longIds((t.title.match(REQ_ID) || []).join(" "));
+    if (ids.length && keysOf(j).some((k) => longIds(k).some((x) => ids.indexOf(x) >= 0))) return true;
+    const ca = aliases(j.company), cb = aliases(t.company);
+    if (!ca.some((c) => cb.indexOf(c) >= 0)) return false;
+    const kj = linkKey(j.url), kt = linkKey(t.url), src = kj.split(":")[0];
+    if (kt && kj !== kt && /^(greenhouse|lever|ashby)$/.test(src) && kt.split(":")[0] === src) return false;
+    const tl = /^(not (checked|confirmed|known)|unknown|n\/?a|tbd|-)$/i.test(t.location.trim()) ? "" : t.location;
+    const l = j.location + " " + tl;
+    const a = titleParts(j.title, l), b2 = titleParts(t.title, l);
+    const lv = (x) => levelOf(x.replace(/[()[\]]/g, " "));
+    if (lv(j.title) !== lv(t.title)) return false;
+    const full = sameSet(a.core.concat(a.notes), b2.core.concat(b2.notes));
+    const near = sameSet(a.core, b2.core) && (!a.notes.length || !b2.notes.length || sim(a.notes, b2.notes) >= 0.5);
+    return (full || near) && samePlace(j.location, tl, true);
   }
   function tierOf(score, miss, r = DEFAULT_RULES) {
     if (miss) return score >= r.strongScore ? "Worth a look" : null;
@@ -1868,16 +1916,10 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       return "done";
     }
     work(run, rules, s, jobs, save, timeLeft) {
-      var _a;
       const now = this.env.now();
       const known = rules.boards.concat(this.dir);
       if (run.phase === "alerts" || run.phase === "scan") {
-        let tracked = [];
-        try {
-          tracked = ((_a = this.tracker(s, true)) == null ? void 0 : _a.jobs()) || [];
-        } catch (e) {
-          if (run.phase === "alerts") run.errors.push("Tracker unreadable: " + clean(e.message, 150));
-        }
+        const tracked = this.tracked(run, s);
         const index = /* @__PURE__ */ new Map();
         for (const r of jobs) for (const k of keysOf(r.job)) index.set(k, r);
         const recent = jobs.filter((r) => now - r.seen < 90 * DAY2);
@@ -1897,7 +1939,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
               for (const k of keysOf(dup.job)) index.set(k, dup);
               continue;
             }
-            if (tracked.some((t) => sameJob(t, j))) {
+            if (tracked.some((t) => inTracker(j, t))) {
               count(run, "in tracker");
               continue;
             }
@@ -1966,7 +2008,33 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         this.lookup(run, rules, known, jobs, save, timeLeft);
         if (run.phase === "lookup") return;
       }
-      if (run.phase === "score") this.score(run, rules, jobs, save, timeLeft);
+      if (run.phase === "score") {
+        this.dropTracked(run, s, jobs.filter((r) => r.state === "queued"));
+        this.score(run, rules, jobs, save, timeLeft);
+        if (run.phase === "done") this.dropTracked(run, s, jobs.filter((r) => r.state === "scored" && r.tier && !r.shown));
+      }
+    }
+    tracked(run, s) {
+      var _a;
+      try {
+        return ((_a = this.tracker(s, true)) == null ? void 0 : _a.jobs()) || [];
+      } catch (e) {
+        const m = "Tracker unreadable: " + clean(e.message, 150);
+        if (run.errors.indexOf(m) < 0) run.errors.push(m);
+        return [];
+      }
+    }
+    dropTracked(run, s, list2) {
+      if (!list2.length) return;
+      const tracked = this.tracked(run, s);
+      if (!tracked.length) return;
+      const dec = this.decisions();
+      for (const r of list2) {
+        if (r.change || dec[r.ref] || !tracked.some((t) => inTracker(r.job, t))) continue;
+        Object.assign(r, { state: "rejected", reason: "in tracker", tier: null, dirty: true });
+        r.job.description = void 0;
+        count(run, "in tracker");
+      }
     }
     /** Looks for the full posting behind alert leads on public company boards. */
     lookup(run, rules, known, jobs, save, timeLeft) {
@@ -2203,7 +2271,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
             fit: r.tier,
             status: "Shortlisted",
             notes: [r.reason, r.gaps && "Gaps: " + r.gaps, r.miss && "Miss: " + r.miss].filter(Boolean).map((x) => /[.!?…]$/.test(x) ? x : x + ".").join(" ")
-          })), sameJob);
+          })), inTracker);
         });
       } catch (e) {
         b2.errors.push("Tracker write failed: " + clean(e.message, 150));
@@ -2305,6 +2373,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
           } else if (!run.boards.some((x) => boardKey(x) === boardKey(b2))) run.boards.push(b2);
         }
         run.rescore = true;
+        this.dropTracked(run, this.settings(), kept);
         this.env.saveJobs(pick);
         this.env.set("run", run);
         this.unask();
@@ -2396,7 +2465,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         const s = this.settings();
         let tracker = s.shadow !== false ? "shadow (not written)" : "none";
         if (req.action !== "later" && s.shadow === false && s.tracker) {
-          tracker = this.tracker(s).decide(r.job, req.action === "applied" ? "Applied" : "Skipped", this.today().day, reason ? (req.action === "skip" ? "Skipped: " : "") + reason : "", sameJob);
+          tracker = this.tracker(s).decide(r.job, req.action === "applied" ? "Applied" : "Skipped", this.today().day, reason ? (req.action === "skip" ? "Skipped: " : "") + reason : "", inTracker);
         } else if (req.action === "later") tracker = "unchanged";
         d[ref] = { action: req.action, at: now, until: days ? now + days * DAY2 - 3 * 36e5 : void 0, reason: reason || void 0 };
         this.env.set("decisions", d);

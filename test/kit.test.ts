@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { privateFile, dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from '../src/prefs';
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
-import { evaluate, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
+import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
 import { blurb, buildPrompt, CAPS_EARLY, grok, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
@@ -597,4 +597,52 @@ test('settings tab', () => {
   w.env.set('tabState', { v: saved.v, vals: Object.fromEntries(FIELDS.map(([k]) => [k, '~'])) });
   assert.equal(w.kit.syncSettings(), ''); assert.deepEqual(w.kit.rules().rules, saved.rules); assert.equal(show('locations', saved.rules), 'Lisbon, Portugal; Rome');
   rows = []; w.kit.syncSettings(); assert.equal(val('locations'), 'Lisbon, Portugal; Rome');
+});
+
+test('tracker matching and rechecks', () => {
+  const T = (company: string, title: string, location = 'Lisbon', url = '') => ({ id: 'tracker:1', company, title, location, url });
+  const L = (title: string, company = 'Acme', location = 'Lisbon, Portugal') => J({ id: 'linkedin:4000000009', url: 'https://www.linkedin.com/jobs/view/4000000009', title, company, location });
+  const yes: [string, string][] = [
+    ['Senior Product Manager, GPN', 'Senior Product Manager, GPN (Global Payments Network)'],
+    ['Senior Product Manager - EMEA Expansion', 'Senior Product Manager, EMEA Expansion (vacancy 1234)'],
+    ['Senior Product Manager - Payouts', 'Senior Product Manager, Payouts (R0012345)'],
+    ['Senior Product Manager, Payouts', 'Sr PM Payouts - Req ID 55667'],
+    ['Senior Product Manager (Payments)', 'Senior Product Manager, Payments'],
+    ['(Senior) Product Manager Payments', 'Senior Product Manager, Payment'],
+  ];
+  for (const [a, b] of yes) assert.ok(inTracker(L(a), T('Acme', b, 'Lisbon, on site', 'https://acme.jobs/job/x-1234')), b);
+  const no: [string, string][] = [
+    ['Senior Product Manager', 'Senior Product Manager, International Expansion'],
+    ['Senior Product Manager', 'Senior Product Manager, International Expansion (EU payments)'],
+    ['Senior Product Manager', 'Senior Product Manager (Payments)'],
+    ['Senior Product Manager (Cards)', 'Senior Product Manager (Lending)'],
+    ['Senior Product Manager, Payments (Cards)', 'Senior Product Manager, Payments (Lending)'],
+    ['Product Manager, Payments', 'Senior Product Manager, Payments (vacancy 1234)'],
+  ];
+  for (const [a, b] of no) assert.ok(!inTracker(L(a), T('Acme', b)), `${a} / ${b}`);
+  assert.ok(inTracker(L('Product Lead, Cards'), T('Acme (Oldname)', 'Product Lead, Cards')));
+  assert.ok(inTracker(L('Product Lead, Cards', 'Oldname'), T('Acme (Oldname)', 'Product Lead, Cards')));
+  assert.ok(!inTracker(L('Product Lead, Cards'), T('Acme', 'Product Lead, Cards (vacancy 1234)', 'Madrid')));
+  assert.ok(inTracker(L('Product Lead'), T('Acme', 'Title unknown (LinkedIn job 4000000009)')));
+  const gh = (n: number) => `https://job-boards.greenhouse.io/acme/jobs/${n}`;
+  assert.ok(!inTracker(J({ id: 'greenhouse:1000001', url: gh(1000001), title: 'Product Lead, Cards' }), T('Acme', 'Product Lead, Cards (EU)', 'Lisbon', gh(1000002))));
+
+  // A lead that only matches once merged with its board posting.
+  const url = 'https://jobs.lever.co/contosotravel/c1';
+  const feed = (q: Req) => (q.url.includes('lever.co/v0/postings/contosotravel') ? { status: 200, body: JSON.stringify([{ id: 'c1', text: 'Product Lead', categories: { location: 'Porto' }, hostedUrl: url, descriptionPlain: 'Lead travel products.' }]) } : { status: 404, body: '' });
+  const w = world({ feed });
+  w.g.rows[1] = ['Contoso Travel', 'Unlisted title', 'Porto', url, '', '', '', '', 'Applied'];
+  w.kit.setRules({ boards: [] }); w.kit.tick();
+  assert.equal(w.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason, 'in tracker'); assert.equal(w.calls, 1);
+
+  // Added to the tracker while scoring, then before a rescore.
+  let add = true;
+  const v = world({ model: () => { if (add) { add = false; v.g.rows.push(['Globex', 'Product Lead (vacancy 999)', 'Madrid']); } return reply(); } });
+  v.kit.tick();
+  const of = (c: string) => v.jobs().find((j) => j.job.company === c)!;
+  assert.equal(of('Globex').reason, 'in tracker');
+  assert.ok(!v.env.get<any>('briefing').picked.some((i: any) => i.company === 'Globex'));
+  v.g.rows.push(['Northwind Pay (NW)', 'Senior PM - Payments [R12345]', 'Lisbon']);
+  const calls = v.calls; v.kit.rescore();
+  assert.equal(of('Northwind Pay').reason, 'in tracker'); assert.equal(v.calls, calls + 1);
 });
