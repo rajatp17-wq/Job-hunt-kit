@@ -11,7 +11,7 @@ declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, Url
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
 const props = () => PropertiesService.getUserProperties();
-const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults', 'tabState'];
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults', 'tabState', 'apps'];
 const CHUNK = 40000;
 
 let book: any;
@@ -126,13 +126,14 @@ const env: Env = {
       return reqs.map((r) => { if (r.method) return { status: 0, body: '' }; try { return toRes(UrlFetchApp.fetch(r.url, toReq(r))); } catch { return { status: 0, body: '' }; } });
     }
   },
-  mail(q, includeSpamTrash) {
-    const list = Gmail.Users.Messages.list('me', { q, includeSpamTrash, maxResults: 40 }).messages || [];
+  mail(q, includeSpamTrash, skip) {
+    const list = (Gmail.Users.Messages.list('me', { q, includeSpamTrash, maxResults: skip ? 200 : 40 }).messages || []).filter((m: any) => !skip || skip.indexOf(m.id) < 0).slice(-40);
     return list.map((m: any): Email => {
       const full = Gmail.Users.Messages.get('me', m.id, { format: 'full' });
       const hd = (n: string) => (full.payload.headers.find((x: any) => x.name.toLowerCase() === n) || {}).value || '';
       const out = { text: '', html: '' }; body(full.payload, out);
-      return { id: m.id, from: hd('from'), subject: hd('subject'), ...out };
+      // Gmail puts its own Authentication-Results header first.
+      return { id: m.id, from: hd('from'), subject: hd('subject'), ...out, at: Number(full.internalDate) || 0, auth: hd('authentication-results') };
     });
   },
   send: (m) => MailApp.sendEmail({ to: owner(), subject: m.subject, body: m.text, htmlBody: m.html }),
@@ -140,6 +141,12 @@ const env: Env = {
     const sh = SpreadsheetApp.openById(id).getSheetByName(tab);
     if (!sh) throw new Error(`No tab "${tab}"`);
     return { read: () => sh.getDataRange().getDisplayValues(), append: (r) => sh.appendRow(r), set: (r, c, v) => sh.getRange(r + 1, c + 1).setValue(v) };
+  },
+  backup: (id, tab) => {
+    const ss = SpreadsheetApp.openById(id), sh = ss.getSheetByName(tab);
+    if (!sh) throw new Error(`No tab "${tab}"`);
+    sh.copyTo(ss).setName(`Backup before email tracking ${Utilities.formatDate(new Date(), kit.settings().timeZone, 'yyyy-MM-dd HHmmss')}`);
+    SpreadsheetApp.flush();
   },
   mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab,
 };

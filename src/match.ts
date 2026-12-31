@@ -297,3 +297,33 @@ export function leadMatch(lead: Pick<Job, 'title' | 'location'>, j: Pick<Job, 't
   const ca = countriesIn(lead.location);
   return ta.some((w) => tb.indexOf(w) >= 0) || countriesIn(j.location).some((c) => ca.indexOf(c) >= 0);
 }
+
+// ---- matching applications found in email ----
+export const sameCompany = (a: string, b: string) => { const cb = aliases(b); return aliases(a).some((c) => cb.indexOf(c) >= 0); };
+/** True when one name extends the other, such as "Acme" and "Acme India". */
+export const nearCompany = (a: string, b: string) => {
+  const cb = aliases(b);
+  return aliases(a).some((x) => cb.some((y) => x !== y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0)));
+};
+const reqKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Requisition ids written in a tracker title or posting link. */
+export function reqIds(t: { title: string; url: string }): string[] {
+  const ids = (t.title.match(REQ_ID) || []).map((m) => (m.match(/[a-z]{0,4}-?\d{3,}[a-z]?$/i) || [''])[0]);
+  const u = t.url.match(/(?:_|\/jobs?\/|\/)((?:r|jr|req|ref)-?\d{4,}[a-z]?)(?:-\d+)?(?:[/?#]|$)/i) || t.url.match(/\/jobs?\/(?:job\/)?(\d{5,})(?:[/?#]|$)/i);
+  if (u) ids.push(u[1]);
+  return ids.map(reqKey).filter(Boolean);
+}
+export const hasReq = (t: { title: string; url: string }, req: string) => {
+  const k = reqKey(req);
+  return !!k && (reqIds(t).indexOf(k) >= 0 || (k.length >= 5 && reqKey(t.title + ' ' + t.url).indexOf(k) >= 0));
+};
+/** Loose overlap used to hold back a possible duplicate. */
+export function nearTitle(a: string, b: string) {
+  if (!b.trim() || /\b(unknown|not (confirmed|known|specified|stated)|tbd|unspecified)\b/i.test(b)) return true;
+  const x = titleParts(a, '').core, y = titleParts(b, '').core;
+  if (!x.length || !y.length) return false;
+  const within = (p: string[], q: string[]) => p.every((w) => q.indexOf(w) >= 0);
+  if (within(x, y) || within(y, x)) return true;
+  const sx = x.filter((w) => !GENERIC.test(w)), sy = y.filter((w) => !GENERIC.test(w));
+  return sim(x, y) >= 0.6 || (sx.length > 0 && sy.length > 0 && sim(sx, sy) >= 0.5);
+}

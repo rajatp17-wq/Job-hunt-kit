@@ -44,6 +44,33 @@ export class Tracker {
   }
   jobs() { const { rows, h } = this.load(); return rows.slice(1).map((r, i) => this.ident(h, r, i)).filter((j) => j.company || j.url); }
 
+  /** Rows with their status. `open` is true only for Shortlisted. */
+  rows() {
+    const { rows, h } = this.load(), short = norm(this.m.statuses.Shortlisted || 'Shortlisted');
+    return rows.slice(1).map((r, i) => {
+      const v = (k: string) => { const c = this.idx(h, k); return c < 0 ? '' : String(r[c] || '').trim(); };
+      return { ...this.ident(h, r, i + 1), status: v('status'), applied: v('applied'), source: v('source'), open: norm(v('status')) === short };
+    }).filter((j) => j.company || j.url);
+  }
+  /** Records an application found in email: a new row, or a Shortlisted row moved forward. */
+  record(a: { company: string; title: string; location: string; url: string; source: string; day: string; note: string }, row?: { id: string; company: string; title: string }) {
+    if (this.readOnly) throw new Error('Tracker is read-only');
+    const { rows, h } = this.load(), status = this.m.statuses.Applied || 'Applied';
+    if (!row) {
+      const vals: Record<string, string> = { company: a.company, role: a.title, location: a.location, link: safeUrl(a.url), source: a.source, status, applied: a.day, notes: a.note };
+      const out = h.map(() => '');
+      for (const k in vals) { const c = this.idx(h, k); if (c >= 0) out[c] = escCell(clean(vals[k], 500)); }
+      this.g.append(out); return;
+    }
+    const i = +row.id.split(':')[1], r = rows[i], sc = this.idx(h, 'status');
+    const now = r && this.ident(h, r, i);
+    if (!now || now.company !== row.company || now.title !== row.title || norm(String(r[sc] || '')) !== norm(this.m.statuses.Shortlisted || 'Shortlisted')) throw new Error('Tracker row changed during the run');
+    this.g.set(i, sc, escCell(status));
+    const ac = this.idx(h, 'applied'), nc = this.idx(h, 'notes');
+    if (ac >= 0 && !String(r[ac] || '').trim()) this.g.set(i, ac, a.day);
+    if (nc >= 0) this.g.set(i, nc, escCell(r[nc] ? `${r[nc]} | ${a.note}` : a.note));
+  }
+
   /** Appends rows for jobs not already present. Returns how many were written. */
   add(items: { job: Job; fit: string; notes: string; status: string; applied?: string; note?: string }[], same: (a: any, b: any) => boolean): number {
     if (this.readOnly || !items.length) return 0;

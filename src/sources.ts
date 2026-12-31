@@ -4,7 +4,7 @@ import { clean, decode, htmlToText, makePay, norm, parsePay, payLabel, safeUrl }
 export interface Req { url: string; method?: 'post'; headers?: Record<string, string>; body?: string }
 export interface Res { status: number; body: string } // status 0 = network error or timeout
 export type Http = (reqs: Req[]) => Res[];
-export interface Email { id: string; from: string; subject: string; text: string; html: string }
+export interface Email { id: string; from: string; subject: string; text: string; html: string; at?: number; auth?: string }
 
 const MAX_DESC = 9000;
 const desc = (s: string) => s.replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, MAX_DESC);
@@ -94,7 +94,9 @@ export function guessBoards(company: string, known: Board[]): { boards: Board[];
 // ---- LinkedIn alerts ----
 const SENDERS = ['jobalerts-noreply', 'jobs-noreply', 'jobs-listings'];
 const LI_FROM = new RegExp(`(${SENDERS.join('|')})@linkedin\\.com`, 'i');
-const addr = (s: string) => ((s.match(/<([^>]+)>/) || [0, s])[1] as string).trim().toLowerCase();
+export const addr = (s: string) => ((s.match(/<([^<>]+)>\s*$/) || [0, s])[1] as string).trim().toLowerCase();
+/** LinkedIn mail about the user's own applications comes from the same sender as some alerts. */
+export const LI_APPLIED = /your application (?:was|has been) (?:sent|submitted|viewed)|your application to |application (?:was )?(?:sent|submitted|viewed)|you applied (?:for|to)|update (?:on|from) your application|regarding your application|your application (?:for|was)/i;
 
 export function gmailQuery(forwarders: string[], sinceMs: number) {
   const from = SENDERS.map((s) => `from:${s}@linkedin.com`).concat(forwarders.map((f) => `from:${f}`));
@@ -103,9 +105,11 @@ export function gmailQuery(forwarders: string[], sinceMs: number) {
 
 export function isAlert(e: Email, forwarders: string[]) {
   const from = addr(e.from);
-  if (SENDERS.some((s) => from === `${s}@linkedin.com`)) return true;
+  if (LI_APPLIED.test(e.subject)) return false;
+  if (SENDERS.some((s) => from === `${s}@linkedin.com`)) return !/^jobs-noreply/.test(from) || !/your application (?:was|has been) (?:sent|submitted|viewed)/i.test((e.text || htmlToText(e.html)).slice(0, 600));
   if (forwarders.indexOf(from) < 0) return false;
   const body = (e.text || htmlToText(e.html)).slice(0, 5000);
+  if (LI_APPLIED.test((body.match(/subject:.*/i) || [''])[0])) return false;
   return /forwarded message|begin forwarded|original message/i.test(body) || /^(fwd?|fw):/i.test(e.subject)
     ? LI_FROM.test(body) || /linkedin/i.test(body) && /linkedin\.com\/(comm\/)?jobs\/view/i.test(e.text + e.html) : false;
 }
@@ -160,7 +164,10 @@ function fromHtml(html: string): Job[] {
 }
 
 export function parseLinkedIn(e: Email, forwarders: string[] = []): Job[] {
-  if (!isAlert(e, forwarders)) return [];
+  return isAlert(e, forwarders) ? liJobs(e) : [];
+}
+/** Job cards in a LinkedIn email, in order. */
+export function liJobs(e: Email): Job[] {
   const t = e.text ? fromText(e.text) : [];
   const h = e.html ? fromHtml(e.html) : [];
   return h.length > t.length ? h : t;

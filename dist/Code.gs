@@ -118,10 +118,10 @@ var Kit = (() => {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail("board slug " + slug);
     return { kind: oneOf(x.kind, "board kind", ["greenhouse", "lever", "ashby"]), slug, company: str(x.company || slug, "company"), eu: x.eu === true };
   }
-  function parseRules(input, base = DEFAULT_RULES) {
+  function parseRules(input, base2 = DEFAULT_RULES) {
     var _a;
     if (!input || typeof input !== "object" || Array.isArray(input)) fail("rules must be an object");
-    const r = { ...base };
+    const r = { ...base2 };
     for (const k of Object.keys(input)) {
       const v = input[k];
       if (!Object.prototype.hasOwnProperty.call(DEFAULT_RULES, k)) fail("unknown rule " + k);
@@ -152,8 +152,8 @@ var Kit = (() => {
     for (const a of r.seniorityWords) if (!pair(a) || LEVELS.indexOf(pair(a)[1]) < 0) fail('seniorityWords entries look like "word=level"');
     return r;
   }
-  function parseSettings(input, base) {
-    const s = { ...base };
+  function parseSettings(input, base2) {
+    const s = { ...base2 };
     for (const k of Object.keys(input || {})) {
       const v = input[k];
       if (k === "hour") s.hour = Math.floor(num(v, k, 0, 23));
@@ -243,214 +243,6 @@ var Kit = (() => {
     return hi >= lo && y >= 1e4 && y <= 15e5 ? { min: lo, max: hi, currency: c, period } : void 0;
   }
 
-  // src/sheetcfg.ts
-  var L = "Separate with commas.";
-  var FIELDS = [
-    ["titles", "Job titles", `A job must contain one of these phrases. ${L}`],
-    ["seniority", "Levels", "Any of: intern, junior, mid, senior, lead, director, executive. Blank means any."],
-    ["locations", "Locations", `Cities, countries or regions. ${L} Blank means anywhere.`],
-    ["remote", "Remote jobs", "any, from (only from the places below) or none."],
-    ["remoteFrom", "Remote from", `Where you can work remotely. ${L}`],
-    ["excludeCompanies", "Excluded companies", L],
-    ["excludeKeywords", "Excluded keywords", `Skips jobs about these topics. ${L}`],
-    ["excludeTitles", "Excluded title words", L],
-    ["workAuth", "Countries needing no visa", `${L} "none" if you need sponsorship everywhere, "off" to ignore visas.`],
-    ["languages", "Working languages", `${L} Blank lets the AI infer them.`],
-    ["guidance", "Preferences", "Plain sentences on what you want and what to avoid."],
-    ["scoringNotes", "Extra scoring notes", "Optional instructions for how the AI scores."],
-    ["keywords", "Boost keywords", `These rank jobs higher. ${L}`],
-    ["minPay", "Minimum pay", 'Like "90000 EUR per year" or "6000 USD per month". Add ", firm" to never go below, or ", 10% below ok". Blank for none.'],
-    ["maxPerCompany", "Max roles per company", "Per briefing. 0 means no limit."],
-    ["strongScore", "Strong score", "Minimum score for Strong (50-100)."],
-    ["okayScore", "Okay score", "Minimum score for Okay (30-95). Lower it for more results."],
-    ["profile", "Profile summary", "A few sentences about your experience."],
-    ["seniorityFlexible", "Allow one level off", "yes or no."],
-    ["flexibleLocations", "Backup locations", `Places you would consider for a great role. ${L}`],
-    ["maxStrong", "Max Strong roles", "Per briefing (1-20)."],
-    ["minBriefing", "Fill briefing up to", "Add Okay roles until this many (0-15)."],
-    ["maxWorthALook", "Max Worth a look roles", "Per briefing (0-5)."],
-    ["boards", "Watched company boards", 'Like "lever/acme Acme". Separate with semicolons.'],
-    ["useDirectory", "Scan built-in boards", "yes or no."],
-    ["boardsPerDay", "Boards per day", "0-300."],
-    ["locationAliases", "Location aliases", 'Like "nyc=new york". Separate with commas.'],
-    ["seniorityWords", "Level words", 'Like "guru=lead". Separate with commas.']
-  ];
-  var HEAD = ["Setting", "Value", "Help", "Key"];
-  var TEXT = ["guidance", "scoringNotes", "profile"];
-  var join = (a) => a.join(a.some((x) => x.indexOf(",") >= 0) ? "; " : ", ");
-  var split = (s) => s.split(/[;\n]/.test(s) ? /[;\n]/ : ",").map((x) => x.trim()).filter(Boolean);
-  var tidy = (s) => String(s != null ? s : "").replace(/\r\n/g, "\n").trim().replace(/^'(?=\s*[=+\-@＝＋－＠])/, "");
-  function show(k, r) {
-    const v = r[k];
-    if (k === "workAuth") return v === null ? "off" : v.length ? join(v) : "none";
-    if (k === "minPay") return v ? `${v.amount} ${v.currency} per ${v.period}${!v.flexible ? ", firm" : v.margin !== 0.15 ? `, ${+(v.margin * 100).toFixed(2)}% below ok` : ""}` : "";
-    if (k === "boards") return v.map((b2) => `${b2.kind}/${b2.slug}${b2.eu ? "@eu" : ""} ${b2.company}`).join("; ");
-    if (Array.isArray(v)) return join(v);
-    if (typeof v === "boolean") return v ? "yes" : "no";
-    return String(v);
-  }
-  function read(k, s) {
-    const d = DEFAULT_RULES[k], low = s.toLowerCase();
-    if (TEXT.indexOf(k) >= 0) return s;
-    if (k === "remote") return low;
-    if (k === "workAuth") return !s || low === "off" ? null : low === "none" ? [] : split(s);
-    if (k === "minPay") {
-      if (!s || low === "none") return null;
-      const m = s.replace(/(\d),(?=\d{3})/g, "$1").match(/^(\d+(?:\.\d+)?)\s*([a-z]{3})\s*(?:per|a|\/)\s*(year|month)\s*(?:,\s*(?:(firm)|(\d+(?:\.\d+)?)\s*%\s*below(?:\s*ok)?))?$/i);
-      if (!m) throw new Error('use a format like "90000 EUR per year"');
-      return { amount: +m[1], currency: m[2], period: m[3].toLowerCase(), flexible: !m[4], margin: m[5] ? +m[5] / 100 : 0.15 };
-    }
-    if (k === "boards") return s.split(/[;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
-      const m = x.match(/^(\w+)\/([^\s@]+)(@eu)?(?:\s+(.+))?$/);
-      if (!m) throw new Error(`"${x}" should look like "lever/acme Acme"`);
-      return { kind: m[1].toLowerCase(), slug: m[2], company: m[4] || m[2], eu: !!m[3] };
-    });
-    if (Array.isArray(d)) return split(s);
-    if (typeof d === "boolean") {
-      if (/^(yes|true|on)$/.test(low)) return true;
-      if (/^(no|false|off)$/.test(low)) return false;
-      throw new Error("use yes or no");
-    }
-    if (!/^\d+$/.test(s)) throw new Error("use a whole number");
-    return +s;
-  }
-  var label = (k) => FIELDS.find((f) => f[0] === k)[1];
-  var named = (msg) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, "g"), n), msg.replace(/^Invalid config: /, ""));
-  var cells = (rows) => {
-    const o = {};
-    rows.forEach((r, i) => {
-      if (r[3]) o[r[3]] = { i, v: tidy(r[1]) };
-    });
-    return o;
-  };
-  var wantsRescore = (rows) => {
-    var _a;
-    return /^(true|yes)$/i.test(((_a = cells(rows)._rescore) == null ? void 0 : _a.v) || "");
-  };
-  function clearRescore(tab, note = "") {
-    const c = cells(tab.read());
-    if (c._rescore) tab.set(c._rescore.i, "FALSE");
-    if (note && c._status) tab.set(c._status.i, escCell(clean(note, 400)));
-  }
-  var RUN = ["Kit status", "", "Set by the kit. Updates every 15 minutes while live. Do not edit.", "_run"];
-  var runRow = (v) => [RUN[0], escCell(v), RUN[2], RUN[3]];
-  function showRun(tab, v) {
-    const rows = tab.read(), c = cells(rows);
-    if (c._run) {
-      if (c._run.v !== v) tab.set(c._run.i, escCell(v));
-    } else if (c._status) tab.add(rows.length, runRow(v));
-  }
-  function syncTab(tab, st, cur, apply) {
-    if (!cur.v) return st || { v: 0, vals: {} };
-    const rows = tab.read(), c = cells(rows);
-    const present = FIELDS.some(([k]) => c[k]);
-    let next = cur;
-    if (st && st.v && present) {
-      try {
-        const patch = {};
-        for (const [k] of FIELDS) {
-          if (!c[k] || st.vals[k] === void 0 || c[k].v === st.vals[k]) continue;
-          const now = tidy(show(k, cur.rules));
-          if (c[k].v === now) continue;
-          if (st.base && st.base[k] !== void 0 && st.base[k] !== now) throw new Error(`${label(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
-          try {
-            patch[k] = read(k, c[k].v);
-          } catch (e) {
-            throw new Error(`${label(k)}: ${e.message}`);
-          }
-        }
-        if (Object.keys(patch).length) next = apply(patch);
-        else if (next.v === st.v && !st.error && FIELDS.every(([k]) => c[k])) return st;
-      } catch (e) {
-        const error = clean(named(e.message), 300);
-        if (error !== st.error && c._status) tab.set(c._status.i, escCell(`Not applied, still using earlier settings. ${error}.`));
-        return { ...st, error };
-      }
-    }
-    const out = [
-      HEAD,
-      ["Status", `Up to date (version ${next.v})`, "Edits apply within 15 minutes while live, or at the next run.", "_status"],
-      ["Rescore now", wantsRescore(rows) ? "TRUE" : "FALSE", "Tick to rescore recent jobs within 15 minutes. Uses your daily budget.", "_rescore"],
-      ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]),
-      [RUN[0], c._run ? c._run.v : "", RUN[2], RUN[3]]
-    ];
-    tab.write(out.map((r) => r.map((x, i) => i === 1 && r[3] === "_rescore" ? x : escCell(x))));
-    const back = cells(tab.read()), vals = {}, base = {};
-    for (const [k] of FIELDS) {
-      vals[k] = back[k] ? back[k].v : "";
-      base[k] = tidy(show(k, next.rules));
-    }
-    return { v: next.v, vals, base };
-  }
-
-  // src/defaults.ts
-  var RATES_URL = "https://open.er-api.com/v6/latest/USD";
-  var DEFAULTS_URL = "https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/defaults.json";
-  var DAY = 864e5;
-  var BUILTIN = { boards: DIRECTORY, locationAliases: [], seniorityWords: [], visaRefusals: [] };
-  var strings = (v, max, ok) => {
-    if (v === void 0) return [];
-    if (!Array.isArray(v) || v.length > max || !v.every((s) => typeof s === "string" && s.length <= 100 && ok(s))) throw new Error("bad list");
-    return v;
-  };
-  function parseShared(body2) {
-    if (body2.length > 2e5) throw new Error("too large");
-    const d = JSON.parse(body2);
-    if (!d || d.schema !== 1) throw new Error("bad defaults");
-    let boards = DIRECTORY;
-    if (d.boards !== void 0) {
-      if (!Array.isArray(d.boards) || !d.boards.length || d.boards.length > 500) throw new Error("bad boards");
-      boards = d.boards.map((b2) => ({ ...parseBoard(b2), tags: strings(b2.tags, 10, () => true) }));
-    }
-    return {
-      boards,
-      locationAliases: strings(d.locationAliases, 300, (s) => !!pair(s)),
-      seniorityWords: strings(d.seniorityWords, 100, (s) => {
-        var _a;
-        return LEVELS.indexOf(((_a = pair(s)) == null ? void 0 : _a[1]) || "") >= 0;
-      }),
-      // Literal phrases only, and they must be about sponsorship.
-      visaRefusals: strings(d.visaRefusals, 50, (s) => s.length >= 12 && /sponsor|visa/i.test(s))
-    };
-  }
-  function parseRates(body2) {
-    var _a;
-    const d = JSON.parse(body2);
-    if (d.result !== "success" || d.base_code !== "USD" || ((_a = d.rates) == null ? void 0 : _a.USD) !== 1) throw new Error("bad rates");
-    const out = {};
-    let bad = 0;
-    for (const c of Object.keys(d.rates)) {
-      const v = d.rates[c];
-      if (!/^[A-Z]{3}$/.test(c) || typeof v !== "number" || !(v > 0) || !isFinite(v)) continue;
-      const usd = Number((1 / v).toPrecision(5));
-      if (FX[c] && (usd > FX[c] * 2 || usd < FX[c] / 2)) {
-        bad++;
-        continue;
-      }
-      out[c] = usd;
-    }
-    if (bad > 3 || Object.keys(FX).filter((c) => out[c]).length < 15) throw new Error("implausible rates");
-    return out;
-  }
-  function refresh(cache, http, now, shared2) {
-    if (cache && now - cache.at < DAY) return cache;
-    const next = { ...cache, at: now };
-    const urls = shared2 ? [RATES_URL, DEFAULTS_URL] : [RATES_URL];
-    try {
-      const [r, s] = http(urls.map((url) => ({ url })));
-      try {
-        if (r.status === 200) next.rates = parseRates(r.body);
-      } catch {
-      }
-      try {
-        if (s && s.status === 200) next.shared = parseShared(s.body);
-      } catch {
-      }
-    } catch {
-    }
-    return next;
-  }
-
   // src/match.ts
   var ALIAS = { bangalore: "bengaluru", gurgaon: "gurugram", bombay: "mumbai", "new delhi": "delhi", uk: "united kingdom", england: "united kingdom", "united states of america": "united states", usa: "united states", us: "united states", uae: "united arab emirates", holland: "netherlands", nyc: "new york", "czech republic": "czechia" };
   var extra = { alias: {}, levels: [], refusals: [] };
@@ -531,8 +323,8 @@ var Kit = (() => {
   var places = (p) => seaIsSeattle(canon(p.join(" "))) ? p.map((x) => canon(x) === "sea" ? "seattle" : x) : p;
   function expand(place) {
     const p = canon(place);
-    const base = [p, ...GROUPS[p] ? GROUPS[p].split(",") : []];
-    return base.reduce((a, x) => a.concat([x], cities(x)), []);
+    const base2 = [p, ...GROUPS[p] ? GROUPS[p].split(",") : []];
+    return base2.reduce((a, x) => a.concat([x], cities(x)), []);
   }
   var inAny = (l, ps) => {
     const c = loc(l);
@@ -587,8 +379,8 @@ var Kit = (() => {
   function visaRefusal(text = "") {
     const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").replace(/with or without/g, "");
     const offers = /(we|will|can|do|happy to)\s+(offer|provide|support|sponsor)\w*\s+(visa|work|relocation and visa|sponsor)|visa sponsorship (is )?(available|offered|provided)/.test(t);
-    for (const re of offers ? REFUSAL : REFUSAL.concat(RIGHTS)) {
-      const m = t.match(re);
+    for (const re2 of offers ? REFUSAL : REFUSAL.concat(RIGHTS)) {
+      const m = t.match(re2);
       if (m) return m[0];
     }
     return extra.refusals.find((p) => t.indexOf(p) >= 0) || "";
@@ -612,7 +404,7 @@ var Kit = (() => {
       [3, /\b(senior|iii)\b/],
       [1, /\b(junior|associate|entry|graduate|apm)\b|\b(manager|engineer|analyst|designer|developer|scientist|owner) i$/]
     ];
-    for (const [n, re] of tests) if (re.test(t)) return n;
+    for (const [n, re2] of tests) if (re2.test(t)) return n;
     return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1;
   }
   function evaluate(j, r) {
@@ -715,15 +507,15 @@ var Kit = (() => {
     const notes = [];
     const pw = placeWords(l);
     const words = (s) => coreTitle(s, l).filter((w) => !/^(of|the|for|in|at|to)$/.test(w)).map(singular);
-    let base = t.replace(PAREN, (_, x) => {
+    let base2 = t.replace(PAREN, (_, x) => {
       const s = x.trim();
       if (levelOf(s) >= 0 && words(s).length <= 2) return ` ${s} `;
       const rest = s.replace(REQ_ID, " ").trim();
       if (rest && !NOTE.test(rest) && !/^\W*\d+\W*$/.test(rest) && words(rest).length && !words(rest).every((w) => pw.indexOf(w) >= 0)) notes.push(rest);
       return " ";
     });
-    base = base.replace(REQ_ID, " ");
-    let core = words(base);
+    base2 = base2.replace(REQ_ID, " ");
+    let core = words(base2);
     if (notes.length && core.every((w) => GENERIC.test(w))) return { core: core.concat(words(notes.join(" "))), notes: [] };
     return { core, notes: words(notes.join(" ")) };
   }
@@ -782,6 +574,842 @@ var Kit = (() => {
     const ca = countriesIn(lead.location);
     return ta.some((w) => tb.indexOf(w) >= 0) || countriesIn(j.location).some((c) => ca.indexOf(c) >= 0);
   }
+  var sameCompany = (a, b2) => {
+    const cb = aliases(b2);
+    return aliases(a).some((c) => cb.indexOf(c) >= 0);
+  };
+  var nearCompany = (a, b2) => {
+    const cb = aliases(b2);
+    return aliases(a).some((x) => cb.some((y) => x !== y && Math.min(x.length, y.length) >= 4 && (x.indexOf(y) === 0 || y.indexOf(x) === 0)));
+  };
+  var reqKey = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  function reqIds(t) {
+    const ids = (t.title.match(REQ_ID) || []).map((m) => (m.match(/[a-z]{0,4}-?\d{3,}[a-z]?$/i) || [""])[0]);
+    const u = t.url.match(/(?:_|\/jobs?\/|\/)((?:r|jr|req|ref)-?\d{4,}[a-z]?)(?:-\d+)?(?:[/?#]|$)/i) || t.url.match(/\/jobs?\/(?:job\/)?(\d{5,})(?:[/?#]|$)/i);
+    if (u) ids.push(u[1]);
+    return ids.map(reqKey).filter(Boolean);
+  }
+  var hasReq = (t, req) => {
+    const k = reqKey(req);
+    return !!k && (reqIds(t).indexOf(k) >= 0 || k.length >= 5 && reqKey(t.title + " " + t.url).indexOf(k) >= 0);
+  };
+  function nearTitle(a, b2) {
+    if (!b2.trim() || /\b(unknown|not (confirmed|known|specified|stated)|tbd|unspecified)\b/i.test(b2)) return true;
+    const x = titleParts(a, "").core, y = titleParts(b2, "").core;
+    if (!x.length || !y.length) return false;
+    const within = (p, q) => p.every((w) => q.indexOf(w) >= 0);
+    if (within(x, y) || within(y, x)) return true;
+    const sx = x.filter((w) => !GENERIC.test(w)), sy = y.filter((w) => !GENERIC.test(w));
+    return sim(x, y) >= 0.6 || sx.length > 0 && sy.length > 0 && sim(sx, sy) >= 0.5;
+  }
+
+  // src/sources.ts
+  var MAX_DESC = 9e3;
+  var desc = (s) => s.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, MAX_DESC);
+  function feedUrl(b2) {
+    if (b2.kind === "greenhouse") return `https://boards-api.greenhouse.io/v1/boards/${b2.slug}/jobs`;
+    if (b2.kind === "lever") return `https://api${b2.eu ? ".eu" : ""}.lever.co/v0/postings/${b2.slug}?mode=json`;
+    return `https://api.ashbyhq.com/posting-api/job-board/${b2.slug}?includeCompensation=true`;
+  }
+  var boardKey = (b2) => `${b2.kind}:${b2.slug}${b2.eu ? ":eu" : ""}`;
+  var detailUrl = (slug, id) => `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs/${encodeURIComponent(id)}?pay_transparency=true`;
+  function job(b2, id, title, loc2, url, extra2 = {}) {
+    var _a;
+    const location = clean(loc2, 200);
+    return {
+      id: `${b2.kind}:${clean(id, 60)}`,
+      source: b2.kind,
+      title: clean(title),
+      company: clean(b2.company),
+      location,
+      url: safeUrl(url),
+      verified: true,
+      tags: b2.tags,
+      board: boardKey(b2),
+      ...extra2,
+      remote: (_a = extra2.remote) != null ? _a : /\bremote\b/i.test(location)
+    };
+  }
+  var uniq = (a) => a.filter((x, i) => x && a.indexOf(x) === i).join(" / ");
+  function parseFeed(b2, body2, want = () => true) {
+    var _a, _b, _c, _d, _e;
+    const d = JSON.parse(body2);
+    const rows = b2.kind === "lever" ? d : d.jobs;
+    if (!Array.isArray(rows)) throw new Error("unexpected feed format");
+    const out = [];
+    for (const r of rows) {
+      const title = String((b2.kind === "lever" ? r.text : r.title) || "");
+      if (!r.id || !want(title)) continue;
+      let j;
+      if (b2.kind === "greenhouse") {
+        j = job(b2, r.id, title, (_a = r.location) == null ? void 0 : _a.name, r.absolute_url, { detailUrl: detailUrl(b2.slug, String(r.id)) });
+      } else if (b2.kind === "lever") {
+        const c = r.categories || {}, s = r.salaryRange;
+        const text = [r.descriptionPlain, ...(r.lists || []).map((l) => `${l.text}
+${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
+        const pay = s && makePay(s.min, s.max, s.currency, s.interval) || parsePay(text);
+        j = job(
+          b2,
+          r.id,
+          title,
+          uniq([c.location, ...c.allLocations || []]),
+          r.hostedUrl,
+          { description: desc(text), pay, payText: payLabel(pay), remote: r.workplaceType ? r.workplaceType === "remote" : void 0 }
+        );
+      } else {
+        if (r.isListed === false) continue;
+        const text = r.descriptionPlain || htmlToText(r.descriptionHtml || "");
+        const s = (((_b = r.compensation) == null ? void 0 : _b.summaryComponents) || []).find((x) => x.compensationType === "Salary");
+        const pay = s && makePay(s.minValue, s.maxValue, s.currencyCode, s.interval) || parsePay(text);
+        const loc2 = uniq([r.location, (_d = (_c = r.address) == null ? void 0 : _c.postalAddress) == null ? void 0 : _d.addressCountry, ...(r.secondaryLocations || []).map((l) => l.location)]);
+        j = job(b2, r.id, title, loc2, r.jobUrl, {
+          description: desc(text),
+          pay,
+          payText: clean((_e = r.compensation) == null ? void 0 : _e.compensationTierSummary, 100) || payLabel(pay),
+          remote: r.workplaceType ? r.workplaceType === "Remote" : void 0
+        });
+      }
+      if (j.url) out.push(j);
+    }
+    return out;
+  }
+  function applyDetail(j, body2) {
+    const d = JSON.parse(body2);
+    j.description = desc(htmlToText(decode(d.content || "")));
+    const p = (d.pay_input_ranges || [])[0];
+    const guess = p && makePay(p.min_cents / 100, p.max_cents / 100, p.currency_code, /hour/i.test(p.title || "") ? "hour" : /month/i.test(p.title || "") ? "month" : "year");
+    j.pay = guess || parsePay(j.description);
+    j.payText = payLabel(j.pay);
+    delete j.detailUrl;
+  }
+  function boardOf(j, known) {
+    const hit = known.find((b2) => j.board ? boardKey(b2) === j.board : b2.kind === j.source && norm(b2.company) === norm(j.company));
+    if (hit) return hit;
+    const k = j.board && j.board.split(":");
+    if (k) return { kind: k[0], slug: k[1], company: j.company, eu: k[2] === "eu" };
+    const m = j.url.match(/^https:\/\/(?:job-boards|boards|jobs)(\.eu)?\.(greenhouse\.io|lever\.co|ashbyhq\.com)\/([A-Za-z0-9][A-Za-z0-9._-]*)\//);
+    if (!m || m[3] === "embed") return null;
+    return { kind: m[2] === "lever.co" ? "lever" : m[2] === "ashbyhq.com" ? "ashby" : "greenhouse", slug: m[3], company: j.company, eu: !!m[1] && m[2] === "lever.co" };
+  }
+  function guessBoards(company, known) {
+    const base2 = norm(company).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|corporation|plc|co)\b/g, " ").trim();
+    const short = base2.replace(/\b(technologies|technology|tech|group|labs|software|solutions|global|international|asia|india|singapore|hq|com|io|ai)\b/g, " ").trim();
+    const hit = known.filter((b2) => {
+      const n = norm(b2.company);
+      return n === norm(company) || n === base2 || !!short && n === short;
+    });
+    if (hit.length) return { boards: hit.slice(0, 2), guessed: false };
+    const slugs = [base2, short].map((s) => s.replace(/[^a-z0-9]/g, "")).filter((s, i, a) => s.length >= 3 && a.indexOf(s) === i);
+    const boards = [];
+    for (const slug of slugs) for (const kind of ["greenhouse", "lever", "ashby"]) boards.push({ kind, slug, company });
+    return { boards, guessed: true };
+  }
+  var SENDERS = ["jobalerts-noreply", "jobs-noreply", "jobs-listings"];
+  var LI_FROM = new RegExp(`(${SENDERS.join("|")})@linkedin\\.com`, "i");
+  var addr = (s) => (s.match(/<([^<>]+)>\s*$/) || [0, s])[1].trim().toLowerCase();
+  var LI_APPLIED = /your application (?:was|has been) (?:sent|submitted|viewed)|your application to |application (?:was )?(?:sent|submitted|viewed)|you applied (?:for|to)|update (?:on|from) your application|regarding your application|your application (?:for|was)/i;
+  function gmailQuery(forwarders, sinceMs) {
+    const from = SENDERS.map((s) => `from:${s}@linkedin.com`).concat(forwarders.map((f) => `from:${f}`));
+    return `{${from.join(" ")}} -in:spam after:${Math.floor(sinceMs / 1e3)}`;
+  }
+  function isAlert(e, forwarders) {
+    const from = addr(e.from);
+    if (LI_APPLIED.test(e.subject)) return false;
+    if (SENDERS.some((s) => from === `${s}@linkedin.com`)) return !/^jobs-noreply/.test(from) || !/your application (?:was|has been) (?:sent|submitted|viewed)/i.test((e.text || htmlToText(e.html)).slice(0, 600));
+    if (forwarders.indexOf(from) < 0) return false;
+    const body2 = (e.text || htmlToText(e.html)).slice(0, 5e3);
+    if (LI_APPLIED.test((body2.match(/subject:.*/i) || [""])[0])) return false;
+    return /forwarded message|begin forwarded|original message/i.test(body2) || /^(fwd?|fw):/i.test(e.subject) ? LI_FROM.test(body2) || /linkedin/i.test(body2) && /linkedin\.com\/(comm\/)?jobs\/view/i.test(e.text + e.html) : false;
+  }
+  var NOISE2 = /^(view job|apply|easy apply|actively (recruiting|hiring)|this company is|promoted|be an early|\d+ (company |school )?(alum|connection|applicant)|your job alert|new jobs? |jobs? (that )?match|see all|top applicant|fast growing|posted |reposted|\d+ (day|hour|week)s? ago|-{3,}|={3,}|_{3,}|https?:|from:|to:|date:|sent:|subject:|.*forwarded message|.*jobs? in )/i;
+  var isPay = (l) => /[$£€₹]|\b(USD|EUR|GBP|INR|SGD|AED)\b/.test(l) && /\d/.test(l) && /(yr|year|month|mo\b|hr|hour|\/)/i.test(l);
+  function liJob(id, title, company, location, pay = "") {
+    title = clean(title);
+    company = clean(company);
+    if (!title || !company || title.length > 150 || company.length > 100) return null;
+    location = clean(location);
+    return {
+      id: "linkedin:" + id,
+      source: "linkedin",
+      title,
+      company,
+      location,
+      url: `https://www.linkedin.com/jobs/view/${id}/`,
+      verified: false,
+      remote: /\bremote\b/i.test(location),
+      pay: parsePay(pay),
+      payText: clean(pay, 80)
+    };
+  }
+  var split = (lines) => lines.map((l) => l.replace(/^[>\s]+/, "").trim()).filter(Boolean).reduce((a, l) => a.concat(l.split(/\s+[·•]\s+/)), []);
+  function fromText(text) {
+    const out = [];
+    let block = [];
+    for (const line of split(text.split("\n"))) {
+      const m = line.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?\s]*-)?(\d{6,})/i);
+      if (!m) {
+        if (NOISE2.test(line)) {
+          if (/^(-{3,}|={3,}|your job alert|new jobs?|jobs? (that )?match|subject:)/i.test(line)) block = [];
+        } else block.push(line);
+        continue;
+      }
+      const pay = block.filter(isPay).pop() || "";
+      const f = block.filter((l2) => !isPay(l2));
+      block = [];
+      if (out.some((j2) => j2.id === "linkedin:" + m[1])) continue;
+      const [t, c, l] = f.length >= 3 ? f.slice(-3) : [f[0], f[1], ""];
+      const j = f.length >= 2 ? liJob(m[1], t, c, l, pay) : null;
+      if (j) out.push(j);
+    }
+    return out;
+  }
+  function fromHtml(html) {
+    const marked = html.replace(/<a\b[^>]*href=["'][^"']*linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?#"']*-)?(\d{6,})[^"']*["'][^>]*>/gi, "\n@@JOB$1@@\n");
+    const parts = htmlToText(marked).split(/@@JOB(\d+)@@/);
+    const groups = [];
+    for (let i = 1; i < parts.length; i += 2) {
+      const lines = split(parts[i + 1].split("\n"));
+      const g = groups[groups.length - 1];
+      if (g && g.id === parts[i]) g.lines.push(...lines);
+      else groups.push({ id: parts[i], lines });
+    }
+    const out = [];
+    for (const g of groups) {
+      const f = g.lines.filter((l) => !NOISE2.test(l) && !isPay(l)).slice(0, 3);
+      const j = liJob(g.id, f[0] || "", f[1] || "", f[2] || "", g.lines.slice(0, 6).find(isPay));
+      if (j && !out.some((o) => o.id === j.id)) out.push(j);
+    }
+    return out;
+  }
+  function parseLinkedIn(e, forwarders = []) {
+    return isAlert(e, forwarders) ? liJobs(e) : [];
+  }
+  function liJobs(e) {
+    const t = e.text ? fromText(e.text) : [];
+    const h = e.html ? fromHtml(e.html) : [];
+    return h.length > t.length ? h : t;
+  }
+
+  // src/applied.ts
+  var ATS = [
+    ["Greenhouse", /(^|\.)(greenhouse-mail\.io|greenhouse\.io)$/, "greenhouse-mail.io greenhouse.io"],
+    ["Ashby", /(^|\.)ashbyhq\.com$/, "ashbyhq.com"],
+    ["Lever", /(^|\.)lever\.co$/, "lever.co"],
+    ["Workday", /(^|\.)(myworkday\.com|workday\.com|myworkdayjobs\.com)$/, "myworkday.com workday.com myworkdayjobs.com"],
+    ["SmartRecruiters", /(^|\.)smartrecruiters\.com$/, "smartrecruiters.com"],
+    ["Rippling", /(^|\.)rippling\.com$/, "rippling.com"]
+  ];
+  var OTHER = /(^|\.)(workablemail\.com|workable\.com|teamtailor-mail\.com|teamtailor\.com|icims\.com|jobvite\.com|bamboohr\.com|recruitee(-mailbox)?\.com|successfactors\.(com|eu)|taleo\.net|breezy-mail\.com|personio\.(de|com)|pinpointhq\.com|keka\.com|darwinbox\.(in|com)|zohorecruit\.(com|in|eu)|freshteam\.com|indeed(email)?\.com|wellfound\.com|naukri\.com|iimjobs\.com|instahyre\.com|otta\.com|welcometothejungle\.com|jobsdb\.com|seek\.com(\.au)?|glassdoor\.com)$/;
+  var FREE = /^(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|aol|proton|protonmail|pm|gmx|rediffmail|zoho|yandex)\.(?:com?|[a-z]{2})(?:\.[a-z]{2})?$|^mail\.(?:com|ru)$/;
+  var PHRASES = [
+    "thank you for applying",
+    "thanks for applying",
+    "thank you for your application",
+    "thanks for your application",
+    "application received",
+    "received your application",
+    "application has been received",
+    "application was received",
+    "application submitted",
+    "application has been submitted",
+    "application was submitted",
+    "application was sent",
+    "successfully applied",
+    "successfully submitted",
+    "application confirmation",
+    "thank you for submitting",
+    "we have your application"
+  ];
+  function appliedQuery(sinceMs) {
+    const from = ATS.map((a) => a[2]).join(" ").split(" ").map((d) => "from:" + d);
+    return `{${PHRASES.map((p) => `"${p}"`).concat(from, "subject:application subject:applying").join(" ")}} -from:me -in:spam -in:chats after:${Math.floor(sinceMs / 1e3)}`;
+  }
+  var THANKS = String.raw`(?:many )?thank(?:s| you)(?: so much| very much| again)? for`;
+  var CONFIRM = new RegExp(String.raw`\b${THANKS} (?:applying|your (?:recent )?(?:job )?application|submitting (?:your|an|the) (?:job )?(?:application|candidacy|resume|résumé|cv|profile)|taking (?:the )?time to apply)\b` + String.raw`|\b(?:we(?:'ve| have)?|have|has|team has) (?:successfully |just |now )?(?:received|got|gotten) your (?:job )?(?:application|resume|résumé|cv|candidacy|candidature)\b` + String.raw`|\bapplication (?:[^.!?\n]{0,120}? )?(?:has been|was|is) (?:successfully |now )?(?:received|submitted|sent)\b` + String.raw`|\b(?:job )?application (?:successfully )?(?:received|submitted|confirmation|confirmed)\b|\b(?:received|receipt of) your (?:job )?application\b|\bconfirm(?:ing|ation of)? (?:the )?(?:receipt of )?your (?:job )?application\b` + String.raw`|\b(?:you(?:'ve| have)? )?successfully (?:applied|submitted your application)\b|\byou(?:'ve| have)? (?:just )?applied (?:for|to)\b|\bwe(?:'ve| have)? (?:got )?your application\b|\bgot your application\b`, "i");
+  var INTEREST = new RegExp(String.raw`\b${THANKS} (?:your )?(?:interest|considering|expressing)`, "i");
+  var REJECT = new RegExp([
+    String.raw`\bunfortunately\b`,
+    String.raw`\bregret(?:fully)?\b`,
+    String.raw`\b(?:we(?:'re| are)|i(?:'m| am)) sorry\b|\bsorry to (?:inform|tell|say|let)`,
+    String.raw`\b(?:not|won't|wont|cannot|can't|unable to|decided against|chosen not to|aren't|isn't|no longer)(?: be)?(?: able to)?(?: to)? (?:mov(?:e|ing)|go(?:ing)?|proceed(?:ing)?|progress(?:ing)?|tak(?:e|ing)|advanc(?:e|ing)|pursu(?:e|ing)|continu(?:e|ing)|consider(?:ing)?) (?:forward|ahead|further|on\b|with|your|you\b|it\b|this\b)`,
+    String.raw`\b(?:not|won't|cannot|can't|unable to)(?: be)? (?:progress(?:ing)?|pursu(?:e|ing)|advanc(?:e|ing)|shortlist(?:ing)?|select(?:ing)?) (?:your|you\b)`,
+    String.raw`\b(?:mov(?:e|ed|ing)|go(?:ing)?|gone|proceed(?:ing|ed)?|progress(?:ing)?) (?:forward |ahead |on )?with (?:other|another|a different|candidates|someone|an? (?:other|internal))`,
+    String.raw`\b(?:pursu(?:e|ing)|selected|chosen|chose|hired) (?:other|another|a different|candidates whose|someone else)`,
+    String.raw`\bother (?:candidates|applicants) (?:whose|who|that|with|more)`,
+    String.raw`\b(?:more )?closely (?:match|align|fit)`,
+    String.raw`\b(?:not|n't|haven't|hasn't|weren't|wasn't) (?:been )?(?:selected|shortlisted|successful|chosen|the (?:right|best) (?:fit|match)|a (?:good |strong |right )?(?:fit|match))\b|\bnot (?:a |the )?(?:right |best |good |ideal )?(?:fit|match)\b`,
+    String.raw`\bunsuccessful\b|\b(?:has|have) (?:now )?been filled\b|\b(?:position|role|vacancy|job|opening) (?:is|has been) (?:now )?(?:closed|filled|cancel+ed|put on hold)\b|\bno longer (?:under consideration|being considered|considering|available|open)\b`,
+    String.raw`\bwish(?:ing)? you (?:all )?(?:the (?:very )?best|(?:good |best of )?luck|(?:every |continued |much )?success)\b|\bbest of luck\b|\bgood luck (?:in|with) your\b`,
+    String.raw`\b(?:after|following|upon) (?:a |our )?(?:careful|thorough|much|close) (?:review|consideration|thought|deliberation)\b|\bwe(?:'ve| have) (?:carefully )?(?:reviewed|considered) your (?:application|profile|background|resume|cv|experience)\b`,
+    String.raw`\b(?:decided|chosen|elected|opted) (?:not|against)\b|\b(?:not|won't|unable to|cannot|can't)(?: be)?(?: able to)? (?:offer(?:ing)? you|invite|inviting|proceed|progress|shortlist|consider you)\b|\b(?:have|has|'ve) (?:now )?(?:filled|closed)\b|\b(?:filled|closed) (?:this|the) (?:role|position)`,
+    String.raw`\bpaths (?:may |will )?cross\b|\b(?:it's|it is|this is) a no\b|\bnot (?:this time|at this time)\b|\b(?:future|other) (?:openings|opportunities|roles|positions|vacancies)\b|\bkeep an eye\b|\bapply again\b|\breapply\b|\b(?:in|with) your (?:job |career )?(?:search|hunt|future|endeavou?rs|career journey)\b|\b(?:although|while|though|despite) (?:we were |your )?(?:impressed|impressive|your (?:background|experience|qualifications|skills|profile))|\bimpressive,? (?:but|however)\b`,
+    String.raw`\bdifficult decision\b|\bkeep (?:your|you) (?:(?:resume|cv|details|profile|application|information) )?(?:on file|in mind)\b|\bdecided (?:not|to (?:move|go|proceed|pursue|pass))\b`
+  ].join("|"), "i");
+  var HARMLESS = /\b(?:respond|reply|get back|contact|reach out|provide|give|offer|acknowledge|answer)\w*\b[^.!?]{0,40}\b(?:each|every|all|individual|personal|feedback)|\b(?:each|every|all|individual\w*)\b[^.!?]{0,40}\b(?:respond|reply|feedback)/i;
+  var PENDING = /\b(?:receiv\w*|receipt|submitted|submitting|reviews|reviewing|in touch|reach out|get back to you|contact you|be contacting|if (?:your|you(?:'re| are)?|there(?:'s| is)|we|selected|shortlisted)\b|got your|have your application|in our hands|(?:will|'ll|are|is|am|currently|now|to) (?:be |now |carefully |currently )?(?:review\w*|look\w*|consider\w*|assess\w*|evaluat\w*|go(?:ing)? through|screen\w*)|under (?:review|consideration)|being (?:reviewed|considered)|(?:will|'ll|shall|may) (?:be in touch|reach out|contact|get back|follow up|let you know|notify|update)|what(?:'s| happens| comes)? next|next steps?|hear (?:back )?from us|look(?:ing)? forward to (?:review|learn|get|read))\b/i;
+  var LATER = /\b(?:invit(?:e|ing|ation) (?:you )?(?:to|for) (?:an? |the )?(?:interview|call|chat|assessment|phone)|(?:schedule|book|arrange|set up) (?:an? |your |the )?(?:interview|call|chat|time|phone)|your availability|let (?:me|us) know (?:your|when|what time)|(?:complete|take) (?:the|an|this|our) (?:online )?(?:assessment|test|challenge)|pleased to (?:offer|invite|extend)|(?:would|'d) (?:love|like) to (?:invite|schedule|speak|chat|meet|move)|move (?:you )?forward (?:with you|to the next))\b/i;
+  var SKIP_SUBJECT = /^(?:re|fwd?|fw|aw|wg)\s*:|\b(?:password|passcode|verif(?:y|ication)|security code|one[- ]time|otp|confirm your (?:email|identity|account)|activate|reset|invitation|invited|referred|referral|interview|assessment|reminder|incomplete|unfinished|draft|complete your|finish your|continue your|keep track|still interested|don't forget|job alert|new jobs?|jobs for you|recommended|newsletter|webinar|talent (?:community|network|pool)|withdraw\w*|status update|update (?:on|regarding|about|to) your|regarding your application|application update|application status|decision)\b/i;
+  var SKIP_BODY = /\b(?:you(?:'ve| have)? (?:started|begun) (?:an|your) application|(?:complete|finish|continue) your application|application is (?:incomplete|not complete|still pending)|welcome to (?:our|the) [^.]{0,30}talent (?:community|network|pool)|you(?:'ve| have) been referred|invited you to apply)\b/i;
+  var JOBBY = /\b(?:job|role|position|vacancy|opening|career|careers|hiring|recruit\w*|talent|candidate|candidacy|candidature|resume|résumé|cv|employment|opportunit\w*|join(?:ing)? (?:us|our))\b/i;
+  var NOTJOB = /\b(?:loan|mortgage|credit card|debit card|bank account|account opening|visa application|passport|admission|scholarship|grant|insurance|policy|claim|rental|tenancy|lease|membership|refund|permit|licen[cs]e|reimbursement|leave application|course|university|college|fellowship application|accelerator|grant application|merchant account|kyc)\b/i;
+  var tidy = (s) => s.replace(/[\u200b-\u200f\u2060\ufeff\u00ad\u034f]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\r/g, "").replace(/[ \t\u00a0]+/g, " ");
+  var sentences = (s) => s.replace(/([^.!?:;\n])\n(?=[a-z])/g, "$1 ").split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean);
+  function isRejection(text) {
+    return sentences(text).some((s) => {
+      const m = s.match(REJECT);
+      if (!m) return false;
+      const before = s.slice(0, m.index);
+      if (/\b(?:if|should you|should we|in (?:the )?(?:event|case)|unless|whether)\b/i.test(before) && !/\b(?:we(?:'ve| have)? decided|regret)\b/i.test(s)) return false;
+      if (/^(?:future|other|keep an eye|apply again|reapply)/i.test(m[0]) && /\b(?:if|should|unless|in the meantime|meanwhile|while you wait)\b/i.test(s)) return false;
+      if (/unfortunately|sorry/i.test(m[0]) && HARMLESS.test(s)) return false;
+      if (/\b(?:once|after|when|until|as soon as)\b[^.!?]{0,15}$/i.test(before) && /reviewed|considered/i.test(m[0])) return false;
+      return true;
+    });
+  }
+  var base = (d) => {
+    const p = d.toLowerCase().replace(/\.$/, "").split(".");
+    const n = p.length > 2 && /^(co|com|org|net|ac|gov|edu)$/.test(p[p.length - 2]) && p[p.length - 1].length === 2 ? 3 : 2;
+    return p.slice(-n).join(".");
+  };
+  function verified(auth, domain) {
+    const a = (auth || "").toLowerCase().replace(/\([^)]*\)/g, " ");
+    if (!/^\s*mx\.google\.com\s*;/.test(a) || !domain) return false;
+    const parts = a.split(";").map((p) => p.trim());
+    const aligned = (d) => !!d && base(d.replace(/^.*@/, "")) === base(domain);
+    const dmarc = parts.find((p) => /^dmarc=/.test(p));
+    if (dmarc && /^dmarc=pass\b/.test(dmarc)) {
+      const f = dmarc.match(/header\.from=([^\s;]+)/);
+      return !f || aligned(f[1]);
+    }
+    if (dmarc && /^dmarc=fail\b/.test(dmarc)) return false;
+    return parts.some((p) => /^dkim=pass\b/.test(p) && aligned((p.match(/header\.[di]=([^\s;]+)/) || [])[1]) || /^spf=pass\b/.test(p) && aligned((p.match(/smtp\.mailfrom=([^\s;]+)/) || [])[1]));
+  }
+  var squash = (s) => norm(s).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|corporation|plc|the)\b/g, "").replace(/[^a-z0-9]/g, "");
+  function ownsDomain(company, domain) {
+    const names2 = [base(domain).split(".")[0]];
+    const c = squash(company), first = squash(norm(company).split(" ")[0] || "");
+    if (c.length < 2) return false;
+    return names2.some((n) => {
+      const d = n.replace(/[^a-z0-9]/g, "");
+      if (d.length < 2) return false;
+      if (d === c) return true;
+      const core = d.replace(/^(join|get|try|use|go|hello|team|work|life|careers|jobs|my|the)/, "").replace(/(group|careers?|jobs|hq|global|inc|corp|tech|app|hr|recruiting|recruitment|talent|mail|team)$/, "");
+      if (core === c) return true;
+      return c.length >= 4 && (d.indexOf(c) === 0 || core.indexOf(c) === 0) || d.length >= 4 && c.indexOf(d) === 0 || first.length >= 5 && d === first;
+    });
+  }
+  var ROLE = /\b(?:manager|mgr|engineer|engineering manager|developer|designer|analyst|scientist|lead|leader|head|director|specialist|consultant|associate|architect|executive|officer|owner|intern|internship|trainee|apprentice|coordinator|co-ordinator|administrator|admin|representative|rep|strategist|researcher|writer|editor|accountant|recruiter|partner|president|vp|svp|avp|evp|chief|cto|cfo|coo|cpo|ceo|pm|apm|sde|swe|sre|qa|advisor|adviser|advisor|assistant|agent|technician|nurse|teacher|tutor|counsel|lawyer|attorney|paralegal|controller|auditor|actuary|underwriter|trader|banker|buyer|planner|marketer|operator|supervisor|generalist|expert|fellow|principal|producer|general manager|customer success|business development|programmer|tester|economist|statistician|counsel+or|therapist|physician|pharmacist|chef|driver|clerk|cashier|salesperson|ambassador|evangelist|advocate|member of technical staff|mts|copywriter|illustrator|animator|translator|instructor|coach|trainer|founder'?s office|chief of staff)\b/i;
+  var isRole = (s) => ROLE.test(s) && !/^(?:our|your|this|any|all|each|every|other|future|open|current|available)\b/i.test(s.trim());
+  var JUNK = /^(?:us|our\b.*|the (?:team|company|role|position|job|opportunity)|this\b.*|that\b.*|your\b.*|you|it|them|here|join\w*\b.*|work\w* (?:with|at|for)\b.*|be\b.*|a\b|an\b|one of\b.*|position|role|job|opportunity|opening|vacancy|career|careers|employment|application|team|company|hiring team|recruiting|recruitment|talent|hr|no-?reply|notifications?|greenhouse|lever|ashby|workday|smartrecruiters|rippling|linkedin|workable|teamtailor|indeed)$/i;
+  var REQ = String.raw`(?:[A-Z]{1,5}[-_ ]?)?\d{3,12}[A-Z]?(?:-\d{1,2})?`;
+  var REQ_LABEL = new RegExp(String.raw`\b(?:(?:job|req(?:uisition)?|posting|vacancy|position|reference|ref|opening|role)\s*(?:id|no\.?|number|code|#|ref(?:erence)?)|(?:job\s+)?(?:requisition|req)|id|ref)\s*(?:id)?\s*[:#.\-]?\s*#?\s*(${REQ})\b`, "i");
+  var REQ_BARE = /\b((?:JR|REQ|REF|R|WD|JOB|P)-?\d{4,10}[A-Z]?)\b/;
+  function findReq(s) {
+    const m = s.match(REQ_LABEL);
+    if (m && !(/^(?:19|20)\d\d$/.test(m[1]) && !/id|req|ref/i.test(m[0]))) return m[1].toUpperCase();
+    const b2 = s.match(REQ_BARE);
+    return b2 ? b2[1] : "";
+  }
+  var ABBR = /\b(sr|jr|mgr|dir|assoc|asst|exec|eng|spec|st|mr|ms|dr|no|inc|ltd|co|corp|intl|mktg|ops|tech|dev|mgmt|e\.g|i\.e|u\.s|u\.k)\./gi;
+  var mask = (s) => s.replace(ABBR, (m) => m.slice(0, -1) + "");
+  var unmask = (s) => s.replace(/\u0001/g, ".");
+  var X = String.raw`([^.!?\n;]{2,140}?)`;
+  var END = String.raw`(?=\s*(?:[.!?;\n]|$|,? and (?:we|our|i|you|are|is|am|for|look|looking|thank|thanks|taking|take|want|wanted|will|appreciate|appreciated|have|would|hope|wish|can't|cannot|the time|your|considering|showing|expressing|sharing|submitting|interest|in joining|to join|being)\b|, and\b| but\b|,? (?:has|have|was|is|were) (?:been|now|received|submitted|under|successfully|currently|being)|,? (?:which|where|we|we'll|we're|please|through|via|on linkedin|today|yesterday|recently)\b|,\s*(?:we|our|thank)|:))`;
+  var NOUN = String.raw`(?:role|position|job|opening|vacancy|opportunity|posting|req(?:uisition)?)`;
+  var ART = String.raw`(?:(?:the|our|this|an?|following|open|advertised) )*`;
+  var PRE = String.raw`(?:appl(?:y|ying|ied)|application|candidacy|candidature|interest(?:ed)?|resume|cv|résumé|submission)`;
+  var re = (s) => new RegExp(s, "gi");
+  var PATTERNS = [
+    // "for the role of X at Y"
+    [re(String.raw`\b${PRE}\b[^.!?\n]{0,25}?\b(?:for|to|in|as) ${ART}${NOUN}(?: of| as|:| -| –|,)? ${X}(?: (?:at|with|@) ${X})?${END}`), 1, 2, true],
+    // "to Y for the X role" / "to Y for X"
+    [re(String.raw`\b${PRE} (?:to|at|with) ${X},? for ${ART}(?:${NOUN}(?: of| as|:)? )?${X}(?: ${NOUN})?${END}`), 2, 1, false],
+    // "for the X role at Y"
+    [re(String.raw`\b${PRE}\b[^.!?\n]{0,25}?\b(?:for|to|in) ${ART}${X} ${NOUN}(?: (?:at|with|@|in|here at) ${X})?${END}`), 1, 2, true],
+    // "for X at Y"
+    [re(String.raw`\b${PRE} (?:for|to|as|in) ${ART}${X} (?:at|with|@) ${X}${END}`), 1, 2, false],
+    // "for X"
+    [re(String.raw`\b${PRE}(?:'s)? (?:for|as) ${ART}${X}${END}`), 1, 0, false],
+    [re(String.raw`\b${PRE} (?:to|in) ${ART}${X}${END}`), 1, 0, false]
+  ];
+  var COMPANY = [
+    re(String.raw`\b(?:appl(?:y|ying|ied)|application|interest(?:ed)?|candidacy) (?:to|at|with|in|for) (?:joining |working (?:at|for|with) |a (?:career|role|position|job) (?:at|with) |careers? (?:at|with) )?${X}(?:'s)?(?: careers?| team)?${END}`),
+    re(String.raw`\b(?:join(?:ing)?|work(?:ing)? (?:at|with|for)|career (?:at|with|in)|considering|consideration of) ${X}(?: as (?:a|an|your) [^.!?\n]*)?${END}`)
+  ];
+  function cleanRole(s, company = "") {
+    let t = clean(unmask(s || ""), 200).replace(/^["'*\[<]+|["'*\]>,:;\s-]+$/g, "").replace(/^(?:the|our|a|an|following)\s+/i, "").replace(/\s+(?:role|position|job|opening|vacancy|opportunity|posting)$/i, "");
+    t = t.replace(new RegExp(String.raw`\s*[(\[]\s*(?:(?:job|req\w*|posting|ref\w*|position)\s*)?(?:id|no\.?|number|code|#)?\s*[:#.]?\s*${REQ}\s*[)\]]`, "i"), "").replace(new RegExp(String.raw`\s*[-–,:|]?\s*(?:job|req\w*|ref\w*)\s*(?:id|no\.?|number|#)?\s*[:#]?\s*${REQ}\s*$`, "i"), "").replace(new RegExp(String.raw`^${REQ_BARE.source}\s*[-–:|]?\s*`), "").replace(new RegExp(String.raw`\s*[-–:|]?\s*${REQ_BARE.source}$`), "").trim();
+    if (company) {
+      const c = company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t.replace(new RegExp(String.raw`\s+(?:at|with|@)\s+${c}$`, "i"), "").replace(new RegExp(String.raw`^${c}\s*[-–:|]\s*|\s*[-–|]\s*${c}$`, "i"), "");
+    }
+    t = t.replace(/["'*]+/g, (m) => m === "'" ? m : "").replace(/[\s,:;\-–|]+$/, "").trim();
+    if (t.length < 3 || t.length > 120 || JUNK.test(t) || /https?:|@/.test(t) || t.split(" ").length > 16) return "";
+    if (/^(?:this|that|these|your|our|my|any|all|such|future|other|similar|open|current|above|said|same|being|becoming|joining|working|considering|taking|learning|exploring|employment|career|opportunities|roles|positions|jobs)\b/i.test(t)) return "";
+    if (/\b(?:we|you|your|will|thank|thanks|please|received|reviewing)\b/i.test(t)) return "";
+    return t;
+  }
+  function cleanCompany(s) {
+    let t = clean(unmask(s || ""), 120).split(/\s+[\/|]\s+(?=[^\x00-\x7f])/)[0];
+    t = t.replace(/^["'*\[]+|["'*\]!,.:;\s-]+$/g, "").replace(/^(?:the team at|team|joining|working (?:at|with|for))\s+/i, "").replace(/(?:'s)?(?:\s*[-–|,]?\s*)(?:\b(?:hiring|recruiting|recruitment|talent(?: acquisition)?|people|hr|human resources|careers?|jobs|ta|global|university|campus)\b(?:\s*(?:&|and)\s*\w+)?)*(?:\s+(?:team|department|dept|group team|notifications?|no-?reply|workday|portal|system))?$/i, (m) => m.trim() && !/^\s*global$/i.test(m) ? "" : m).replace(/^the\s+(?=.+\bteam$)/i, "").replace(/\s+(?:via|on behalf of|from|powered by)\s+.*$/i, "").replace(/[\s,:;\-–|@]+$/, "").trim();
+    if (t.length < 2 || t.length > 60 || JUNK.test(t) || /https?:|@/.test(t) || t.split(" ").length > 6) return "";
+    if (/^(?:this|that|these|your|our|my|any|all|a|an|one|future|other|being|becoming|joining|working|considering|taking|learning|exploring|employment|opportunities|roles|positions|jobs|no.?reply|do.?not.?reply|mail|info|admin|system|support)\b/i.test(t)) return "";
+    if (/\b(?:we|you|your|will|thank|thanks|please|received|us|me|who|what|how)\b/i.test(t)) return "";
+    return t;
+  }
+  var each = (r, s) => {
+    const out = [];
+    r.lastIndex = 0;
+    let m;
+    while ((m = r.exec(s)) && out.length < 6) {
+      out.push(m);
+      r.lastIndex = m.index + 1;
+    }
+    return out;
+  };
+  function senderName(from) {
+    const m = from.match(/^\s*"?([^"<]*?)"?\s*</);
+    return m ? cleanCompany(tidy(m[1]).replace(/\s*[\(\[].*$/, "").replace(/^.*\s(?:at|from|@)\s+(?=\S)/i, "")) : "";
+  }
+  var POSTING = [
+    /https?:\/\/(?:job-boards|boards)(?:\.eu)?\.greenhouse\.io\/[\w.-]+\/jobs\/\d+/i,
+    /https?:\/\/jobs(?:\.eu)?\.lever\.co\/[\w.-]+\/[0-9a-f-]{36}/i,
+    /https?:\/\/jobs\.ashbyhq\.com\/[\w.%-]+\/[0-9a-f-]{36}/i,
+    /https?:\/\/[\w-]+\.wd\d+\.myworkdayjobs\.com\/(?:[\w-]+\/)*?job\/[^\s"'<>?#)\]]+/i,
+    /https?:\/\/(?:jobs|careers)\.smartrecruiters\.com\/[\w-]+\/\d{6,}[\w-]*/i,
+    /https?:\/\/ats\.rippling\.com\/(?:[\w-]+\/)?[\w-]+\/jobs\/[0-9a-f-]{36}/i,
+    /https?:\/\/(?:www\.)?linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[\w%-]*-)?\d{6,}/i
+  ];
+  function posting(e, domain) {
+    const all = decode(e.html + "\n" + e.text).slice(0, 2e5);
+    for (const r of POSTING) {
+      const m = all.match(r);
+      if (m) {
+        const k = linkKey(m[0]);
+        return k.indexOf("linkedin:") === 0 ? `https://www.linkedin.com/jobs/view/${k.slice(9)}/` : safeUrl(m[0].replace(/[.,]+$/, ""));
+      }
+    }
+    const links = all.match(/https:\/\/[^\s"'<>)\]]+/g) || [];
+    for (const l of links) {
+      const m = l.match(/^https:\/\/([^/?#]+)(\/[^?#]*)?(\?[^#]*)?/i);
+      if (!m || base(m[1]) !== base(domain)) continue;
+      const path = m[2] || "", gh = (m[3] || "").match(/[?&](gh_jid=\d{6,}|ashby_jid=[0-9a-f-]{36})/i);
+      if (/unsub|withdraw|token|login|signin|candidate|profile|account|apply|privacy|confirm|verify/i.test(path)) continue;
+      if (gh) return safeUrl(`https://${m[1]}${path}?${gh[1]}`);
+      if (/\/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies))\/(?:[\w%-]+\/)*[\w%-]*\d{4,}[\w%-]*\/?$/i.test(path)) return safeUrl(`https://${m[1]}${path}`);
+    }
+    return "";
+  }
+  function linkedIn(e, out, body2) {
+    const m = (out.subject + "\n" + body2.slice(0, 800)).match(/your application (?:was|has been) (?:sent|submitted) to ([^\n]+)/i);
+    if (!m) return null;
+    const company = clean(m[1].replace(/[!.\s]+$/, ""), 100);
+    const head = (s) => s.split(/now,? take these next steps|similar jobs|more jobs|jobs you may|top job picks|other jobs|people also|recommended jobs|view similar/i)[0];
+    const cut = { ...e, text: head(tidy(e.text)), html: head(e.html) };
+    const cards = liJobs(cut);
+    const card = cards.find((j) => sameCompany(j.company, company));
+    out.company = company;
+    out.via = "LinkedIn";
+    if (card) {
+      Object.assign(out, { title: clean(card.title, 150), location: clean(card.location.replace(/\s*\((?:on-?site|hybrid|remote)\)\s*$/i, ""), 100), url: card.url });
+      return out;
+    }
+    const lines = head(body2).split("\n").map((l) => l.trim()).filter((l) => l && !/https?:/.test(l));
+    const i = lines.findIndex((l, n) => n > 0 && sameCompany(l.split(/\s+[·•]\s+/)[0], company) && !/application/i.test(lines[n - 1]));
+    if (i > 0) {
+      out.title = clean(lines[i - 1], 150);
+      out.location = clean((lines[i].split(/\s+[·•]\s+/)[1] || "").replace(/\s*\((?:on-?site|hybrid|remote)\)\s*$/i, ""), 100);
+      const k = head(e.text + e.html).match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?\s"']*-)?(\d{6,})/i);
+      if (k) out.url = `https://www.linkedin.com/jobs/view/${k[1]}/`;
+    }
+    return out;
+  }
+  function parseApplied(e, day) {
+    const from = addr(e.from), domain = from.split("@")[1] || "";
+    const subject = clean(tidy(e.subject || ""), 250);
+    if (!domain || SKIP_SUBJECT.test(subject)) return null;
+    const plain = tidy(e.text || "").trim(), rich = e.html ? tidy(htmlToText(e.html.slice(0, 2e5))) : "";
+    const body2 = (plain.length > 80 || !rich ? plain : rich).slice(0, 8e3);
+    const out = { id: e.id, at: e.at || 0, day, company: "", title: "", location: "", url: "", req: "", via: "", subject: clip(subject, 120) };
+    const trust = (a, sure = true) => {
+      if (!a.doubt && !verified(e.auth, domain)) a.doubt = "sender could not be verified";
+      if (!a.doubt && !sure) a.doubt = "not clearly a confirmation";
+      return a;
+    };
+    if (/(^|\.)linkedin\.com$/.test(domain)) {
+      if (!/^jobs-noreply@/.test(from) || /viewed|update|no longer|similar|new jobs/i.test(subject)) return null;
+      const a = linkedIn(e, out, body2);
+      return a && trust(a);
+    }
+    const ats = ATS.find((a) => a[1].test(domain)), other = OTHER.test(domain);
+    const text = `${subject}
+${body2}`;
+    const lead = `${subject}
+${body2.slice(0, 2500)}`;
+    const firm = CONFIRM.test(lead);
+    if (!firm && !(ats && INTEREST.test(lead) && /\b(?:application|applied|applying|candidacy|resume|cv)\b/i.test(lead))) return null;
+    if (isRejection(text) || isRejection(rich.slice(0, 8e3)) || LATER.test(lead) || SKIP_BODY.test(lead)) return null;
+    if (!ats && !other) {
+      const careers = /(?:^|[.@+-])(?:careers?|jobs?|recruit\w*|talent|hiring|hr|people)(?:[.@+-]|$)/i.test(from) || /\.jobs$/.test(domain);
+      if (!careers && (NOTJOB.test(subject) || !JOBBY.test(lead) || NOTJOB.test(body2.slice(0, 400)) && !/\b(?:job|position|role|recruit\w*|hiring|candidate|resume|cv)\b/i.test(lead))) return null;
+    }
+    out.via = ats ? ats[0] : "Employer email";
+    const bare = (s) => s.replace(new RegExp(String.raw`\s*[(\[]\s*(?:(?:job|req\w*|posting|ref\w*|position|vacancy)\s*)?(?:id|no\.?|number|code|#)?\s*[:#.]?\s*${REQ}\s*[)\]]`, "gi"), "");
+    const flat = mask(`${bare(subject)}
+${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "").replace(/([^.!?:;\n])\n(?=[a-z(])/g, "$1 ")}`);
+    const name = senderName(e.from);
+    let company = "", title = "";
+    const known = (c) => !!c && (!!name && sameCompany(c, name) || !ats && !other && ownsDomain(c, domain));
+    const subj = mask(bare(subject));
+    const dash = subj.match(/^(.*?\b(?:appl(?:ying|ication)|applied)\b.*?\b(?:to|at|with|for)\s+)(.+?)\s+[-–—|:]\s+(.+)$/i);
+    if (dash) {
+      const l = cleanCompany(dash[2]), r = cleanRole(dash[3], l);
+      if (l && r && !isRole(l) && (isRole(r) || known(l))) {
+        company = l;
+        title = r;
+      } else if (isRole(dash[2]) && cleanCompany(dash[3]) && (known(cleanCompany(dash[3])) || !isRole(dash[3]))) {
+        title = cleanRole(dash[2]);
+        company = cleanCompany(dash[3]);
+      }
+    }
+    const pre = subj.match(/^(.{2,60}?)\s*(?:[-–—|:]|\s[-–—])\s*(.*(?:appl|candid).*)$/i);
+    if (!company && pre && !/appl|thank|receiv|confirm|success|congrat|hello|hi\b|welcome|update/i.test(pre[1])) {
+      if (isRole(pre[1]) && !known(pre[1])) title = title || cleanRole(pre[1]);
+      else company = cleanCompany(pre[1]);
+    }
+    const post = subj.match(/^(?:(?:job )?application (?:received|submitted|confirmation|confirmed)|thank(?:s| you) for (?:applying|your application))[!.]?\s*[-–—|:]\s*(.+)$/i);
+    if (post) {
+      const bits = post[1].split(/\s+[-–—|]\s+|\s+at\s+/i);
+      for (const b2 of bits.length > 2 && isRole(bits[0]) ? [bits.slice(0, -1).join(" - "), bits[bits.length - 1]] : bits) {
+        if (isRole(b2) && !known(b2)) title = title || cleanRole(b2);
+        else company = company || cleanCompany(b2);
+      }
+    }
+    const lab = (k) => {
+      const m = body2.match(new RegExp(String.raw`(?:^|\n)\s*(?:${k})\s*(?::|-)\s*\n?\s*([^\n]{2,120})`, "i"));
+      return m ? m[1].trim() : "";
+    };
+    const below = body2.match(/(?:following|this|below) (?:position|role|job|opening|vacancy|requisition)s?\s*:?\s*\n+\s*([^\n]{3,120})/i);
+    if (!title && below && isRole(below[1])) title = cleanRole(below[1]);
+    title = title || cleanRole(lab("job title|position title|position applied(?: for)?|role applied(?: for)?|job applied(?: for)?|applied for|position|role|job|requisition|job requisition|vacancy|opening"));
+    company = company || cleanCompany(lab("company|company name|employer|organi[sz]ation"));
+    out.location = clean(lab("job location|location"), 80);
+    const scope = dash && title ? flat.slice(subj.length) : flat;
+    for (const [r, ti, ci, strong] of PATTERNS) {
+      if (title && company) break;
+      for (const m of each(r, scope)) {
+        const c = ci && m[ci] ? cleanCompany(m[ci]) : "";
+        let t = cleanRole(m[ti], c || company || name);
+        if (t && (known(t) || company && sameCompany(t, company))) t = "";
+        if (t && !isRole(t) && !(strong && /^[A-Z(\[]/.test(t) && t.split(" ").length <= 10 && !/\b(?:for|in|to|of|with|at)$/i.test(t) && !/^(?:job|career|work|open|new|exciting|great)\b/i.test(t))) t = "";
+        if (!t) continue;
+        title = title || t;
+        if (!company && c && (!isRole(c) || known(c))) company = c;
+        break;
+      }
+    }
+    if (!company) {
+      for (const r of COMPANY) {
+        for (const m of each(r, scope)) {
+          const raw = unmask(m[1]).replace(/\s+for\s+(?:the|our|a|an)\b.*$/i, "");
+          const c = cleanCompany(raw);
+          if (c && (known(c) || !isRole(c) && /^[A-Z0-9]|[a-z][A-Z]/.test(c))) {
+            company = c;
+            break;
+          }
+        }
+        if (company) break;
+      }
+    }
+    if (title) title = cleanRole(title, company || name);
+    if (!company && name && (ats || other || ownsDomain(name, domain))) company = name;
+    if (!company && !other && (!ats || ats[0] === "Workday")) {
+      const slug = (ats ? from.split("@")[0] : base(domain).split(".")[0]).replace(/[^a-z]/gi, "");
+      if (slug.length >= 3 && !/^(?:noreply|donotreply|workday|notification|careers|jobs|hr|mail|email|recruiting)$/i.test(slug)) company = slug[0].toUpperCase() + slug.slice(1);
+    }
+    out.company = company;
+    out.title = title;
+    out.url = posting(e, domain);
+    out.req = findReq(subject) || findReq(body2.slice(0, 3e3).replace(/https?:\/\/\S+/g, "")) || (out.url.match(/_((?:JR|R|REQ|REF)-?\d{4,}[A-Z]?)(?:-\d+)?$/i) || ["", ""])[1];
+    if (FREE.test(domain)) out.doubt = "unclear sender (personal email address)";
+    else if (!company) out.doubt = "company not found";
+    else if (!ats && !other && !ownsDomain(company, domain) && !(name && ownsDomain(name, domain) && nearCompany(name, company))) out.doubt = `unclear sender (${clip(domain, 50)})`;
+    return trust(out, PENDING.test(lead));
+  }
+  var DAY = 864e5;
+  var asJob = (a) => ({ id: "email:" + a.id, source: a.via, title: a.title, company: a.company, location: a.location, url: a.url, verified: true });
+  var rowTitle = (a) => a.req && !hasReq({ title: "", url: a.url }, a.req) ? `${a.title} (req ${a.req})` : a.title;
+  var ident = (a) => ({ id: "email:" + a.id, company: a.company, title: rowTitle(a), location: "", url: a.url });
+  function byId(a, r) {
+    const k = linkKey(a.url);
+    if (k && (keysOf(r).indexOf(k) >= 0 || /^(linkedin|greenhouse):/.test(k) && r.title.indexOf(k.split(":")[1]) >= 0)) return true;
+    return !!a.req && (sameCompany(a.company, r.company) || nearCompany(a.company, r.company)) && hasReq(r, a.req);
+  }
+  var clash = (a, r) => {
+    if (a.req) {
+      const ids = reqIds({ title: r.title, url: "" });
+      if (ids.length && !hasReq(r, a.req)) return true;
+    }
+    const x = linkKey(a.url), y = linkKey(r.url), s = x.split(":")[0];
+    return !!x && !!y && x !== y && /^(greenhouse|lever|ashby)$/.test(s) && y.split(":")[0] === s;
+  };
+  var sameApplied = (a, j) => byId(a, j) || !(a.req && reqIds({ title: j.title, url: "" }).length) && inTracker({ ...j, location: "" }, { ...ident(a), id: "tracker:email" });
+  var recent = (r, a) => {
+    const t = Date.parse(r.applied);
+    return isFinite(t) && Math.abs(t - a.at) < 3 * DAY;
+  };
+  function plan(a, rows) {
+    if (a.doubt) return { act: "flag", why: a.doubt };
+    const pick = (hits3) => {
+      if (hits3.length > 1) return { act: "flag", why: `${hits3.length} tracker rows match` };
+      const r = hits3[0];
+      if (r.open) return { act: "update", row: r };
+      return r.status ? { act: "keep", row: r } : { act: "flag", why: "matching tracker row has no status" };
+    };
+    const ids = rows.filter((r) => byId(a, r));
+    if (ids.length) return pick(ids);
+    const mine = rows.filter((r) => sameCompany(a.company, r.company) && !clash(a, r));
+    if (!a.title) {
+      const done = mine.filter((r) => !r.open && recent(r, a));
+      if (done.length === 1 && !mine.some((r) => r.open)) return { act: "keep", row: done[0] };
+      return { act: "flag", why: "no role title in the email" };
+    }
+    const me = ident(a);
+    const hits2 = mine.filter((r) => inTracker(me, { ...r, location: "" }));
+    if (hits2.length) return pick(hits2);
+    const near = mine.filter((r) => (r.open || recent(r, a) || !r.status) && nearTitle(a.title, r.title));
+    if (near.length) return { act: "flag", why: `may be the tracked role "${clip(near[0].title || "untitled", 60)}"` };
+    const twin = mine.find((r) => recent(r, a) && /email/i.test(r.source) && /linkedin/i.test(r.source) !== (a.via === "LinkedIn"));
+    if (twin) return { act: "flag", why: `may be the same application as "${clip(twin.title, 60)}"` };
+    const kin2 = rows.find((r) => nearCompany(a.company, r.company) && (r.open || recent(r, a)) && nearTitle(a.title, r.title));
+    if (kin2) return { act: "flag", why: `may be the tracked role at "${clip(kin2.company, 50)}"` };
+    return { act: "add" };
+  }
+
+  // src/sheetcfg.ts
+  var L = "Separate with commas.";
+  var FIELDS = [
+    ["titles", "Job titles", `A job must contain one of these phrases. ${L}`],
+    ["seniority", "Levels", "Any of: intern, junior, mid, senior, lead, director, executive. Blank means any."],
+    ["locations", "Locations", `Cities, countries or regions. ${L} Blank means anywhere.`],
+    ["remote", "Remote jobs", "any, from (only from the places below) or none."],
+    ["remoteFrom", "Remote from", `Where you can work remotely. ${L}`],
+    ["excludeCompanies", "Excluded companies", L],
+    ["excludeKeywords", "Excluded keywords", `Skips jobs about these topics. ${L}`],
+    ["excludeTitles", "Excluded title words", L],
+    ["workAuth", "Countries needing no visa", `${L} "none" if you need sponsorship everywhere, "off" to ignore visas.`],
+    ["languages", "Working languages", `${L} Blank lets the AI infer them.`],
+    ["guidance", "Preferences", "Plain sentences on what you want and what to avoid."],
+    ["scoringNotes", "Extra scoring notes", "Optional instructions for how the AI scores."],
+    ["keywords", "Boost keywords", `These rank jobs higher. ${L}`],
+    ["minPay", "Minimum pay", 'Like "90000 EUR per year" or "6000 USD per month". Add ", firm" to never go below, or ", 10% below ok". Blank for none.'],
+    ["maxPerCompany", "Max roles per company", "Per briefing. 0 means no limit."],
+    ["strongScore", "Strong score", "Minimum score for Strong (50-100)."],
+    ["okayScore", "Okay score", "Minimum score for Okay (30-95). Lower it for more results."],
+    ["profile", "Profile summary", "A few sentences about your experience."],
+    ["seniorityFlexible", "Allow one level off", "yes or no."],
+    ["flexibleLocations", "Backup locations", `Places you would consider for a great role. ${L}`],
+    ["maxStrong", "Max Strong roles", "Per briefing (1-20)."],
+    ["minBriefing", "Fill briefing up to", "Add Okay roles until this many (0-15)."],
+    ["maxWorthALook", "Max Worth a look roles", "Per briefing (0-5)."],
+    ["boards", "Watched company boards", 'Like "lever/acme Acme". Separate with semicolons.'],
+    ["useDirectory", "Scan built-in boards", "yes or no."],
+    ["boardsPerDay", "Boards per day", "0-300."],
+    ["locationAliases", "Location aliases", 'Like "nyc=new york". Separate with commas.'],
+    ["seniorityWords", "Level words", 'Like "guru=lead". Separate with commas.']
+  ];
+  var HEAD = ["Setting", "Value", "Help", "Key"];
+  var TEXT = ["guidance", "scoringNotes", "profile"];
+  var join = (a) => a.join(a.some((x) => x.indexOf(",") >= 0) ? "; " : ", ");
+  var split2 = (s) => s.split(/[;\n]/.test(s) ? /[;\n]/ : ",").map((x) => x.trim()).filter(Boolean);
+  var tidy2 = (s) => String(s != null ? s : "").replace(/\r\n/g, "\n").trim().replace(/^'(?=\s*[=+\-@＝＋－＠])/, "");
+  function show(k, r) {
+    const v = r[k];
+    if (k === "workAuth") return v === null ? "off" : v.length ? join(v) : "none";
+    if (k === "minPay") return v ? `${v.amount} ${v.currency} per ${v.period}${!v.flexible ? ", firm" : v.margin !== 0.15 ? `, ${+(v.margin * 100).toFixed(2)}% below ok` : ""}` : "";
+    if (k === "boards") return v.map((b2) => `${b2.kind}/${b2.slug}${b2.eu ? "@eu" : ""} ${b2.company}`).join("; ");
+    if (Array.isArray(v)) return join(v);
+    if (typeof v === "boolean") return v ? "yes" : "no";
+    return String(v);
+  }
+  function read(k, s) {
+    const d = DEFAULT_RULES[k], low = s.toLowerCase();
+    if (TEXT.indexOf(k) >= 0) return s;
+    if (k === "remote") return low;
+    if (k === "workAuth") return !s || low === "off" ? null : low === "none" ? [] : split2(s);
+    if (k === "minPay") {
+      if (!s || low === "none") return null;
+      const m = s.replace(/(\d),(?=\d{3})/g, "$1").match(/^(\d+(?:\.\d+)?)\s*([a-z]{3})\s*(?:per|a|\/)\s*(year|month)\s*(?:,\s*(?:(firm)|(\d+(?:\.\d+)?)\s*%\s*below(?:\s*ok)?))?$/i);
+      if (!m) throw new Error('use a format like "90000 EUR per year"');
+      return { amount: +m[1], currency: m[2], period: m[3].toLowerCase(), flexible: !m[4], margin: m[5] ? +m[5] / 100 : 0.15 };
+    }
+    if (k === "boards") return s.split(/[;\n]/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const m = x.match(/^(\w+)\/([^\s@]+)(@eu)?(?:\s+(.+))?$/);
+      if (!m) throw new Error(`"${x}" should look like "lever/acme Acme"`);
+      return { kind: m[1].toLowerCase(), slug: m[2], company: m[4] || m[2], eu: !!m[3] };
+    });
+    if (Array.isArray(d)) return split2(s);
+    if (typeof d === "boolean") {
+      if (/^(yes|true|on)$/.test(low)) return true;
+      if (/^(no|false|off)$/.test(low)) return false;
+      throw new Error("use yes or no");
+    }
+    if (!/^\d+$/.test(s)) throw new Error("use a whole number");
+    return +s;
+  }
+  var label = (k) => FIELDS.find((f) => f[0] === k)[1];
+  var named = (msg) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, "g"), n), msg.replace(/^Invalid config: /, ""));
+  var cells = (rows) => {
+    const o = {};
+    rows.forEach((r, i) => {
+      if (r[3]) o[r[3]] = { i, v: tidy2(r[1]) };
+    });
+    return o;
+  };
+  var wantsRescore = (rows) => {
+    var _a;
+    return /^(true|yes)$/i.test(((_a = cells(rows)._rescore) == null ? void 0 : _a.v) || "");
+  };
+  function clearRescore(tab, note = "") {
+    const c = cells(tab.read());
+    if (c._rescore) tab.set(c._rescore.i, "FALSE");
+    if (note && c._status) tab.set(c._status.i, escCell(clean(note, 400)));
+  }
+  var RUN = ["Kit status", "", "Set by the kit. Updates every 15 minutes while live. Do not edit.", "_run"];
+  var runRow = (v) => [RUN[0], escCell(v), RUN[2], RUN[3]];
+  function showRun(tab, v) {
+    const rows = tab.read(), c = cells(rows);
+    if (c._run) {
+      if (c._run.v !== v) tab.set(c._run.i, escCell(v));
+    } else if (c._status) tab.add(rows.length, runRow(v));
+  }
+  var TRACK = ["Track applications from email", "no", "yes or no. Reads new application confirmation emails in this Gmail and marks those roles Applied in your tracker. Unclear ones are listed in your briefing. While tracker writes are off, it only reports.", "_track"];
+  function trackSwitch(tab, on) {
+    const rows = tab.read(), c = cells(rows), cur = on ? "yes" : "no";
+    if (!c._track) {
+      if (c._status) {
+        if (!c._run) tab.add(rows.length, runRow(""));
+        tab.add(rows.length + (c._run ? 0 : 1), [TRACK[0], cur, TRACK[2], TRACK[3]]);
+      }
+      return on;
+    }
+    const v = c._track.v.toLowerCase();
+    const want = /^(yes|true|on)$/.test(v) ? true : /^(no|false|off|)$/.test(v) ? false : null;
+    const show2 = (want != null ? want : on) ? "yes" : "no";
+    if (c._track.v !== show2) tab.set(c._track.i, show2);
+    return want;
+  }
+  function syncTab(tab, st, cur, apply) {
+    if (!cur.v) return st || { v: 0, vals: {} };
+    const rows = tab.read(), c = cells(rows);
+    const present = FIELDS.some(([k]) => c[k]);
+    let next = cur;
+    if (st && st.v && present) {
+      try {
+        const patch = {};
+        for (const [k] of FIELDS) {
+          if (!c[k] || st.vals[k] === void 0 || c[k].v === st.vals[k]) continue;
+          const now = tidy2(show(k, cur.rules));
+          if (c[k].v === now) continue;
+          if (st.base && st.base[k] !== void 0 && st.base[k] !== now) throw new Error(`${label(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
+          try {
+            patch[k] = read(k, c[k].v);
+          } catch (e) {
+            throw new Error(`${label(k)}: ${e.message}`);
+          }
+        }
+        if (Object.keys(patch).length) next = apply(patch);
+        else if (next.v === st.v && !st.error && FIELDS.every(([k]) => c[k])) return st;
+      } catch (e) {
+        const error = clean(named(e.message), 300);
+        if (error !== st.error && c._status) tab.set(c._status.i, escCell(`Not applied, still using earlier settings. ${error}.`));
+        return { ...st, error };
+      }
+    }
+    const out = [
+      HEAD,
+      ["Status", `Up to date (version ${next.v})`, "Edits apply within 15 minutes while live, or at the next run.", "_status"],
+      ["Rescore now", wantsRescore(rows) ? "TRUE" : "FALSE", "Tick to rescore recent jobs within 15 minutes. Uses your daily budget.", "_rescore"],
+      ...FIELDS.map(([k, n, h]) => [n, show(k, next.rules), h, k]),
+      [RUN[0], c._run ? c._run.v : "", RUN[2], RUN[3]],
+      [TRACK[0], c._track ? c._track.v : TRACK[1], TRACK[2], TRACK[3]]
+    ];
+    tab.write(out.map((r) => r.map((x, i) => i === 1 && r[3] === "_rescore" ? x : escCell(x))));
+    const back = cells(tab.read()), vals = {}, base2 = {};
+    for (const [k] of FIELDS) {
+      vals[k] = back[k] ? back[k].v : "";
+      base2[k] = tidy2(show(k, next.rules));
+    }
+    return { v: next.v, vals, base: base2 };
+  }
+
+  // src/defaults.ts
+  var RATES_URL = "https://open.er-api.com/v6/latest/USD";
+  var DEFAULTS_URL = "https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/defaults.json";
+  var DAY2 = 864e5;
+  var BUILTIN = { boards: DIRECTORY, locationAliases: [], seniorityWords: [], visaRefusals: [] };
+  var strings = (v, max, ok) => {
+    if (v === void 0) return [];
+    if (!Array.isArray(v) || v.length > max || !v.every((s) => typeof s === "string" && s.length <= 100 && ok(s))) throw new Error("bad list");
+    return v;
+  };
+  function parseShared(body2) {
+    if (body2.length > 2e5) throw new Error("too large");
+    const d = JSON.parse(body2);
+    if (!d || d.schema !== 1) throw new Error("bad defaults");
+    let boards = DIRECTORY;
+    if (d.boards !== void 0) {
+      if (!Array.isArray(d.boards) || !d.boards.length || d.boards.length > 500) throw new Error("bad boards");
+      boards = d.boards.map((b2) => ({ ...parseBoard(b2), tags: strings(b2.tags, 10, () => true) }));
+    }
+    return {
+      boards,
+      locationAliases: strings(d.locationAliases, 300, (s) => !!pair(s)),
+      seniorityWords: strings(d.seniorityWords, 100, (s) => {
+        var _a;
+        return LEVELS.indexOf(((_a = pair(s)) == null ? void 0 : _a[1]) || "") >= 0;
+      }),
+      // Literal phrases only, and they must be about sponsorship.
+      visaRefusals: strings(d.visaRefusals, 50, (s) => s.length >= 12 && /sponsor|visa/i.test(s))
+    };
+  }
+  function parseRates(body2) {
+    var _a;
+    const d = JSON.parse(body2);
+    if (d.result !== "success" || d.base_code !== "USD" || ((_a = d.rates) == null ? void 0 : _a.USD) !== 1) throw new Error("bad rates");
+    const out = {};
+    let bad = 0;
+    for (const c of Object.keys(d.rates)) {
+      const v = d.rates[c];
+      if (!/^[A-Z]{3}$/.test(c) || typeof v !== "number" || !(v > 0) || !isFinite(v)) continue;
+      const usd = Number((1 / v).toPrecision(5));
+      if (FX[c] && (usd > FX[c] * 2 || usd < FX[c] / 2)) {
+        bad++;
+        continue;
+      }
+      out[c] = usd;
+    }
+    if (bad > 3 || Object.keys(FX).filter((c) => out[c]).length < 15) throw new Error("implausible rates");
+    return out;
+  }
+  function refresh(cache, http, now, shared2) {
+    if (cache && now - cache.at < DAY2) return cache;
+    const next = { ...cache, at: now };
+    const urls = shared2 ? [RATES_URL, DEFAULTS_URL] : [RATES_URL];
+    try {
+      const [r, s] = http(urls.map((url) => ({ url })));
+      try {
+        if (r.status === 200) next.rates = parseRates(r.body);
+      } catch {
+      }
+      try {
+        if (s && s.status === 200) next.shared = parseShared(s.body);
+      } catch {
+      }
+    } catch {
+    }
+    return next;
+  }
 
   // src/ground.ts
   var fold = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’‘]/g, "").replace(/[^\p{L}\p{N}+#]+/gu, " ").trim();
@@ -803,7 +1431,7 @@ var Kit = (() => {
     if (!t || t.length > 70 || /^[-•*·–]/.test(t) || /[.!,;]$/.test(t) && !/\.\.\.$/.test(t) && !/privacy/i.test(t)) return null;
     const f = fold(t);
     if (!f || f.split(" ").length > 9) return null;
-    for (const [s, re] of HEADS) if (re.test(f)) return s;
+    for (const [s, re2] of HEADS) if (re2.test(f)) return s;
     return null;
   }
   var BOILER = /scam|fraudulent|recruit(ment|ing) (process|agenc|fraud)|will never (ask|request|charge|solicit)|never ask|equal (employment )?opportunit|without regard to|regardless of (race|age|gender)|reasonable accommodation|privacy (notice|policy|statement)|personal data|background check|e-verify|by (applying|submitting)|we (do not|dont|don't) accept unsolicited|unsolicited/i;
@@ -848,8 +1476,8 @@ var Kit = (() => {
     return f ? new RegExp(`(?:^| )${f.replace(/[+#]/g, "\\$&")}(?:s|es)?(?= |$)`, "g") : null;
   };
   var hits = (f, k) => {
-    const re = kwRe(k);
-    return re ? (f.match(re) || []).length : 0;
+    const re2 = kwRe(k);
+    return re2 ? (f.match(re2) || []).length : 0;
   };
   var SYNONYMS = [
     "crypto|cryptocurrency|cryptocurrencies|cryptoasset|crypto asset|web3|web 3|blockchain|defi|stablecoin|stable coin|digital asset|on chain|onchain|bitcoin|ethereum|nft|smart contract|decentralized finance|decentralised finance",
@@ -1060,17 +1688,17 @@ var Kit = (() => {
     const mine = sentencesOf(r.profile).filter((b2) => !NEG.test(b2)).join(" ") + " " + r.titles.join(" ");
     const known = key(mine + " " + r.keywords.join(" "));
     const out = (hard, trade2) => ({ need: clip(label2, 70), quote: n.quote, hard, trade: trade2 });
-    const trade = TRADES.find(([re]) => {
-      const m = core.match(re);
-      return !!m && (re.test(label2) || shared(t, key(m[0])).length > 0 || re.test(n.quote) && shared(t, key(core)).length >= Math.min(2, t.length));
+    const trade = TRADES.find(([re2]) => {
+      const m = core.match(re2);
+      return !!m && (re2.test(label2) || shared(t, key(m[0])).length > 0 || re2.test(n.quote) && shared(t, key(core)).length >= Math.min(2, t.length));
     });
     if (trade) {
-      const [re, has2, cred] = trade;
+      const [re2, has2, cred] = trade;
       const body2 = core.replace(/^[^:]{0,50}:\s*/, "");
       const alt = body2.split(/\bor\b/i);
       const other = alt.length > 1 && (/\bor (a |an |any )?(similar|related|equivalent|comparable|other|adjacent)\b/i.test(body2) || alt.some((x, i) => {
         const near = i ? x.split(/[,;.(]/)[0] : x.split(/[,;.(]/).pop();
-        return !re.test(near) && /\b(product|business|design|marketing|operations|finance|strategy|analytics)\b/i.test(near) && near.trim().split(/\s+/).length < 8;
+        return !re2.test(near) && /\b(product|business|design|marketing|operations|finance|strategy|analytics)\b/i.test(near) && near.trim().split(/\s+/).length < 8;
       }));
       if (has2.test(mine) || other) return null;
       return out(!!cred || STRICT.test(core) || /^\W*(this is |it is |is )?(strictly )?(mandatory|required|essential|a must)/i.test(after), TRADES.indexOf(trade));
@@ -1248,7 +1876,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
       mustHaves: (Array.isArray(d.missingMustHaves) ? d.missingMustHaves : []).filter((m) => m && typeof m === "object").slice(0, 3).map((m) => ({ need: str2(m.need), quote: str2(m.quote), basis: str2(m.basis, 20), proof: str2(m.profileQuote) }))
     };
   }
-  var sentences = (parts) => parts.map((s) => s.trim().replace(/[;,\s]+$/, "")).filter(Boolean).map((s) => /[.!?…]$/.test(s) ? s : s + ".").join(" ");
+  var sentences2 = (parts) => parts.map((s) => s.trim().replace(/[;,\s]+$/, "")).filter(Boolean).map((s) => /[.!?…]$/.test(s) ? s : s + ".").join(" ");
   function applyFindings(sc, r, j) {
     const full = !!j.description, cap = r.strongScore - 1;
     const { out, levelFit: lv, lacks, gaps: said } = ground(sc, j, r, dropVisa(sc.gaps));
@@ -1259,7 +1887,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
       out,
       capped: lacks.length > 0,
       score: capped ? Math.min(sc.score, cap) : sc.score,
-      gaps: sentences([said, ...extra2]),
+      gaps: sentences2([said, ...extra2]),
       reason: out ? `Excluded: ${out}. Model: ${reason}` : reason
     };
   }
@@ -1325,200 +1953,22 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
       ...b2.errors.map((e) => "Problem: " + e)
     ].filter(Boolean);
   }
+  var APP = { added: "Added as Applied", updated: "Moved to Applied", "would add": "Would add as Applied", "would update": "Would move to Applied", check: "Please check" };
+  var appText = (a) => `${APP[a.result]}: ${[a.title, a.company].filter(Boolean).join(" at ") || "Unknown role"} (${a.via}, ${a.day})` + (a.why ? `. Not recorded: ${a.why}. Email: "${a.subject}"` : "");
   function renderMail(subject, lines, b2) {
     const groups = b2 ? ["Strong", "Okay", "Worth a look"].map((t) => [t, b2.picked.filter((i) => i.tier === t)]).concat([["Scored but rejected", b2.rejected || []], ["Not scored", b2.unscored]]) : [];
     const shown = groups.filter((g) => g[1].length);
+    const apps = ((b2 == null ? void 0 : b2.applications) || []).map(appText), AH = "Applications from email";
     const foot = b2 ? summary(b2).concat(b2.picked.length || !b2.preview ? [] : ["No matches in this sample."]) : [];
     return {
       subject: clean(subject, 150),
       text: [lines.join("\n"), ...shown.map(([t, l]) => `${t}
-${l.map(itemText).join("\n")}`), foot.join("\n")].filter(Boolean).join("\n\n"),
-      html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${escHtml(l)}">${escHtml(l)}</a>` : escHtml(l)}</p>`).join("")}` + shown.map(([t, l]) => `<h3>${escHtml(t)}</h3><ul>${l.map(itemHtml).join("")}</ul>`).join("") + foot.map((l) => `<p><small>${escHtml(l)}</small></p>`).join("") + "</div>"
+${l.map(itemText).join("\n")}`), apps.length ? `${AH}
+${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
+      html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${escHtml(l)}">${escHtml(l)}</a>` : escHtml(l)}</p>`).join("")}` + shown.map(([t, l]) => `<h3>${escHtml(t)}</h3><ul>${l.map(itemHtml).join("")}</ul>`).join("") + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${escHtml(a)}</li>`).join("")}</ul>` : "") + foot.map((l) => `<p><small>${escHtml(l)}</small></p>`).join("") + "</div>"
     };
   }
   var renderBriefing = (b2) => renderMail(`Job kit: ${b2.picked.length} role(s) for ${b2.day}`, [], b2);
-
-  // src/sources.ts
-  var MAX_DESC = 9e3;
-  var desc = (s) => s.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, MAX_DESC);
-  function feedUrl(b2) {
-    if (b2.kind === "greenhouse") return `https://boards-api.greenhouse.io/v1/boards/${b2.slug}/jobs`;
-    if (b2.kind === "lever") return `https://api${b2.eu ? ".eu" : ""}.lever.co/v0/postings/${b2.slug}?mode=json`;
-    return `https://api.ashbyhq.com/posting-api/job-board/${b2.slug}?includeCompensation=true`;
-  }
-  var boardKey = (b2) => `${b2.kind}:${b2.slug}${b2.eu ? ":eu" : ""}`;
-  var detailUrl = (slug, id) => `https://boards-api.greenhouse.io/v1/boards/${slug}/jobs/${encodeURIComponent(id)}?pay_transparency=true`;
-  function job(b2, id, title, loc2, url, extra2 = {}) {
-    var _a;
-    const location = clean(loc2, 200);
-    return {
-      id: `${b2.kind}:${clean(id, 60)}`,
-      source: b2.kind,
-      title: clean(title),
-      company: clean(b2.company),
-      location,
-      url: safeUrl(url),
-      verified: true,
-      tags: b2.tags,
-      board: boardKey(b2),
-      ...extra2,
-      remote: (_a = extra2.remote) != null ? _a : /\bremote\b/i.test(location)
-    };
-  }
-  var uniq = (a) => a.filter((x, i) => x && a.indexOf(x) === i).join(" / ");
-  function parseFeed(b2, body2, want = () => true) {
-    var _a, _b, _c, _d, _e;
-    const d = JSON.parse(body2);
-    const rows = b2.kind === "lever" ? d : d.jobs;
-    if (!Array.isArray(rows)) throw new Error("unexpected feed format");
-    const out = [];
-    for (const r of rows) {
-      const title = String((b2.kind === "lever" ? r.text : r.title) || "");
-      if (!r.id || !want(title)) continue;
-      let j;
-      if (b2.kind === "greenhouse") {
-        j = job(b2, r.id, title, (_a = r.location) == null ? void 0 : _a.name, r.absolute_url, { detailUrl: detailUrl(b2.slug, String(r.id)) });
-      } else if (b2.kind === "lever") {
-        const c = r.categories || {}, s = r.salaryRange;
-        const text = [r.descriptionPlain, ...(r.lists || []).map((l) => `${l.text}
-${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
-        const pay = s && makePay(s.min, s.max, s.currency, s.interval) || parsePay(text);
-        j = job(
-          b2,
-          r.id,
-          title,
-          uniq([c.location, ...c.allLocations || []]),
-          r.hostedUrl,
-          { description: desc(text), pay, payText: payLabel(pay), remote: r.workplaceType ? r.workplaceType === "remote" : void 0 }
-        );
-      } else {
-        if (r.isListed === false) continue;
-        const text = r.descriptionPlain || htmlToText(r.descriptionHtml || "");
-        const s = (((_b = r.compensation) == null ? void 0 : _b.summaryComponents) || []).find((x) => x.compensationType === "Salary");
-        const pay = s && makePay(s.minValue, s.maxValue, s.currencyCode, s.interval) || parsePay(text);
-        const loc2 = uniq([r.location, (_d = (_c = r.address) == null ? void 0 : _c.postalAddress) == null ? void 0 : _d.addressCountry, ...(r.secondaryLocations || []).map((l) => l.location)]);
-        j = job(b2, r.id, title, loc2, r.jobUrl, {
-          description: desc(text),
-          pay,
-          payText: clean((_e = r.compensation) == null ? void 0 : _e.compensationTierSummary, 100) || payLabel(pay),
-          remote: r.workplaceType ? r.workplaceType === "Remote" : void 0
-        });
-      }
-      if (j.url) out.push(j);
-    }
-    return out;
-  }
-  function applyDetail(j, body2) {
-    const d = JSON.parse(body2);
-    j.description = desc(htmlToText(decode(d.content || "")));
-    const p = (d.pay_input_ranges || [])[0];
-    const guess = p && makePay(p.min_cents / 100, p.max_cents / 100, p.currency_code, /hour/i.test(p.title || "") ? "hour" : /month/i.test(p.title || "") ? "month" : "year");
-    j.pay = guess || parsePay(j.description);
-    j.payText = payLabel(j.pay);
-    delete j.detailUrl;
-  }
-  function boardOf(j, known) {
-    const hit = known.find((b2) => j.board ? boardKey(b2) === j.board : b2.kind === j.source && norm(b2.company) === norm(j.company));
-    if (hit) return hit;
-    const k = j.board && j.board.split(":");
-    if (k) return { kind: k[0], slug: k[1], company: j.company, eu: k[2] === "eu" };
-    const m = j.url.match(/^https:\/\/(?:job-boards|boards|jobs)(\.eu)?\.(greenhouse\.io|lever\.co|ashbyhq\.com)\/([A-Za-z0-9][A-Za-z0-9._-]*)\//);
-    if (!m || m[3] === "embed") return null;
-    return { kind: m[2] === "lever.co" ? "lever" : m[2] === "ashbyhq.com" ? "ashby" : "greenhouse", slug: m[3], company: j.company, eu: !!m[1] && m[2] === "lever.co" };
-  }
-  function guessBoards(company, known) {
-    const base = norm(company).replace(/\b(inc|ltd|llc|limited|gmbh|pvt|private|corp|corporation|plc|co)\b/g, " ").trim();
-    const short = base.replace(/\b(technologies|technology|tech|group|labs|software|solutions|global|international|asia|india|singapore|hq|com|io|ai)\b/g, " ").trim();
-    const hit = known.filter((b2) => {
-      const n = norm(b2.company);
-      return n === norm(company) || n === base || !!short && n === short;
-    });
-    if (hit.length) return { boards: hit.slice(0, 2), guessed: false };
-    const slugs = [base, short].map((s) => s.replace(/[^a-z0-9]/g, "")).filter((s, i, a) => s.length >= 3 && a.indexOf(s) === i);
-    const boards = [];
-    for (const slug of slugs) for (const kind of ["greenhouse", "lever", "ashby"]) boards.push({ kind, slug, company });
-    return { boards, guessed: true };
-  }
-  var SENDERS = ["jobalerts-noreply", "jobs-noreply", "jobs-listings"];
-  var LI_FROM = new RegExp(`(${SENDERS.join("|")})@linkedin\\.com`, "i");
-  var addr = (s) => (s.match(/<([^>]+)>/) || [0, s])[1].trim().toLowerCase();
-  function gmailQuery(forwarders, sinceMs) {
-    const from = SENDERS.map((s) => `from:${s}@linkedin.com`).concat(forwarders.map((f) => `from:${f}`));
-    return `{${from.join(" ")}} -in:spam after:${Math.floor(sinceMs / 1e3)}`;
-  }
-  function isAlert(e, forwarders) {
-    const from = addr(e.from);
-    if (SENDERS.some((s) => from === `${s}@linkedin.com`)) return true;
-    if (forwarders.indexOf(from) < 0) return false;
-    const body2 = (e.text || htmlToText(e.html)).slice(0, 5e3);
-    return /forwarded message|begin forwarded|original message/i.test(body2) || /^(fwd?|fw):/i.test(e.subject) ? LI_FROM.test(body2) || /linkedin/i.test(body2) && /linkedin\.com\/(comm\/)?jobs\/view/i.test(e.text + e.html) : false;
-  }
-  var NOISE2 = /^(view job|apply|easy apply|actively (recruiting|hiring)|this company is|promoted|be an early|\d+ (company |school )?(alum|connection|applicant)|your job alert|new jobs? |jobs? (that )?match|see all|top applicant|fast growing|posted |reposted|\d+ (day|hour|week)s? ago|-{3,}|={3,}|_{3,}|https?:|from:|to:|date:|sent:|subject:|.*forwarded message|.*jobs? in )/i;
-  var isPay = (l) => /[$£€₹]|\b(USD|EUR|GBP|INR|SGD|AED)\b/.test(l) && /\d/.test(l) && /(yr|year|month|mo\b|hr|hour|\/)/i.test(l);
-  function liJob(id, title, company, location, pay = "") {
-    title = clean(title);
-    company = clean(company);
-    if (!title || !company || title.length > 150 || company.length > 100) return null;
-    location = clean(location);
-    return {
-      id: "linkedin:" + id,
-      source: "linkedin",
-      title,
-      company,
-      location,
-      url: `https://www.linkedin.com/jobs/view/${id}/`,
-      verified: false,
-      remote: /\bremote\b/i.test(location),
-      pay: parsePay(pay),
-      payText: clean(pay, 80)
-    };
-  }
-  var split2 = (lines) => lines.map((l) => l.replace(/^[>\s]+/, "").trim()).filter(Boolean).reduce((a, l) => a.concat(l.split(/\s+[·•]\s+/)), []);
-  function fromText(text) {
-    const out = [];
-    let block = [];
-    for (const line of split2(text.split("\n"))) {
-      const m = line.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?\s]*-)?(\d{6,})/i);
-      if (!m) {
-        if (NOISE2.test(line)) {
-          if (/^(-{3,}|={3,}|your job alert|new jobs?|jobs? (that )?match|subject:)/i.test(line)) block = [];
-        } else block.push(line);
-        continue;
-      }
-      const pay = block.filter(isPay).pop() || "";
-      const f = block.filter((l2) => !isPay(l2));
-      block = [];
-      if (out.some((j2) => j2.id === "linkedin:" + m[1])) continue;
-      const [t, c, l] = f.length >= 3 ? f.slice(-3) : [f[0], f[1], ""];
-      const j = f.length >= 2 ? liJob(m[1], t, c, l, pay) : null;
-      if (j) out.push(j);
-    }
-    return out;
-  }
-  function fromHtml(html) {
-    const marked = html.replace(/<a\b[^>]*href=["'][^"']*linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?#"']*-)?(\d{6,})[^"']*["'][^>]*>/gi, "\n@@JOB$1@@\n");
-    const parts = htmlToText(marked).split(/@@JOB(\d+)@@/);
-    const groups = [];
-    for (let i = 1; i < parts.length; i += 2) {
-      const lines = split2(parts[i + 1].split("\n"));
-      const g = groups[groups.length - 1];
-      if (g && g.id === parts[i]) g.lines.push(...lines);
-      else groups.push({ id: parts[i], lines });
-    }
-    const out = [];
-    for (const g of groups) {
-      const f = g.lines.filter((l) => !NOISE2.test(l) && !isPay(l)).slice(0, 3);
-      const j = liJob(g.id, f[0] || "", f[1] || "", f[2] || "", g.lines.slice(0, 6).find(isPay));
-      if (j && !out.some((o) => o.id === j.id)) out.push(j);
-    }
-    return out;
-  }
-  function parseLinkedIn(e, forwarders = []) {
-    if (!isAlert(e, forwarders)) return [];
-    const t = e.text ? fromText(e.text) : [];
-    const h = e.html ? fromHtml(e.html) : [];
-    return h.length > t.length ? h : t;
-  }
 
   // src/tracker.ts
   var COLUMNS = {
@@ -1593,6 +2043,39 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       const { rows, h } = this.load();
       return rows.slice(1).map((r, i) => this.ident(h, r, i)).filter((j) => j.company || j.url);
     }
+    /** Rows with their status. `open` is true only for Shortlisted. */
+    rows() {
+      const { rows, h } = this.load(), short = norm(this.m.statuses.Shortlisted || "Shortlisted");
+      return rows.slice(1).map((r, i) => {
+        const v = (k) => {
+          const c = this.idx(h, k);
+          return c < 0 ? "" : String(r[c] || "").trim();
+        };
+        return { ...this.ident(h, r, i + 1), status: v("status"), applied: v("applied"), source: v("source"), open: norm(v("status")) === short };
+      }).filter((j) => j.company || j.url);
+    }
+    /** Records an application found in email: a new row, or a Shortlisted row moved forward. */
+    record(a, row) {
+      if (this.readOnly) throw new Error("Tracker is read-only");
+      const { rows, h } = this.load(), status = this.m.statuses.Applied || "Applied";
+      if (!row) {
+        const vals = { company: a.company, role: a.title, location: a.location, link: safeUrl(a.url), source: a.source, status, applied: a.day, notes: a.note };
+        const out = h.map(() => "");
+        for (const k in vals) {
+          const c = this.idx(h, k);
+          if (c >= 0) out[c] = escCell(clean(vals[k], 500));
+        }
+        this.g.append(out);
+        return;
+      }
+      const i = +row.id.split(":")[1], r = rows[i], sc = this.idx(h, "status");
+      const now = r && this.ident(h, r, i);
+      if (!now || now.company !== row.company || now.title !== row.title || norm(String(r[sc] || "")) !== norm(this.m.statuses.Shortlisted || "Shortlisted")) throw new Error("Tracker row changed during the run");
+      this.g.set(i, sc, escCell(status));
+      const ac = this.idx(h, "applied"), nc = this.idx(h, "notes");
+      if (ac >= 0 && !String(r[ac] || "").trim()) this.g.set(i, ac, a.day);
+      if (nc >= 0) this.g.set(i, nc, escCell(r[nc] ? `${r[nc]} | ${a.note}` : a.note));
+    }
     /** Appends rows for jobs not already present. Returns how many were written. */
     add(items, same3) {
       if (this.readOnly || !items.length) return 0;
@@ -1647,7 +2130,8 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
 
   // src/engine.ts
   var MIN = 6e4;
-  var DAY2 = 864e5;
+  var DAY3 = 864e5;
+  var MAX_APPS = 25;
   var BATCH = 8;
   var SLICE = 4 * MIN;
   var MAX_QUEUE = 400;
@@ -1723,8 +2207,11 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         const st = this.env.get("tabState");
         this.syncing = true;
         try {
-          const next = syncTab(tab(), st, this.rules(), (p) => this.setRules(p));
+          const t = tab(), next = syncTab(t, st, this.rules(), (p) => this.setRules(p));
           if (next !== st) this.env.set("tabState", next);
+          const want = trackSwitch(t, this.tracking());
+          if (want === null) return next.error || "Track applications from email: use yes or no";
+          if (want !== this.tracking()) this.setTracking(want);
           return next.error || "";
         } catch (e) {
           return "Settings tab unavailable: " + clean(e.message, 150);
@@ -1775,7 +2262,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     }
     caps() {
       const first = this.env.get("liveAt");
-      return this.env.get("caps") || (first && this.env.now() - first > 14 * DAY2 ? CAPS_LATER : CAPS_EARLY);
+      return this.env.get("caps") || (first && this.env.now() - first > 14 * DAY3 ? CAPS_LATER : CAPS_EARLY);
     }
     ledger() {
       return rollLedger(this.env.get("ledger"), this.today().day);
@@ -1785,6 +2272,105 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     }
     tracker(s = this.settings(), readOnly = false) {
       return s.tracker ? new Tracker(this.env.grid(s.tracker.sheetId, s.tracker.tab), s.tracker, readOnly || s.shadow !== false) : null;
+    }
+    // ---- applications from email ----
+    tracking() {
+      return !!this.env.get("trackSince");
+    }
+    /** Only mail that arrives after switching on is read. */
+    setTracking(on) {
+      this.env.set("trackSince", on ? this.env.now() : null);
+    }
+    apps() {
+      var _a;
+      return (((_a = this.env.get("apps")) == null ? void 0 : _a.done) || []).filter((a) => this.env.now() - a.at < 180 * DAY3);
+    }
+    trackApps(run, s, jobs) {
+      const since = this.env.get("trackSince");
+      if (!since) return;
+      const now = this.env.now(), old = this.env.get("apps");
+      const st = { done: [], notes: [], ...old, since, cursor: old && old.since === since ? old.cursor : since, seen: old && old.since === since ? old.seen : [] };
+      try {
+        const from = Math.max(since, st.cursor - 60 * MIN, now - 14 * DAY3);
+        const mail = this.env.mail(appliedQuery(from), s.includeTrash, st.seen).filter((e) => st.seen.indexOf(e.id) < 0);
+        const found = [];
+        for (const e of mail) {
+          if (!e.at || e.at < since) continue;
+          const a = parseApplied(e, this.env.local(e.at, s.timeZone).day);
+          if (a) found.push(a);
+        }
+        found.sort((a, b2) => Number(!a.title) - Number(!b2.title) || a.at - b2.at);
+        const handled = /* @__PURE__ */ new Set();
+        let full = mail.length >= 40;
+        this.env.mutex(() => {
+          const cur = this.settings(), live = cur.shadow === false && !!cur.tracker, t = this.tracker(cur);
+          const rows = t ? t.rows() : [];
+          for (const d of st.done) if (now - d.at < 7 * DAY3 && !rows.some((r) => sameApplied(d, r))) rows.push(this.appRow(d));
+          let writes = 0;
+          for (const a of found) {
+            const p = plan(a, rows), note = { company: a.company, title: a.title, day: a.day, via: a.via };
+            if (p.act === "flag") st.notes.push({ ...note, result: "check", why: p.why, subject: a.subject });
+            else if (p.act === "keep") {
+              if (a.title && !st.done.some((d) => sameApplied(d, asJob(a)))) st.done.push(a);
+            } else {
+              if (writes >= MAX_APPS) {
+                full = true;
+                continue;
+              }
+              const rec = {
+                company: a.company,
+                title: rowTitle(a),
+                location: a.location,
+                url: a.url,
+                source: `${a.via} (from email)`,
+                day: a.day,
+                note: `Recorded from a confirmation email received ${a.day}.`
+              };
+              if (live) {
+                const key2 = `${cur.tracker.sheetId}/${cur.tracker.tab}`;
+                if (st.backup !== key2) {
+                  if (!this.env.backup) throw new Error("no way to back up the tracker");
+                  this.env.backup(cur.tracker.sheetId, cur.tracker.tab);
+                  st.backup = key2;
+                  this.env.set("apps", st);
+                }
+                t.record(rec, p.act === "update" ? p.row : void 0);
+              }
+              writes++;
+              if (p.act === "update") Object.assign(p.row, { status: "Applied", open: false, applied: p.row.applied || a.day });
+              else rows.push(this.appRow(a));
+              st.done.push(p.act === "update" ? { ...a, url: a.url || p.row.url, title: a.title || p.row.title } : a);
+              st.notes.push({ ...note, title: a.title || (p.act === "update" ? p.row.title : ""), result: live ? p.act === "add" ? "added" : "updated" : p.act === "add" ? "would add" : "would update" });
+            }
+            handled.add(a.id);
+            this.env.set("apps", st);
+          }
+        });
+        const left = found.filter((a) => !handled.has(a.id)).map((a) => a.id);
+        st.seen = st.seen.concat(mail.map((e) => e.id).filter((id) => left.indexOf(id) < 0)).slice(-300);
+        if (!full) st.cursor = now;
+        if (left.length) run.errors.push(`${left.length} application email(s) wait for the next run`);
+      } catch (e) {
+        run.errors.push("Application emails: " + clean(e.message, 150));
+      }
+      st.done = st.done.filter((a) => now - a.at < 180 * DAY3).slice(-300);
+      st.notes = st.notes.slice(-40);
+      this.env.set("apps", st);
+      this.dropApplied(run, jobs);
+    }
+    appRow(a) {
+      return { id: "email:" + a.id, company: a.company, title: rowTitle(a), location: a.location, url: a.url, status: "Applied", applied: a.day, source: `${a.via} (from email)`, open: false };
+    }
+    /** Removes every stored suggestion for a role the user has applied to, snoozed ones included. */
+    dropApplied(run, jobs) {
+      const apps = this.apps();
+      if (!apps.length) return;
+      for (const r of jobs) {
+        if (r.state === "rejected" || r.reason === "applied" || !apps.some((a) => sameApplied(a, r.job))) continue;
+        if (r.state === "queued" || r.tier && !r.shown) count(run, "applied");
+        Object.assign(r, { state: "rejected", reason: "applied", tier: null, dirty: true });
+        r.job.description = void 0;
+      }
     }
     alert(issue, subject, lines, b2) {
       const day = this.today().day;
@@ -1867,7 +2453,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       const hot = dir.filter((b2) => watch.indexOf(key2(b2)) >= 0);
       const rest = dir.filter((b2) => hot.indexOf(b2) < 0);
       const fit = (b2) => (b2.tags || []).filter((t) => rules.keywords.some((k) => has(k, t) || has(t, k))).length;
-      const off = rest.length ? Math.floor(this.env.now() / DAY2) * Math.max(1, rules.boardsPerDay) % rest.length : 0;
+      const off = rest.length ? Math.floor(this.env.now() / DAY3) * Math.max(1, rules.boardsPerDay) % rest.length : 0;
       const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b2) => fit(b2) - fit(a)).slice(0, rules.boardsPerDay);
       const boards = rules.boards.concat(hot, rot).filter((b2) => !rules.excludeCompanies.some((c) => has(b2.company, c)));
       return {
@@ -1918,16 +2504,18 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     work(run, rules, s, jobs, save, timeLeft) {
       const now = this.env.now();
       const known = rules.boards.concat(this.dir);
+      if (run.phase === "alerts" && !run.preview && !run.rescore) this.trackApps(run, s, jobs);
+      const apps = this.apps();
       if (run.phase === "alerts" || run.phase === "scan") {
         const tracked = this.tracked(run, s);
         const index = /* @__PURE__ */ new Map();
         for (const r of jobs) for (const k of keysOf(r.job)) index.set(k, r);
-        const recent = jobs.filter((r) => now - r.seen < 90 * DAY2);
+        const recent2 = jobs.filter((r) => now - r.seen < 90 * DAY3);
         let seq = jobs.reduce((m, r) => Math.max(m, parseInt(r.ref.slice(1), 10) || 0), 0);
         const ingest = (list2) => {
           for (const j of list2) {
             run.stats.found++;
-            const dup = keysOf(j).map((k) => index.get(k)).find(Boolean) || recent.find((r2) => sameJob(r2.job, j));
+            const dup = keysOf(j).map((k) => index.get(k)).find(Boolean) || recent2.find((r2) => sameJob(r2.job, j));
             if (dup && dup.redo && dup.state === "queued" && j.verified && (!dup.job.verified || dup.job.id === j.id)) {
               dup.job = { ...j, aliases: dup.job.aliases };
               dup.dirty = true;
@@ -1937,6 +2525,10 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
             if (dup) {
               this.merge(dup, j, rules);
               for (const k of keysOf(dup.job)) index.set(k, dup);
+              continue;
+            }
+            if (apps.some((a) => sameApplied(a, j))) {
+              count(run, "applied");
               continue;
             }
             if (tracked.some((t) => inTracker(j, t))) {
@@ -1950,14 +2542,14 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
             }
             const r = { ref: "J" + ++seq, job: j, seen: now, state: "queued", rank: prerank(j, rules, v.miss), miss: v.miss, dirty: true };
             jobs.push(r);
-            recent.push(r);
+            recent2.push(r);
             for (const k of keysOf(j)) index.set(k, r);
             run.stats.fresh++;
           }
         };
         if (run.phase === "alerts" && run.rescore) run.phase = "scan";
         if (run.phase === "alerts") {
-          const since = run.preview ? now - 3 * DAY2 : Math.max(now - 3 * DAY2, (this.env.get("mailSince") || now - 2 * DAY2) - 60 * MIN);
+          const since = run.preview ? now - 3 * DAY3 : Math.max(now - 3 * DAY3, (this.env.get("mailSince") || now - 2 * DAY3) - 60 * MIN);
           try {
             let bad = 0;
             for (const e of this.env.mail(gmailQuery(s.forwarders, since), s.includeTrash)) {
@@ -1999,7 +2591,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         if (run.cursor < run.boards.length) return;
         const q = jobs.filter((r) => r.state === "queued").sort((a, b2) => b2.rank - a.rank);
         q.forEach((r, i) => {
-          if (i >= MAX_QUEUE || age(r, now) > 3 * DAY2) Object.assign(r, { state: "expired", dirty: true, job: { ...r.job, description: void 0 } });
+          if (i >= MAX_QUEUE || age(r, now) > 3 * DAY3) Object.assign(r, { state: "expired", dirty: true, job: { ...r.job, description: void 0 } });
         });
         run.phase = "lookup";
         save();
@@ -2009,6 +2601,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         if (run.phase === "lookup") return;
       }
       if (run.phase === "score") {
+        this.dropApplied(run, jobs);
         this.dropTracked(run, s, jobs.filter((r) => r.state === "queued"));
         this.score(run, rules, jobs, save, timeLeft);
         if (run.phase === "done") this.dropTracked(run, s, jobs.filter((r) => r.state === "scored" && r.tier && !r.shown));
@@ -2050,7 +2643,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
           r.looked = true;
           r.dirty = true;
         }
-        if (missed[name] && now - missed[name] < 30 * DAY2) continue;
+        if (missed[name] && now - missed[name] < 30 * DAY3) continue;
         const { boards, guessed } = guessBoards(group[0].job.company, known);
         if (!boards.length) continue;
         run.lookups = (run.lookups || 0) + 1;
@@ -2082,7 +2675,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         save();
       }
       const keep = {};
-      Object.keys(missed).filter((k) => now - missed[k] < 30 * DAY2).slice(-300).forEach((k) => {
+      Object.keys(missed).filter((k) => now - missed[k] < 30 * DAY3).slice(-300).forEach((k) => {
         keep[k] = missed[k];
       });
       this.env.set("noBoard", keep);
@@ -2238,7 +2831,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         if (r.state !== "scored" || !r.tier) return false;
         const d = dec[r.ref];
         if (d) return d.action === "later" && (d.until || 0) <= now;
-        return !r.shown && age(r, now) < 7 * DAY2;
+        return !r.shown && age(r, now) < 7 * DAY3;
       });
       const { picked, more } = select(open, rules, (r) => r.job.company);
       const queued = jobs.filter((r) => r.state === "queued").sort((a, b2) => b2.rank - a.rank);
@@ -2262,6 +2855,9 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     }
     finish(run, s, jobs, save, rules) {
       const b2 = this.brief(run, s, jobs, rules);
+      const st = this.env.get("apps"), prev = run.rescore ? this.env.get("briefing") : null;
+      const notes = (prev && prev.day === run.day ? prev.applications || [] : []).concat((st == null ? void 0 : st.notes) || []);
+      if (notes.length) b2.applications = notes;
       const refs = b2.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
       try {
         this.env.mutex(() => {
@@ -2301,7 +2897,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
       const hist = (this.env.get("history") || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: b2.stats.scored, picked: b2.picked.length, usd: b2.stats.usd, cap: b2.cap, queued: b2.stats.queued }).slice(-30);
       this.env.set("history", hist);
       if (hist.length % 7 === 0) {
-        const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY2 && (r.state === "expired" || r.state === "scored" && !r.tier));
+        const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY3 && (r.state === "expired" || r.state === "scored" && !r.tier));
         b2.weekly = {
           days: wk.length,
           scored: wk.reduce((a, h) => a + h.scored, 0),
@@ -2312,13 +2908,14 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         };
       }
       this.env.set("briefing", b2);
+      if (st && st.notes.length) this.env.set("apps", { ...st, notes: [] });
       run.doneAt = this.env.now();
       const wait = s.agentSync && s.notify === "email" && b2.picked.length > 0;
       run.notified = !wait;
       save();
       if (b2.modelError) this.alert("model", "scoring stopped", [b2.modelError, "Top unscored jobs are below."], { ...b2, picked: [], more: [] });
       if (b2.errors.length) this.alert("source", "some sources failed", b2.errors.concat("Results below are partial."), wait || s.notify === "none" ? b2 : void 0);
-      if (!wait && s.notify === "email" && (b2.picked.length || b2.cap && b2.unscored.length)) this.env.send(renderBriefing(b2));
+      if (!wait && s.notify === "email" && (b2.picked.length || b2.applications || b2.cap && b2.unscored.length)) this.env.send(renderBriefing(b2));
     }
     /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
     preview() {
@@ -2350,7 +2947,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
         const pick = jobs.filter((r) => {
           var _a;
-          return r.state !== "queued" && !dec[r.ref] && r.reason !== "closed" && r.reason !== "duplicate" && now - r.seen < 7 * DAY2 && (!r.shown || ((_a = r.shadowShown) != null ? _a : shadow));
+          return r.state !== "queued" && !dec[r.ref] && r.reason !== "closed" && r.reason !== "duplicate" && r.reason !== "applied" && now - r.seen < 7 * DAY3 && (!r.shown || ((_a = r.shadowShown) != null ? _a : shadow));
         });
         if (!pick.length) throw new Error("No recent jobs to rescore");
         const kept = [];
@@ -2407,6 +3004,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
             stopped: this.stopped(),
             lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null,
             shadow: s.shadow !== false,
+            trackApplications: this.tracking(),
             hasKey: !!this.env.get("apiKey"),
             rulesVersion: this.rules().v,
             settingsError: ((_a = this.env.get("tabState")) == null ? void 0 : _a.error) || void 0,
@@ -2467,7 +3065,7 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
         if (req.action !== "later" && s.shadow === false && s.tracker) {
           tracker = this.tracker(s).decide(r.job, req.action === "applied" ? "Applied" : "Skipped", this.today().day, reason ? (req.action === "skip" ? "Skipped: " : "") + reason : "", inTracker);
         } else if (req.action === "later") tracker = "unchanged";
-        d[ref] = { action: req.action, at: now, until: days ? now + days * DAY2 - 3 * 36e5 : void 0, reason: reason || void 0 };
+        d[ref] = { action: req.action, at: now, until: days ? now + days * DAY3 - 3 * 36e5 : void 0, reason: reason || void 0 };
         this.env.set("decisions", d);
         return { ref, action: req.action, tracker, returnsInDays: days || void 0 };
       });
@@ -2523,7 +3121,7 @@ load();
 
   // src/gas.ts
   var props = () => PropertiesService.getUserProperties();
-  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults", "tabState"];
+  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults", "tabState", "apps"];
   var CHUNK = 4e4;
   var book;
   function sheet(name, head) {
@@ -2694,14 +3292,14 @@ load();
         });
       }
     },
-    mail(q, includeSpamTrash) {
-      const list2 = Gmail.Users.Messages.list("me", { q, includeSpamTrash, maxResults: 40 }).messages || [];
+    mail(q, includeSpamTrash, skip) {
+      const list2 = (Gmail.Users.Messages.list("me", { q, includeSpamTrash, maxResults: skip ? 200 : 40 }).messages || []).filter((m) => !skip || skip.indexOf(m.id) < 0).slice(-40);
       return list2.map((m) => {
         const full = Gmail.Users.Messages.get("me", m.id, { format: "full" });
         const hd = (n) => (full.payload.headers.find((x) => x.name.toLowerCase() === n) || {}).value || "";
         const out = { text: "", html: "" };
         body(full.payload, out);
-        return { id: m.id, from: hd("from"), subject: hd("subject"), ...out };
+        return { id: m.id, from: hd("from"), subject: hd("subject"), ...out, at: Number(full.internalDate) || 0, auth: hd("authentication-results") };
       });
     },
     send: (m) => MailApp.sendEmail({ to: owner(), subject: m.subject, body: m.text, htmlBody: m.html }),
@@ -2709,6 +3307,12 @@ load();
       const sh = SpreadsheetApp.openById(id).getSheetByName(tab);
       if (!sh) throw new Error(`No tab "${tab}"`);
       return { read: () => sh.getDataRange().getDisplayValues(), append: (r) => sh.appendRow(r), set: (r, c, v) => sh.getRange(r + 1, c + 1).setValue(v) };
+    },
+    backup: (id, tab) => {
+      const ss = SpreadsheetApp.openById(id), sh = ss.getSheetByName(tab);
+      if (!sh) throw new Error(`No tab "${tab}"`);
+      sh.copyTo(ss).setName(`Backup before email tracking ${Utilities.formatDate(/* @__PURE__ */ new Date(), kit.settings().timeZone, "yyyy-MM-dd HHmmss")}`);
+      SpreadsheetApp.flush();
     },
     mutex,
     sleep: (ms) => Utilities.sleep(ms),
