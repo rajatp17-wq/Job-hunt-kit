@@ -25,7 +25,15 @@ var DEFAULT_RULES = {
   workAuth: null,
   boards: [],
   useDirectory: true,
-  boardsPerDay: 20
+  boardsPerDay: 20,
+  strongScore: 80,
+  okayScore: 60,
+  scoringNotes: "",
+  maxStrong: 10,
+  minBriefing: 5,
+  maxWorthALook: 2,
+  locationAliases: [],
+  seniorityWords: []
 };
 var DEFAULT_SETTINGS = {
   hour: 8,
@@ -36,6 +44,7 @@ var DEFAULT_SETTINGS = {
   forwarders: [],
   includeTrash: false,
   agentSync: false,
+  sharedDefaults: true,
   tracker: null
 };
 var b = (kind, slug, company, tags) => ({ kind, slug, company, tags: tags.split(" ") });
@@ -66,6 +75,11 @@ var DIRECTORY = [
   b("ashby", "notion", "Notion", "saas ai"),
   b("ashby", "linear", "Linear", "devtools saas")
 ];
+var LIMITS = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5] };
+var pair = (s) => {
+  const [a, b2, c] = s.split("=").map((x) => x.trim().toLowerCase());
+  return a && b2 && c === void 0 ? [a, b2] : null;
+};
 var fail = (m) => {
   throw new Error("Invalid config: " + m);
 };
@@ -74,6 +88,11 @@ var list = (v, k, max = 150) => Array.isArray(v) && v.length <= max ? v.map((x) 
 var bool = (v, k) => typeof v === "boolean" ? v : fail(k);
 var num = (v, k, lo, hi) => typeof v === "number" && isFinite(v) && v >= lo && v <= hi ? v : fail(`${k} must be ${lo}-${hi}`);
 var oneOf = (v, k, opts) => opts.indexOf(v) >= 0 ? v : fail(`${k} must be one of ${opts.join(", ")}`);
+function parseBoard(x) {
+  const slug = str(x?.slug, "board slug", 80);
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail("board slug " + slug);
+  return { kind: oneOf(x.kind, "board kind", ["greenhouse", "lever", "ashby"]), slug, company: str(x.company || slug, "company"), eu: x.eu === true };
+}
 function parseRules(input, base = DEFAULT_RULES) {
   if (!input || typeof input !== "object" || Array.isArray(input)) fail("rules must be an object");
   const r = { ...base };
@@ -83,11 +102,7 @@ function parseRules(input, base = DEFAULT_RULES) {
     const d = DEFAULT_RULES[k];
     if (k === "boards") {
       if (!Array.isArray(v) || v.length > 100) fail("boards");
-      r.boards = v.map((x) => {
-        const slug = str(x?.slug, "board slug", 80);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) fail("board slug " + slug);
-        return { kind: oneOf(x.kind, "board kind", ["greenhouse", "lever", "ashby"]), slug, company: str(x.company || slug, "company"), eu: x.eu === true };
-      });
+      r.boards = v.map(parseBoard);
     } else if (k === "minPay") {
       r.minPay = v === null ? null : {
         amount: num(v?.amount, "minPay.amount", 1, 1e9),
@@ -98,13 +113,17 @@ function parseRules(input, base = DEFAULT_RULES) {
       };
     } else if (k === "workAuth") r.workAuth = v === null ? null : list(v, k);
     else if (k === "remote") r.remote = oneOf(v, k, ["any", "from", "none"]);
-    else if (k === "boardsPerDay") r[k] = num(v, k, 0, 300);
+    else if (LIMITS[k]) r[k] = Math.round(num(v, k, LIMITS[k][0], LIMITS[k][1]));
+    else if (k === "scoringNotes") r[k] = str(v, k, 1e3);
     else if (Array.isArray(d)) r[k] = list(v, k);
     else if (typeof d === "boolean") r[k] = bool(v, k);
     else r[k] = str(v, k, 2500);
   }
   r.seniority = r.seniority.map((s) => oneOf(s.toLowerCase(), "seniority", LEVELS));
   if (!r.titles.length) fail("add at least one title");
+  if (r.okayScore >= r.strongScore) fail("okayScore must be below strongScore");
+  for (const a of r.locationAliases) if (!pair(a)) fail('locationAliases entries look like "alias=place"');
+  for (const a of r.seniorityWords) if (!pair(a) || LEVELS.indexOf(pair(a)[1]) < 0) fail('seniorityWords entries look like "word=level"');
   return r;
 }
 function parseSettings(input, base) {
@@ -117,7 +136,7 @@ function parseSettings(input, base) {
     } else if (k === "notify") s.notify = oneOf(v, k, ["email", "none"]);
     else if (k === "workspaceUrl") s.workspaceUrl = v && !/^https:\/\/[^\s"'<>]+$/.test(v) ? fail(k) : str(v, k, 500);
     else if (k === "forwarders") s.forwarders = list(v, k, 5).map((e) => /^[\w.+-]+@[\w.-]+\.\w+$/.test(e) ? e.toLowerCase() : fail("forwarder email"));
-    else if (k === "includeTrash" || k === "agentSync") s[k] = bool(v, k);
+    else if (k === "includeTrash" || k === "agentSync" || k === "sharedDefaults") s[k] = bool(v, k);
     else fail("unknown setting " + k);
   }
   return s;
@@ -148,9 +167,13 @@ function dataDir(env = process.env, repo = resolve(dirname(fileURLToPath(import.
   return dir;
 }
 var KEYS = Object.keys(DEFAULT_RULES);
+var TEXT = ["profile", "guidance", "scoringNotes"];
+var ADDED = KEYS.slice(KEYS.indexOf("strongScore"));
 var PAY = ["amount", "currency", "period", "flexible", "margin"];
 var HINTS = {
   remote: "any, from or none",
+  locationAliases: "- alias=place",
+  seniorityWords: "- word=level",
   workAuth: "countries where you need no visa sponsorship; off disables the rule",
   minPay: 'none, or one "- field: value" per line',
   boards: "- kind/slug Company, add [eu] for EU Lever boards"
@@ -179,7 +202,7 @@ function encBoard(b2) {
   return JSON.stringify(b2);
 }
 function encField(k, v) {
-  if (k === "profile" || k === "guidance") return encText(v);
+  if (TEXT.includes(k)) return encText(v);
   if (k === "minPay") return v ? Object.keys(v).map((f) => `- ${f}: ${v[f]}`).join("\n") : "none";
   if (k === "workAuth" && v === null) return "off";
   if (Array.isArray(v)) return v.map((x) => "- " + (k === "boards" ? encBoard(x) : enc(x))).join("\n");
@@ -187,7 +210,7 @@ function encField(k, v) {
 }
 function decField(k, s) {
   const d = DEFAULT_RULES[k];
-  if (k === "profile" || k === "guidance") return decText(s);
+  if (TEXT.includes(k)) return decText(s);
   if (k === "remote") return s;
   if (k === "minPay" && (s === "none" || s === "")) return null;
   if (k === "workAuth" && s === "off") return null;
@@ -229,6 +252,9 @@ function fromMarkdown(md) {
   }
   flush();
   if (!("workAuth" in out) && "titles" in out) out.workAuth = null;
+  if ("titles" in out) {
+    for (const k of ADDED) if (!(k in out)) out[k] = DEFAULT_RULES[k];
+  }
   const missing = KEYS.filter((k) => !(k in out));
   if (missing.length) fail2("missing sections " + missing.join(", "));
   return out;
@@ -328,8 +354,9 @@ var safeUrl = (v) => {
   return /^https?:\/\/[^\s"'<>\\`]+$/i.test(s) && s.length < 1e3 ? s : "";
 };
 var FX = { USD: 1, EUR: 1.1, GBP: 1.3, SGD: 0.75, INR: 0.012, AED: 0.272, THB: 0.029, CAD: 0.72, AUD: 0.66, CHF: 1.15, JPY: 67e-4, HKD: 0.128, SEK: 0.1, PLN: 0.26, MYR: 0.23, IDR: 62e-6, PHP: 0.017, BRL: 0.18, MXN: 0.055, DKK: 0.15, NOK: 0.095 };
+var rates = FX;
 var PER = { year: 1, month: 12, hour: 2080 };
-var yearlyUsd = (amount, currency, period) => FX[currency] ? amount * FX[currency] * PER[period] : null;
+var yearlyUsd = (amount, currency, period) => rates[currency] > 0 && typeof rates[currency] === "number" ? amount * rates[currency] * PER[period] : null;
 function makePay(min, max, currency, interval) {
   const lo = Number(min) || Number(max), hi = Number(max) || Number(min);
   if (!(lo > 0) || !currency) return void 0;

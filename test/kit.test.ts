@@ -1,3 +1,6 @@
+import { parseRates, parseShared, refresh, DEFAULTS_URL } from '../src/defaults';
+import { levelOf, tune } from '../src/match';
+import { FX, setRates, yearlyUsd } from '../src/text';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -41,6 +44,7 @@ function world(o: { model?: (r: Req) => Res; feed?: (r: Req) => Res | undefined;
     http: (reqs) => reqs.map((r) => {
       if (r.method) { w.calls++; assert.ok(JSON.parse(kv.get('ledger')!).usd > 0, 'reserved before call'); return (o.model || (() => reply()))(r); }
       const c = o.feed?.(r); if (c) return c;
+      if (/er-api|githubusercontent/.test(r.url)) return { status: 404, body: '' };
       const d = r.url.includes('/jobs/') ? feeds.detail : r.url.includes('greenhouse') ? feeds.greenhouse : r.url.includes('lever') ? feeds.lever : feeds.ashby;
       return { status: 200, body: JSON.stringify(d) };
     }),
@@ -182,7 +186,7 @@ test('failures: bad key, outage, cap, source, crash', () => {
 });
 
 test('checkpoint, lock, kill switch, agent watchdog, rules', () => {
-  const w = world({ settings: { agentSync: true }, feed: () => { w.t += 5 * 60e3; return undefined; } });
+  const w = world({ settings: { agentSync: true }, feed: (q) => { if (/greenhouse|lever|ashby/.test(q.url)) w.t += 5 * 60e3; return undefined; } });
   w.env.set('lease', { id: 'other', until: w.t + 1000 }); assert.equal(w.kit.tick(), 'busy'); w.env.set('lease', null);
   assert.equal(w.kit.tick(), 'checkpoint'); assert.equal(w.calls, 0);
   assert.equal(w.kit.tick(), 'done'); assert.equal(w.sent.length, 0);
@@ -374,4 +378,38 @@ test('rescore and legacy rules', () => {
   w.kit.rescore(); assert.equal(w.calls, 7);
   const live = world({ shadow: false }); live.kit.tick();
   assert.throws(() => live.kit.rescore(), /No recent jobs/);
+});
+
+test('live rates with cache and fallback', () => {
+  const body = (k = 1) => JSON.stringify({ result: 'success', base_code: 'USD', rates: Object.fromEntries(Object.entries(FX).map(([c, v]) => [c, c === 'USD' ? 1 : k / v])) });
+  const http = (b: string) => (reqs: { url: string }[]) => reqs.map(() => ({ status: 200, body: b }));
+  const c = refresh(null, http(body(1.1)), 0, true);
+  assert.ok(Math.abs(c.rates!.AED - FX.AED / 1.1) < 0.001); assert.equal(c.shared, undefined);
+  assert.equal(refresh(c, () => { throw new Error('cached'); }, 1000, true), c);
+  assert.throws(() => parseRates(body(5)));
+  assert.deepEqual(refresh(c, http(body(5)), 2 * 864e5, true).rates, c.rates);
+  assert.equal(refresh(null, () => { throw new Error('down'); }, 0, true).rates, undefined);
+  setRates(c.rates); assert.ok(yearlyUsd(100, 'AED', 'year')! < 100 * FX.AED); setRates();
+});
+
+test('shared defaults and tuning rules', () => {
+  assert.ok(parseShared(readFileSync('defaults.json', 'utf8')).boards.length > 10);
+  assert.throws(() => parseShared('{"schema":1,"visaRefusals":["we are looking for"]}'));
+  assert.throws(() => parseShared('{"schema":1,"boards":[{"kind":"lever","slug":"../x"}]}'));
+  assert.throws(() => parseRules({ ...RULES, okayScore: 90 }));
+  assert.throws(() => parseRules({ ...RULES, seniorityWords: ['guru=wizard'] }));
+  tune(['lx=lisbon'], ['guru=lead'], ['visas are off the table']);
+  assert.ok(evaluate(J({ location: 'LX' }), rules).ok); assert.equal(levelOf('Guru PM'), 4); assert.ok(refusesVisa('Sorry, visas are off the table'));
+  tune();
+  const r = parseRules({ ...RULES, strongScore: 90, okayScore: 70, scoringNotes: 'Favour B2B', maxStrong: 1, minBriefing: 0, maxWorthALook: 0 });
+  assert.equal(tierOf(85, undefined, r), 'Okay'); assert.match(buildPrompt(J(), r).system, /90\+ strong[\s\S]*Favour B2B/);
+  assert.equal(select([{ tier: 'Strong' }, { tier: 'Strong' }, { tier: 'Worth a look' }], r).picked.length, 1);
+  assert.deepEqual(fromMarkdown(toMarkdown(r)), r);
+  assert.equal(fromMarkdown(toMarkdown(r).split('\n## strongScore')[0]).strongScore, 80);
+  const shared = JSON.stringify({ schema: 1, boards: [{ kind: 'lever', slug: 'globex', company: 'Globex' }] });
+  const feed = (q: Req) => (q.url === DEFAULTS_URL ? { status: 200, body: shared } : undefined);
+  const w = world({ feed }); w.kit.setRules({ boards: [], useDirectory: true, strongScore: 90 }); w.kit.tick();
+  assert.equal(w.jobs().find((j) => j.job.company === 'Globex')!.tier, 'Okay');
+  const off = world({ feed, settings: { sharedDefaults: false } }); off.kit.setRules({ boards: [], useDirectory: true }); off.kit.tick();
+  assert.ok(off.env.get<any>('briefing').stats.sources > 3);
 });

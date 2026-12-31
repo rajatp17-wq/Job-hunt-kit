@@ -11,7 +11,7 @@ declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, Url
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
 const props = () => PropertiesService.getUserProperties();
-const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard'];
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults'];
 const CHUNK = 40000;
 
 let book: any;

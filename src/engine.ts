@@ -1,9 +1,10 @@
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
-import { dropVisa, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, visaFor, VISA_WORDS, type Tier } from './match';
+import { BUILTIN, refresh, type Cache } from './defaults';
+import { dropVisa, tune, evaluate, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, visaFor, VISA_WORDS, type Tier } from './match';
 import { blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
-import { clean, has, norm, payLabel, yearlyUsd } from './text';
+import { clean, has, norm, payLabel, setRates, yearlyUsd } from './text';
 import { Tracker, type Grid } from './tracker';
 
 export interface Env {
@@ -59,7 +60,16 @@ export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, 
   reason: r.reason, gaps: r.gaps || undefined, about: r.about || undefined, miss: r.miss, change: r.change });
 
 export class Kit {
+  private dir = DIRECTORY;
   constructor(public env: Env) {}
+  private prepare(rules: Rules) {
+    const on = this.settings().sharedDefaults !== false, old = this.env.get<Cache>('defaults');
+    const c = refresh(old, this.env.http, this.env.now(), on);
+    if (c !== old) this.env.set('defaults', c);
+    const d = (on && c.shared) || BUILTIN;
+    setRates(c.rates); this.dir = d.boards;
+    tune(d.locationAliases.concat(rules.locationAliases), d.seniorityWords.concat(rules.seniorityWords), d.visaRefusals);
+  }
   settings(): Settings { return { ...DEFAULT_SETTINGS, ...(this.env.get<Settings>('settings') || {}) }; }
   rulesLog(): RulesLog[] { return (this.env.get<RulesLog[]>('rules') || []).map(withDefaults); }
   rules(): RulesLog { const l = this.rulesLog(); return l[l.length - 1] || { v: 0, at: 0, rules: DEFAULT_RULES }; }
@@ -141,9 +151,10 @@ export class Kit {
   private newRun(preview = false): Run {
     const { v, rules } = this.rules();
     if (!v) throw new Error('No rules saved yet');
+    this.prepare(rules);
     const key = (b: Board) => b.kind + ':' + b.slug;
     const watch = this.env.get<string[]>('watch') || [];
-    const dir = rules.useDirectory ? DIRECTORY.filter((b) => !rules.boards.some((x) => key(x) === key(b))) : [];
+    const dir = rules.useDirectory ? this.dir.filter((b) => !rules.boards.some((x) => key(x) === key(b))) : [];
     const hot = dir.filter((b) => watch.indexOf(key(b)) >= 0);
     const rest = dir.filter((b) => hot.indexOf(b) < 0);
     const fit = (b: Board) => (b.tags || []).filter((t) => rules.keywords.some((k) => has(k, t) || has(t, k))).length;
@@ -160,19 +171,20 @@ export class Kit {
     if (run && run.day === day && run.phase === 'done') return 'idle';
     if (!run || run.day !== day) { run = this.newRun(); this.env.set('run', run); }
     const rules = (this.rulesLog().find((r) => r.v === run!.v) || this.rules()).rules;
+    this.prepare(rules);
     const jobs = this.env.loadJobs();
     const save = () => { this.env.saveJobs(jobs.filter((j) => j.dirty).map((j) => { delete j.dirty; return j; })); this.env.set('run', run); };
     const timeLeft = () => this.env.now() - t0 < SLICE && !this.stopped();
     this.work(run, rules, s, jobs, save, timeLeft);
     if (this.stopped()) { save(); return 'stopped'; }
     if (run.phase !== 'done') { save(); return 'checkpoint'; }
-    this.finish(run, s, jobs, save);
+    this.finish(run, s, jobs, save, rules);
     return 'done';
   }
 
   private work(run: Run, rules: Rules, s: Settings, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
     const now = this.env.now();
-    const known = rules.boards.concat(DIRECTORY);
+    const known = rules.boards.concat(this.dir);
     if (run.phase === 'alerts' || run.phase === 'scan') {
       let tracked: ReturnType<Tracker['jobs']> = [];
       try { tracked = this.tracker(s, true)?.jobs() || []; } catch (e) { if (run.phase === 'alerts') run.errors.push('Tracker unreadable: ' + clean((e as Error).message, 150)); }
@@ -342,10 +354,10 @@ export class Kit {
             const sc = parseScore(u.text);
             const full = !!r.job.description, visa = visaFor(r.job, rules);
             if (visa === 'none') { sc.gaps = dropVisa(sc.gaps); sc.reason = dropVisa(sc.reason) || 'Matches your search.'; if (VISA_WORDS.test(sc.violates)) sc.violates = ''; }
-            const score = full ? sc.score : Math.min(sc.score, 79);
+            const score = full ? sc.score : Math.min(sc.score, rules.strongScore - 1);
             const gaps = full ? sc.gaps : [sc.gaps, 'No full description found.'].filter(Boolean).join(' ');
             Object.assign(r, { state: 'scored', score, reason: sc.violates ? 'Excluded: ' + sc.violates : sc.reason, gaps,
-              about: full ? blurb(sc.about, r.job.company) : '', tier: sc.violates ? null : tierOf(score, r.miss), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
+              about: full ? blurb(sc.about, r.job.company) : '', tier: sc.violates ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
             r.job.description = undefined;
             run.stats.scored++; okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
@@ -368,7 +380,7 @@ export class Kit {
 
   private decisions() { return this.env.get<Record<string, Decision>>('decisions') || {}; }
 
-  private brief(run: Run, s: Settings, jobs: Rec[]): Briefing {
+  private brief(run: Run, s: Settings, jobs: Rec[], rules: Rules): Briefing {
     const dec = this.decisions(), now = this.env.now();
     const open = jobs.filter((r) => {
       if (r.state !== 'scored' || !r.tier) return false;
@@ -376,7 +388,7 @@ export class Kit {
       if (d) return d.action === 'later' && (d.until || 0) <= now;
       return !r.shown && age(r, now) < 7 * DAY;
     });
-    const { picked, more } = select(open);
+    const { picked, more } = select(open, rules);
     const queued = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
     run.stats.queued = queued.length;
     run.stats.usd = Math.round(run.stats.usd * 10000) / 10000;
@@ -386,8 +398,8 @@ export class Kit {
       rejected: run.preview ? jobs.filter((r) => r.state === 'scored' && !r.tier).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5).map(item) : undefined, cap: run.cap, modelError: run.modelError ? FIX[run.modelError] : undefined };
   }
 
-  private finish(run: Run, s: Settings, jobs: Rec[], save: () => void) {
-    const b = this.brief(run, s, jobs);
+  private finish(run: Run, s: Settings, jobs: Rec[], save: () => void, rules: Rules) {
+    const b = this.brief(run, s, jobs, rules);
     const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
     try {
       this.env.mutex(() => this.tracker(this.settings())?.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
@@ -398,7 +410,7 @@ export class Kit {
     this.env.mutex(() => { const d = this.decisions(); let ch = false; for (const k of refs) if (d[k]?.action === 'later') { delete d[k]; ch = true; } if (ch) this.env.set('decisions', d); });
 
     const watch = this.env.get<string[]>('watch') || [];
-    for (const r of picked) { const bd = DIRECTORY.find((x) => x.company === r.job.company && x.kind === r.job.source); if (bd && watch.indexOf(bd.kind + ':' + bd.slug) < 0) watch.push(bd.kind + ':' + bd.slug); }
+    for (const r of picked) { const bd = this.dir.find((x) => x.company === r.job.company && x.kind === r.job.source); if (bd && watch.indexOf(bd.kind + ':' + bd.slug) < 0) watch.push(bd.kind + ':' + bd.slug); }
     this.env.set('watch', watch);
 
     const hist = (this.env.get<any[]>('history') || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: b.stats.scored, picked: b.picked.length, usd: b.stats.usd, cap: b.cap, queued: b.stats.queued }).slice(-30);
@@ -427,7 +439,7 @@ export class Kit {
       const old = this.env.loadJobs().map((r) => ({ ...r, state: r.state === 'queued' ? 'expired' as const : r.state, shown: r.shown || 'x' }));
       const jobs = old.slice();
       this.work(run, this.rules().rules, s, jobs, () => {}, () => this.env.now() - t0 < 3 * MIN && !this.stopped());
-      const b = this.brief(run, s, jobs.slice(old.length));
+      const b = this.brief(run, s, jobs.slice(old.length), this.rules().rules);
       this.env.set('preview', b);
       return b;
     });
@@ -441,7 +453,7 @@ export class Kit {
       const cur = this.env.get<Run>('run'), now = this.env.now();
       if (cur && cur.day === this.today().day && cur.phase !== 'done') return cur.rescore ? this.advance() : 'busy';
       const run = this.newRun(), rules = this.rules().rules, dec = this.decisions(), shadow = this.settings().shadow !== false;
-      const known = rules.boards.concat(DIRECTORY), jobs = this.env.loadJobs();
+      const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
       const pick = jobs.filter((r) => r.state !== 'queued' && !dec[r.ref] && r.reason !== 'closed' && now - r.seen < 7 * DAY && (!r.shown || (r.shadowShown ?? shadow)));
       if (!pick.length) throw new Error('No recent jobs to rescore');
       for (const r of pick) {

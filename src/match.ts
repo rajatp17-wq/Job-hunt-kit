@@ -1,9 +1,17 @@
-import { LEVELS, type Job, type Rules } from './config';
+import { DEFAULT_RULES, LEVELS, pair, type Job, type Rules } from './config';
 import { has, linkKey, norm, yearlyUsd } from './text';
 
 const ALIAS: Record<string, string> = { bangalore: 'bengaluru', gurgaon: 'gurugram', bombay: 'mumbai', 'new delhi': 'delhi', uk: 'united kingdom', england: 'united kingdom', 'united states of america': 'united states', usa: 'united states', us: 'united states', uae: 'united arab emirates', holland: 'netherlands', nyc: 'new york', 'czech republic': 'czechia' };
+let extra = { alias: {} as Record<string, string>, levels: [] as [string, number][], refusals: [] as string[] };
+/** Applies shared and user additions for the current run. Later entries win. */
+export function tune(aliases: string[] = [], levels: string[] = [], refusals: string[] = []) {
+  extra = { alias: {}, levels: [], refusals: refusals.map((s) => s.toLowerCase()) };
+  for (const s of aliases) { const p = pair(s); if (p && norm(p[0]) && norm(p[1])) extra.alias[norm(p[0])] = norm(p[1]); }
+  for (const s of levels) { const p = pair(s); if (p && norm(p[0])) extra.levels.unshift([norm(p[0]), LEVELS.indexOf(p[1])]); }
+}
 const canon = (s: string) => {
   let t = ' ' + norm(s) + ' ';
+  for (const k in extra.alias) t = t.split(` ${k} `).join(` ${extra.alias[k]} `);
   for (const k in ALIAS) t = t.split(` ${k} `).join(` ${ALIAS[k]} `);
   return t.trim();
 };
@@ -76,7 +84,7 @@ const REFUSAL = [
   `\\bwithout\\s+(the\\s+)?(need\\s+(for|of)\\s+|requiring\\s+|needing\\s+)?(current\\s+or\\s+future\\s+)?(company\\s+)?${SP}`,
   `\\bnot\\s+eligible\\s+for\\s+${SP}`,
 ].map((s) => new RegExp(s));
-export const refusesVisa = (text = '') => { const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '); const u = t.replace(/with or without/g, ''); return REFUSAL.some((re) => re.test(u)); };
+export const refusesVisa = (text = '') => { const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' '); const u = t.replace(/with or without/g, ''); return REFUSAL.some((re) => re.test(u)) || extra.refusals.some((p) => u.indexOf(p) >= 0); };
 export const VISA_WORDS = /sponsor|\bvisas?\b|work (permit|authori[sz]ation|rights|eligibility)|right to work|authori[sz]ed to work/i;
 export const dropVisa = (s: string) => (VISA_WORDS.test(s) ? s.replace(/([.!?])\s+/g, '$1\n').split(/;\s*|\n/).filter((c) => !VISA_WORDS.test(c)).join(' ').trim() : s);
 
@@ -88,6 +96,7 @@ export function titleMatches(title: string, r: Rules) {
 
 export function levelOf(title: string): number {
   const t = titleNorm(title);
+  for (const [w, n] of extra.levels) if (word(t, titleNorm(w))) return n;
   const tests: [number, RegExp][] = [[0, /\bintern(ship)?\b/], [6, /\b(vp|vice president|chief|cpo|cto|svp|evp)\b/], [5, /\b(director|head of)\b/],
     [4, /\b(lead|principal|staff|group)\b/], [3, /\b(senior|iii)\b/], [1, /\b(junior|associate|entry|graduate|apm)\b/]];
   for (const [n, re] of tests) if (re.test(t)) return n;
@@ -168,16 +177,16 @@ export function sameJob(a: Ident, b: Ident): boolean {
 
 // ---- tiers and selection ----
 export type Tier = 'Strong' | 'Okay' | 'Worth a look';
-export function tierOf(score: number, miss?: string): Tier | null {
-  if (miss) return score >= 80 ? 'Worth a look' : null;
-  return score >= 80 ? 'Strong' : score >= 60 ? 'Okay' : null;
+export function tierOf(score: number, miss?: string, r: Rules = DEFAULT_RULES): Tier | null {
+  if (miss) return score >= r.strongScore ? 'Worth a look' : null;
+  return score >= r.strongScore ? 'Strong' : score >= r.okayScore ? 'Okay' : null;
 }
-export function select<T extends { tier?: Tier | null; score?: number }>(all: T[]) {
+export function select<T extends { tier?: Tier | null; score?: number }>(all: T[], r: Rules = DEFAULT_RULES) {
   const by = (t: Tier) => all.filter((x) => x.tier === t).sort((a, b) => (b.score || 0) - (a.score || 0));
   const strong = by('Strong'), okay = by('Okay'), look = by('Worth a look');
-  const main = strong.slice(0, 10);
-  if (main.length < 5) main.push(...okay.slice(0, 5 - main.length));
-  const picked = main.concat(look.slice(0, 2));
+  const main = strong.slice(0, r.maxStrong);
+  if (main.length < r.minBriefing) main.push(...okay.slice(0, r.minBriefing - main.length));
+  const picked = main.concat(look.slice(0, r.maxWorthALook));
   return { picked, more: strong.concat(okay, look).filter((x) => picked.indexOf(x) < 0) };
 }
 
