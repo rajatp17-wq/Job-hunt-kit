@@ -11,7 +11,7 @@ import { clean, clip, has, norm } from './text';
 export const MAX_IN = 4300, MAX_OUT = 1300;
 /** Planning ceilings for reasoning tokens. max_output_tokens does not cap them. Not measurements. */
 export const REASONING_TOKENS: Record<string, number> = { low: 800, medium: 2500, high: 6000, xhigh: 12000, 'tier-low': 800, 'tier-high': 800 };
-export interface Usage { text: string; cost: number; model?: string } // model: set when the company picks it
+export interface Usage { text: string; cost: number; model?: string; end?: string } // model: set when the company picks it. end: why the answer stopped, in the company's word
 
 export interface Provider {
   name: string; label: string; keyLike: RegExp; keyUrl: string; model: string; effort: string; inPrice: number; outPrice: number; // USD per million tokens
@@ -21,6 +21,8 @@ export interface Provider {
   estimated?: boolean;
   /** Hard limit on reasoning plus answer tokens, for companies whose limit covers both. */
   maxOut?: number;
+  /** The same model with less or no thinking. Used once when an answer is cut off or blank, because thinking can use up the whole limit. */
+  brief?: Provider;
   request(key: string, system: string, user: string): Req;
   parse(body: string): Usage;
   /** Web search for the full posting behind an alert, for companies that offer one. */
@@ -99,6 +101,8 @@ const sorter = (credit: RegExp, auth: (status: number, body: string) => boolean)
   status >= 400 && status < 500 && (status === 402 || credit.test(body)) ? 'credit' : auth(status, body) ? 'auth' : TRIES(status) ? 'retry' : 'fatal';
 const spent = (p: Provider, i: unknown, o: unknown) => (typeof i === 'number' && typeof o === 'number' ? price(p, i, o) : NaN);
 
+/** Adds the second try, with thinking turned down to `low`. */
+const briefer = (c: Choice, make: (c: Choice) => Provider, p: Provider, low = 'low'): Provider => (c.effort === low || c.effort === 'none' ? p : { ...p, brief: make({ ...c, effort: low }) });
 const claudeModel = (c: Choice): Provider => { const p: Provider = {
   name: 'claude', label: 'Claude', keyLike: /^sk-ant-/, keyUrl: 'https://platform.claude.com/settings/keys', pay: 'Under billing, buy about $10 of credit. Leave auto-reload off.',
   model: c.model, effort: c.effort, inPrice: c.inPrice, outPrice: c.outPrice, estimated: true, maxOut: ROOM,
@@ -110,7 +114,7 @@ const claudeModel = (c: Choice): Provider => { const p: Provider = {
   parse(body) {
     const d = JSON.parse(body), u = d.usage || {};
     const text = d.stop_reason === 'end_turn' ? (d.content || []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('') : '';
-    return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+    return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: d.stop_reason };
   },
   find: claudeFinder,
   classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403),
@@ -127,7 +131,7 @@ const openaiModel = (c: Choice): Provider => { const p: Provider = {
   parse(body) {
     const d = JSON.parse(body), u = d.usage || {};
     const text = (d.output || []).filter((o: any) => o.type === 'message').reduce((a: string, o: any) => a + (o.content || []).filter((c: any) => c.type === 'output_text').map((c: any) => c.text).join(''), '');
-    return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+    return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: d.incomplete_details?.reason };
   },
   find: openaiFinder,
   // A plain rate limit also mentions billing in its text, so only the codes count.
@@ -144,7 +148,7 @@ const geminiModel = (c: Choice): Provider => { const p: Provider = {
   parse(body) {
     const d = JSON.parse(body), u = d.usageMetadata || {};
     const text = (d.candidates?.[0]?.content?.parts || []).filter((c: any) => !c.thought && typeof c.text === 'string').map((c: any) => c.text).join('');
-    return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+    return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)), end: d.candidates?.[0]?.finishReason };
   },
   find: geminiFinder,
   // A short burst limit clears by itself. A used-up day or balance does not.
@@ -160,7 +164,7 @@ const chatModel = (base: Pick<Provider, 'name' | 'label' | 'keyLike' | 'keyUrl' 
     }),
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {}, m = d.choices?.[0];
-      return { text: m && m.finish_reason !== 'length' && typeof m.message?.content === 'string' ? m.message.content : '', cost: spent(p, u.prompt_tokens, u.completion_tokens) };
+      return { text: m && m.finish_reason !== 'length' && typeof m.message?.content === 'string' ? m.message.content : '', cost: spent(p, u.prompt_tokens, u.completion_tokens), end: m?.finish_reason };
     },
     classify: sorter(/insufficient.{0,3}(balance|quota|credit)/i, (s) => s === 401 || s === 403),
   };
@@ -173,8 +177,8 @@ const openrouterModel = (c: Choice): Provider => {
   const parse = p.parse;
   return { ...p, estimated: false, parse(body) { const d = JSON.parse(body); return { ...parse(body), cost: typeof d.usage?.cost === 'number' ? d.usage.cost : NaN, model: clean(String(d.model || ''), 80) || undefined }; } };
 };
-const deepseekModel = (c: Choice) => chatModel({ name: 'deepseek', label: 'DeepSeek', find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: 'https://platform.deepseek.com/api_keys', pay: 'Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job.' },
-  'https://api.deepseek.com', c, { reasoning_effort: c.effort });
+const deepseekModel = (c: Choice): Provider => briefer(c, deepseekModel, chatModel({ name: 'deepseek', label: 'DeepSeek', find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: 'https://platform.deepseek.com/api_keys', pay: 'Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job.' },
+  'https://api.deepseek.com', c, { reasoning_effort: c.effort }), 'none');
 
 /** An AI the kit does not know: its address, model and prices come from the user. */
 export interface Custom { url: string; model: string; inPrice: number; outPrice: number; guess?: boolean; strong?: string }
@@ -223,7 +227,7 @@ export const autoChoice = (p: string, role: Role): Choice | undefined => {
 export const STRONG: Record<string, string> = { grok: 'grok-4.7:low', claude: 'claude-opus-5-6:low', openai: 'gpt-6.2-sol:low', deepseek: 'deepseek-v4-pro:low', gemini: 'gemini-4-neon:low', openrouter: 'openrouter/auto:tier-high' };
 /** The price of an unlisted stronger model is not known, so it is planned on the safe side. */
 export const otherStrong = (c: Custom) => otherModel({ url: c.url, model: c.strong!, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
-const MAKE: Record<string, (c: Choice) => Provider> = { openrouter: openrouterModel, grok: (c) => (RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c)), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
+const MAKE: Record<string, (c: Choice) => Provider> = { openrouter: openrouterModel, grok: (c) => (RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c)), claude: (c) => briefer(c, claudeModel, claudeModel(c)), openai: (c) => briefer(c, openaiModel, openaiModel(c)), gemini: (c) => briefer(c, geminiModel, geminiModel(c)), deepseek: deepseekModel };
 /** A choice by "model" or "model:thinking level". */
 export const choiceOf = (p: string, id?: string): Choice | undefined => {
   const l = choicesFor(p), same = l.find((c) => c.id === id); if (same || !id) return same;
@@ -282,7 +286,8 @@ Preferences: ${r.guidance || 'none'}`.slice(0, 4000);
   while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
   return { system, user: head + '\n' + d };
 }
-export const maxCost = (p: Provider, q: { system: string; user: string }) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1000 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+/** The most one score can cost, with the second try. */
+export const maxCost = (p: Provider, q: { system: string; user: string }): number => (p.brief ? maxCost(p.brief, q) : 0) + price(p, estTokens(q.system + q.user) + (p.maxOut ? 1000 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
 
 export interface Must { need: string; quote: string; proof: string; match: string }
 export interface Score extends Findings { musts: Must[]; prefQuote?: string; domain: number; work: number; reqs: number; pref: number; reason: string; gaps: string; about: string; domainQuote: string; workQuote: string }

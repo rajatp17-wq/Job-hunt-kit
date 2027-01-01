@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build a0a1265
+// Job kit 0.3.0, build 2b3fac7
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -2663,6 +2663,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var TRIES = (status) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
   var sorter = (credit, auth) => ({ status, body: body2 }) => status >= 400 && status < 500 && (status === 402 || credit.test(body2)) ? "credit" : auth(status, body2) ? "auth" : TRIES(status) ? "retry" : "fatal";
   var spent = (p, i, o) => typeof i === "number" && typeof o === "number" ? price(p, i, o) : NaN;
+  var briefer = (c, make, p, low = "low") => c.effort === low || c.effort === "none" ? p : { ...p, brief: make({ ...c, effort: low }) };
   var claudeModel = (c) => {
     const p = {
       name: "claude",
@@ -2691,7 +2692,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
       parse(body2) {
         const d = JSON.parse(body2), u = d.usage || {};
         const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c2) => c2.type === "text").map((c2) => c2.text).join("") : "";
-        return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+        return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: d.stop_reason };
       },
       find: claudeFinder,
       classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
@@ -2725,9 +2726,10 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
         })
       }),
       parse(body2) {
+        var _a;
         const d = JSON.parse(body2), u = d.usage || {};
         const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c2) => c2.type === "output_text").map((c2) => c2.text).join(""), "");
-        return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+        return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: (_a = d.incomplete_details) == null ? void 0 : _a.reason };
       },
       find: openaiFinder,
       // A plain rate limit also mentions billing in its text, so only the codes count.
@@ -2759,10 +2761,10 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
         })
       }),
       parse(body2) {
-        var _a, _b, _c;
+        var _a, _b, _c, _d, _e;
         const d = JSON.parse(body2), u = d.usageMetadata || {};
         const text = (((_c = (_b = (_a = d.candidates) == null ? void 0 : _a[0]) == null ? void 0 : _b.content) == null ? void 0 : _c.parts) || []).filter((c2) => !c2.thought && typeof c2.text === "string").map((c2) => c2.text).join("");
-        return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+        return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)), end: (_e = (_d = d.candidates) == null ? void 0 : _d[0]) == null ? void 0 : _e.finishReason };
       },
       find: geminiFinder,
       // A short burst limit clears by itself. A used-up day or balance does not.
@@ -2796,7 +2798,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
       parse(body2) {
         var _a, _b;
         const d = JSON.parse(body2), u = d.usage || {}, m = (_a = d.choices) == null ? void 0 : _a[0];
-        return { text: m && m.finish_reason !== "length" && typeof ((_b = m.message) == null ? void 0 : _b.content) === "string" ? m.message.content : "", cost: spent(p, u.prompt_tokens, u.completion_tokens) };
+        return { text: m && m.finish_reason !== "length" && typeof ((_b = m.message) == null ? void 0 : _b.content) === "string" ? m.message.content : "", cost: spent(p, u.prompt_tokens, u.completion_tokens), end: m == null ? void 0 : m.finish_reason };
       },
       classify: sorter(/insufficient.{0,3}(balance|quota|credit)/i, (s) => s === 401 || s === 403)
     };
@@ -2816,12 +2818,12 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
       return { ...parse2(body2), cost: typeof ((_a = d.usage) == null ? void 0 : _a.cost) === "number" ? d.usage.cost : NaN, model: clean(String(d.model || ""), 80) || void 0 };
     } };
   };
-  var deepseekModel = (c) => chatModel(
+  var deepseekModel = (c) => briefer(c, deepseekModel, chatModel(
     { name: "deepseek", label: "DeepSeek", find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: "https://platform.deepseek.com/api_keys", pay: "Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job." },
     "https://api.deepseek.com",
     c,
     { reasoning_effort: c.effort }
-  );
+  ), "none");
   var UNKNOWN_IN = 5;
   var UNKNOWN_OUT = 25;
   var otherModel = (c) => chatModel({ name: "other", label: "Other AI", keyLike: /^(?!)/, keyUrl: "", pay: "" }, c.url, { ...c, effort: "" });
@@ -2874,7 +2876,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
   };
   var STRONG2 = { grok: "grok-4.7:low", claude: "claude-opus-5-6:low", openai: "gpt-6.2-sol:low", deepseek: "deepseek-v4-pro:low", gemini: "gemini-4-neon:low", openrouter: "openrouter/auto:tier-high" };
   var otherStrong = (c) => otherModel({ url: c.url, model: c.strong, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
-  var MAKE = { openrouter: openrouterModel, grok: (c) => RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
+  var MAKE = { openrouter: openrouterModel, grok: (c) => RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c), claude: (c) => briefer(c, claudeModel, claudeModel(c)), openai: (c) => briefer(c, openaiModel, openaiModel(c)), gemini: (c) => briefer(c, geminiModel, geminiModel(c)), deepseek: deepseekModel };
   var choiceOf = (p, id) => {
     const l = choicesFor(p), same3 = l.find((c2) => c2.id === id);
     if (same3 || !id) return same3;
@@ -2934,7 +2936,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
     while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
     return { system, user: head + "\n" + d };
   }
-  var maxCost = (p, q) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+  var maxCost = (p, q) => (p.brief ? maxCost(p.brief, q) : 0) + price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
   var str2 = (v, max = 200) => typeof v === "string" ? clean(v, max) : "";
   var DOMAIN = { core: 4, close: 3, adjacent: 2, weak: 1, unrelated: 0 };
   var WORK = { same: 4, most: 3, some: 2, general: 1, different: 0 };
@@ -3513,10 +3515,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
   });
   function testText(t, cap = "") {
     const side = (way, at) => {
-      const l = t.rows.filter((r) => r[way] !== null && r.strong !== null);
-      return { n: l.length, same: l.filter((r) => r.ok[at] === r.ok[2]).length, gap: l.length ? Math.round(l.reduce((a2, r) => a2 + Math.abs(r[way] - r.strong), 0) / l.length) : 0 };
+      const l = t.rows.filter((r) => r[way] !== null && r.strong !== null), near = l.filter((r) => {
+        var _a, _b;
+        return ![(_a = r.note) == null ? void 0 : _a[at], (_b = r.note) == null ? void 0 : _b[2]].some((x) => /^excluded/.test(x || ""));
+      });
+      return { n: l.length, same: l.filter((r) => r.ok[at] === r.ok[2]).length, gap: near.length ? Math.round(near.reduce((a2, r) => a2 + Math.abs(r[way] - r.strong), 0) / near.length) : 0 };
     };
-    const b2 = side("before", 0), a = side("after", 1), end = (cap ? " Stopped early: a spending or call limit was reached." : "") + (t.skipped ? ` ${t.skipped} job(s) were left out, mostly because their page could not be read.` : "");
+    const none = t.rows.reduce((x, r) => x + [r.before, r.after, r.strong].filter((v, i) => {
+      var _a;
+      return v === null && !!((_a = r.note) == null ? void 0 : _a[i]);
+    }).length, 0);
+    const b2 = side("before", 0), a = side("after", 1), end = (none ? ` ${none} answer(s) are missing, with the cause in the table.` : "") + (cap ? " Stopped early: a spending or call limit was reached." : "") + (t.skipped ? ` ${t.skipped} job(s) were left out, mostly because their page could not be read.` : "");
     if (!t.rows.length) return "No job could be tested." + end;
     if (!a.n || !b2.n) return `${t.rows.length} jobs scored, but without a strong model there is nothing to compare them with.` + end;
     return `Same decision as the strong model: ${b2.same} of ${b2.n} jobs with the old questions, ${a.same} of ${a.n} with the new ones. Average difference in points: ${b2.gap} before, ${a.gap} now.` + end;
@@ -3776,6 +3785,34 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return this.keyViews().map((k, i, l) => `${l.length > 1 ? ROLES[i] + ": " : ""}${k.label} ${k.mask}, ${k.modelName} ${k.problem ? "- " + k.problem : k.ok ? `- works. Last used or checked ${this.clock(k.ok)}` : "- saved"}`).join(". ") || "Missing";
     }
     /** Scores one made-up job with a key. Returns '' when it works, else a short code. */
+    /** Sends the questions. An answer that is cut off or blank gets one more try with less thinking. The cost covers both. */
+    ask(l) {
+      const send = (x, ps) => {
+        const out = this.env.http(x.map((c, i) => ps[i].request(c.key, c.q.system, c.q.user)));
+        return x.map((_, i) => {
+          const res = out[i] || { status: 0, body: "" };
+          if (res.status === 200) try {
+            return { ...res, u: ps[i].parse(res.body) };
+          } catch {
+          }
+          return { ...res };
+        });
+      };
+      const fine = (a) => {
+        try {
+          parseScore(a.u.text);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const all = send(l, l.map((c) => c.p)), again = l.map((_, i) => i).filter((i) => all[i].u && l[i].p.brief && !fine(all[i]));
+      if (again.length) send(again.map((i) => l[i]), again.map((i) => l[i].p.brief)).forEach((b2, n) => {
+        const i = again[n], a = all[i], p = l[i].p, ok = !!b2.u && fine(b2), cost = a.u.cost + (b2.u ? b2.u.cost : b2.status >= 400 && b2.status < 500 ? 0 : maxCost(p.brief, l[i].q));
+        all[i] = { ...a, u: ok ? { ...b2.u, cost, model: `${b2.u.model || p.model}, ${/^(none|)$/.test(p.brief.effort) ? "no" : "less"} thinking` } : { ...a.u, cost } };
+      });
+      return all;
+    }
     tryKey(k, p = this.ai(k)) {
       const q = buildPrompt(SAMPLE_JOB, SAMPLE_RULES), cost = maxCost(p, q);
       const cap = this.env.mutex(() => {
@@ -3787,10 +3824,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         return c;
       });
       if (cap) return "cap";
-      const res = this.env.http([p.request(k.key, q.system, q.user)])[0] || { status: 0, body: "" };
+      const res = this.ask([{ p, key: k.key, q }])[0];
       let bad = res.status === 200 ? "" : p.classify(res), actual = res.status >= 400 && res.status < 500 ? 0 : cost;
       if (!bad) try {
-        const u = p.parse(res.body);
+        const u = res.u;
         if (isFinite(u.cost)) actual = u.cost;
         parseScore(u.text);
       } catch {
@@ -4024,10 +4061,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       });
       if (cap) return "cap";
       let back = 0, out = "";
-      this.env.http(qs.map((q) => p.request(k.key, q.system, q.user))).forEach((res, i) => {
+      this.ask(qs.map((q) => ({ p, key: k.key, q }))).forEach((res, i) => {
         let actual = res.status >= 400 && res.status < 500 ? 0 : costs[i];
         if (res.status === 200) try {
-          const u = p.parse(res.body);
+          const u = res.u;
           if (isFinite(u.cost)) actual = u.cost;
           const f = applyFindings(parseScore(u.text), SAMPLE_RULES, TRIAL[i].job);
           if ((!f.out && f.score >= SAMPLE_RULES.okayScore) !== TRIAL[i].fits) out = "no";
@@ -5413,15 +5450,15 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           continue;
         }
         this.env.set("ledger", l);
-        const results = this.env.http(calls.map((c) => p.request(k.key, c.q.system, c.q.user)));
+        const results = this.ask(calls.map((c) => ({ p, key: k.key, q: c.q })));
         let okCount = 0, retry = false, trip = "";
         calls.forEach((c, i) => {
-          const res = results[i] || { status: 0, body: "" }, r = c.r;
+          const res = results[i], r = c.r;
           r.dirty = true;
           let actual = c.cost;
           if (res.status === 200) {
             try {
-              const u = p.parse(res.body);
+              const u = res.u;
               if (isFinite(u.cost)) actual = u.cost;
               this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model);
               okCount++;
@@ -5546,12 +5583,12 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           continue;
         }
         this.env.set("ledger", l);
-        const results = this.env.http(calls.map((c) => p.request(k.key, c.q.system, c.q.user)));
+        const results = this.ask(calls.map((c) => ({ p, key: k.key, q: c.q })));
         calls.forEach((c, i) => {
-          const res = results[i] || { status: 0, body: "" }, r = c.r;
+          const res = results[i], r = c.r;
           let actual = res.status >= 400 && res.status < 500 ? 0 : c.cost, done = false;
           if (res.status === 200) try {
-            const u = p.parse(res.body);
+            const u = res.u;
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text), first = { by: r.by, model: r.model, score: r.score };
             this.apply(run, r, k, p, sc, rules, past.length > 0, true, u.model);
@@ -5586,10 +5623,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         if (cap) return false;
         run.calls++;
         this.env.set("ledger", l);
-        const res = this.env.http([p.request(k.key, c.q.system, c.q.user)])[0] || { status: 0, body: "" };
+        const res = this.ask([{ p, key: k.key, q: c.q }])[0];
         let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
         if (res.status === 200) try {
-          const u = p.parse(res.body);
+          const u = res.u;
           if (isFinite(u.cost)) actual = u.cost;
           this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model);
         } catch {
@@ -5622,12 +5659,12 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (!list5.length) return;
       this.env.set("ledger", l);
       let [same3, total] = b2.cmp || [0, 0], bad = "";
-      const results = this.env.http(list5.map(({ c }) => p.request(b2.key, c.q.system, c.q.user)));
+      const results = this.ask(list5.map(({ c }) => ({ p, key: b2.key, q: c.q })));
       list5.forEach(({ c, cost }, i) => {
-        const res = results[i] || { status: 0, body: "" };
+        const res = results[i];
         let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
         if (res.status === 200) try {
-          const u = p.parse(res.body);
+          const u = res.u;
           if (isFinite(u.cost)) actual = u.cost;
           const f = applyFindings(parseScore(u.text), rules, c.job, c.r.miss, past.length > 0);
           total++;
@@ -5825,7 +5862,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (!v || !k || k.bad) throw new Error("Add a working AI key first");
       const jobs = this.env.loadJobs(), strong = this.judge(k), first = this.ai(k);
       if (start || !old) {
-        const refs = jobs.filter((r) => r.score !== void 0 && /^https:/.test(r.job.url)).sort((a, b2) => (b2.doneAt || 0) - (a.doneAt || 0)).slice(0, 60).map((r) => r.ref);
+        const refs = jobs.filter((r) => r.score !== void 0 && /^https:/.test(r.job.url)).sort((a, b2) => Number(/^Excluded/.test(a.reason || "")) - Number(/^Excluded/.test(b2.reason || "")) || (b2.doneAt || 0) - (a.doneAt || 0)).slice(0, 60).map((r) => r.ref);
         if (!refs.length) throw new Error("No scored jobs yet. Run the kit once, then test");
         const t2 = { at: now2, refs, rows: [], skipped: 0, usd: 0 };
         this.env.set("scoreTest", t2);
@@ -5850,7 +5887,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             t.skipped++;
             return;
           }
-          const row = { ref: r.ref, job: `${job2.company}: ${job2.title}`, url: job2.url, before: null, after: null, strong: null, ok: [false, false, false] };
+          const row = { ref: r.ref, job: `${job2.company}: ${job2.title}`, url: job2.url, before: null, after: null, strong: null, ok: [false, false, false], note: [] };
           const ways = [
             { way: "before", at: 0, key: k.key, p: first, q: buildPrompt(job2, rules, r.miss, past, true) },
             { way: "after", at: 1, key: k.key, p: first, q: buildPrompt(job2, rules, r.miss, past) },
@@ -5865,19 +5902,24 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         });
         this.env.set("ledger", l);
       });
-      const out = this.env.http(calls.map((c) => c.p.request(c.key, c.q.system, c.q.user)));
+      const out = this.ask(calls);
       let back = 0;
       calls.forEach((c, i) => {
+        var _a;
         const res = out[i] || { status: 0, body: "" };
         let actual = res.status >= 400 && res.status < 500 ? 0 : c.cost;
         if (res.status === 200) try {
-          const u = c.p.parse(res.body);
+          const u = res.u;
           if (isFinite(u.cost)) actual = u.cost;
           const f = applyFindings(parseScore(u.text), rules, c.job, c.miss, past.length > 0);
           c.row[c.way] = f.out ? 0 : f.score;
           c.row.ok[c.at] = !f.out && !!tierOf(f.score, c.miss, rules);
+          c.row.note[c.at] = (f.out ? `excluded: ${clip(f.out, 60)}` : "") + (/ thinking$/.test(u.model || "") ? " (second try, with less thinking)" : "");
         } catch {
+          const e = ((_a = res.u) == null ? void 0 : _a.end) || "";
+          c.row.note[c.at] = /length|max/i.test(e) ? "no answer: it ran out of room" : `no answer: unreadable reply${e ? ` (${clip(e, 30)})` : ""}`;
         }
+        else c.row.note[c.at] = res.status ? `no answer: error ${res.status}` : "no answer: it took too long";
         t.usd += actual;
         back += actual - c.cost;
       });
@@ -5898,14 +5940,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     testTable(t, first, strong) {
       var _a, _b;
-      const n = (x) => x === null ? "no answer" : String(x), y = (x) => x ? "yes" : "no";
+      const n = (x, note = "") => x === null ? note || "no answer" : /^excluded/.test(note) ? note : x + note, y = (x, v) => v === null ? "" : x ? "yes" : "no";
       (_b = (_a = this.env).testTab) == null ? void 0 : _b.call(_a, [
         [`Scoring test, ${this.clock(t.at)}`],
         [t.text || ""],
         [`Cost $${t.usd.toFixed(3)}. Your results were not changed.`],
         [],
         ["Job", `${first}, old questions`, `${first}, new questions`, strong || "No strong model", "Match, old", "Match, new", "Match, strong", "Link"],
-        ...t.rows.map((r) => [r.job, n(r.before), n(r.after), strong ? n(r.strong) : "", y(r.ok[0]), y(r.ok[1]), strong ? y(r.ok[2]) : "", r.url])
+        ...t.rows.map((r) => {
+          var _a2, _b2, _c;
+          return [r.job, n(r.before, (_a2 = r.note) == null ? void 0 : _a2[0]), n(r.after, (_b2 = r.note) == null ? void 0 : _b2[1]), strong ? n(r.strong, (_c = r.note) == null ? void 0 : _c[2]) : "", y(r.ok[0], r.before), y(r.ok[1], r.after), strong ? y(r.ok[2], r.strong) : "", r.url];
+        })
       ]);
     }
     /** Starts a full run now, continues one in progress, or retries one whose scoring paused. */
@@ -6767,7 +6812,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "a0a1265");
+    env.set("timerFor", "2b3fac7");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6841,7 +6886,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "a0a1265") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "2b3fac7") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
@@ -6864,7 +6909,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "a0a1265",
+        build: "2b3fac7",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),

@@ -1228,6 +1228,7 @@ var ROOM = 4e3;
 var TRIES = (status) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
 var sorter = (credit, auth) => ({ status, body }) => status >= 400 && status < 500 && (status === 402 || credit.test(body)) ? "credit" : auth(status, body) ? "auth" : TRIES(status) ? "retry" : "fatal";
 var spent = (p, i, o) => typeof i === "number" && typeof o === "number" ? price(p, i, o) : NaN;
+var briefer = (c, make, p, low = "low") => c.effort === low || c.effort === "none" ? p : { ...p, brief: make({ ...c, effort: low }) };
 var claudeModel = (c) => {
   const p = {
     name: "claude",
@@ -1256,7 +1257,7 @@ var claudeModel = (c) => {
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {};
       const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c2) => c2.type === "text").map((c2) => c2.text).join("") : "";
-      return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+      return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: d.stop_reason };
     },
     find: claudeFinder,
     classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
@@ -1292,7 +1293,7 @@ var openaiModel = (c) => {
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {};
       const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c2) => c2.type === "output_text").map((c2) => c2.text).join(""), "");
-      return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+      return { text, cost: spent(p, u.input_tokens, u.output_tokens), end: d.incomplete_details?.reason };
     },
     find: openaiFinder,
     // A plain rate limit also mentions billing in its text, so only the codes count.
@@ -1326,7 +1327,7 @@ var geminiModel = (c) => {
     parse(body) {
       const d = JSON.parse(body), u = d.usageMetadata || {};
       const text = (d.candidates?.[0]?.content?.parts || []).filter((c2) => !c2.thought && typeof c2.text === "string").map((c2) => c2.text).join("");
-      return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+      return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)), end: d.candidates?.[0]?.finishReason };
     },
     find: geminiFinder,
     // A short burst limit clears by itself. A used-up day or balance does not.
@@ -1359,7 +1360,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     }),
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {}, m = d.choices?.[0];
-      return { text: m && m.finish_reason !== "length" && typeof m.message?.content === "string" ? m.message.content : "", cost: spent(p, u.prompt_tokens, u.completion_tokens) };
+      return { text: m && m.finish_reason !== "length" && typeof m.message?.content === "string" ? m.message.content : "", cost: spent(p, u.prompt_tokens, u.completion_tokens), end: m?.finish_reason };
     },
     classify: sorter(/insufficient.{0,3}(balance|quota|credit)/i, (s) => s === 401 || s === 403)
   };
@@ -1378,12 +1379,12 @@ var openrouterModel = (c) => {
     return { ...parse2(body), cost: typeof d.usage?.cost === "number" ? d.usage.cost : NaN, model: clean(String(d.model || ""), 80) || void 0 };
   } };
 };
-var deepseekModel = (c) => chatModel(
+var deepseekModel = (c) => briefer(c, deepseekModel, chatModel(
   { name: "deepseek", label: "DeepSeek", find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: "https://platform.deepseek.com/api_keys", pay: "Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job." },
   "https://api.deepseek.com",
   c,
   { reasoning_effort: c.effort }
-);
+), "none");
 var UNKNOWN_IN = 5;
 var UNKNOWN_OUT = 25;
 var otherModel = (c) => chatModel({ name: "other", label: "Other AI", keyLike: /^(?!)/, keyUrl: "", pay: "" }, c.url, { ...c, effort: "" });
@@ -1453,7 +1454,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
   while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
   return { system, user: head + "\n" + d };
 }
-var maxCost = (p, q) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+var maxCost = (p, q) => (p.brief ? maxCost(p.brief, q) : 0) + price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
 var str2 = (v, max = 200) => typeof v === "string" ? clean(v, max) : "";
 var DOMAIN = { core: 4, close: 3, adjacent: 2, weak: 1, unrelated: 0 };
 var WORK = { same: 4, most: 3, some: 2, general: 1, different: 0 };
