@@ -273,6 +273,7 @@ test('a copied spreadsheet: tabs without permission, the key check, then it star
   // An AI chat fills in the sheet before the user has approved anything.
   cell('titles').v = 'product manager, product lead'; cell('locations').v = 'Europe'; cell('minPay').v = '90000 EUR per year'; cell('hour').v = '7:00'; cell('timeZone').v = 'Europe/Lisbon';
   ctx.onOpen(); assert.equal(cell('titles').v, 'product manager, product lead');
+  const gm = ctx.Gmail; ctx.Gmail = undefined; ctx.openKit(); assert.match(g.dialog, /permissions file/); ctx.Gmail = gm;
   ctx.openKit(); assert.match(g.dialog, /Save and test key/);
   let st = ctx.api('state'); assert.equal(st.rulesVersion, 1); assert.equal(st.hour, 7); assert.match(cell('_next').v, /paste your AI key/); assert.equal(book.getSheetByName('State').hidden, true); assert.equal(st.tracker.on, true); assert.equal(st.tracker.name, 'Applications tab');
   // A rejected key is not saved. A key without credit is, and says what to do.

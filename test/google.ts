@@ -41,7 +41,7 @@ export function google(o: { bound?: boolean; owner?: string; http?: (r: any) => 
     PropertiesService: { getUserProperties: () => ({ getProperty: (k: string) => g.store[k] ?? null, setProperty: (k: string, v: string) => { g.store[k] = String(v); }, deleteProperty: (k: string) => { delete g.store[k]; } }) },
     LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     SpreadsheetApp: { WrapStrategy: {}, flush() {}, getActiveSpreadsheet: () => book, openById: (id: string) => { if (!g.books[id]) throw new Error('not found'); return g.books[id]; }, newDataValidation: () => chain({}),
-      create: () => mkBook(('book' + Object.keys(g.books).length).padEnd(30, 'x')), getUi: () => ({ createMenu: () => menu, showModalDialog: (x: any) => { g.dialog = x.h; } }) },
+      create: () => mkBook(('book' + Object.keys(g.books).length).padEnd(30, 'x')), getUi: () => ({ createMenu: () => menu, alert: (m: string) => { g.dialog = m; }, showModalDialog: (x: any) => { g.dialog = x.h; } }) },
     Session: { getActiveUser: () => ({ getEmail: () => g.user }), getEffectiveUser: () => ({ getEmail: () => o.owner || 'owner@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
     Utilities: { formatDate: (d: Date, _z: string, f: string) => { const t = new Date(d).toISOString(); return /HH mm$/.test(f) ? t.slice(0, 16).replace(/[T:]/g, ' ') : t.slice(0, 16).replace('T', ' ').replace(':', ''); }, getUuid: () => crypto.randomUUID(), sleep() {},
       base64DecodeWebSafe: (s: string) => Buffer.from(s, 'base64url'), newBlob: (b: Buffer) => ({ getDataAsString: () => b.toString() }) },

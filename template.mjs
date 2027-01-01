@@ -1,4 +1,4 @@
-// Writes "template/Job kit.xlsx", a copy of the master file's tabs. An Excel file cannot carry the script, which is dist/Code.gs.
+// Writes "template/Job kit.xlsx", the tabs a new user starts from. An Excel file cannot carry the script, which is dist/Code.gs.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateRawSync, crc32 as zlibCrc } from 'node:zlib';
 

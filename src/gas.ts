@@ -396,6 +396,8 @@ export function onOpen() {
   if (spare) ss.deleteSheet(spare);
 }
 export function openKit() {
+  // The permissions file is a second paste, and easy to miss.
+  if (typeof Gmail === 'undefined') { SpreadsheetApp.getUi().alert('One step is missing: the permissions file. In Extensions > Apps Script, click the gear, tick Show "appsscript.json", then paste the second file from the setup guide over it and save.'); return; }
   guard();
   SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(PAGE).setWidth(780).setHeight(640), 'Job kit');
 }

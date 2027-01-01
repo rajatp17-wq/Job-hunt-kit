@@ -7,7 +7,7 @@ export { guideMarkdown };
 export const REVIEW_HEAD = ['Ref', 'Job', 'Company', 'Location', 'Link', 'Why it needs you', 'Your answer', 'Your reason (optional)', 'Or paste the job description (double-click the cell first)', 'Result'];
 export const WIDTHS = { settings: [220, 420, 420, 90], review: [60, 240, 140, 140, 220, 280, 120, 200, 260, 280], learn: [300, 300, 300, 120, 220, 60] };
 export const ANSWERS = ['Interested', 'Not for me'], CHOICES = ['Yes, do it', 'No', 'Undo'];
-/** The tabs of the master file, as data. The build writes them to template/Job kit.xlsx. */
+/** The tabs a new user starts from, as data. The build writes them to template/Job kit.xlsx. */
 export const tabs = () => {
   const apps = Object.keys(COLUMNS).map((k) => COLUMNS[k]), status = String.fromCharCode(65 + apps.indexOf('Status')), top = (i: number) => !i;
   return [

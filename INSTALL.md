@@ -7,18 +7,26 @@ Open an AI chat that is connected to your Gmail and Google Drive, such as Grok, 
 
 > Help me set up Job kit. Follow https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/AI-SETUP.md
 
-It finds the right Gmail, makes your copy of the sheet, drafts your settings from your CV, and asks only what it cannot work out. Two things are left for you, because no chat can do them:
-1. **Approve access.** In your sheet, choose **Job kit > Open Job kit** (right of Help). If Google says the app is not verified, choose **Advanced**, then continue. The script is your own copy and runs only in your account. Then open the menu again.
-2. **Paste your AI key** on the page that opens. It is tested by scoring a made-up job, and a key that is rejected is not saved.
-
-Then the kit tests six things by itself: the key, LinkedIn alerts, company job pages, the tracker, a test email and the timer. Once the key, the email and the timer pass, daily runs start and the first full run begins. Problems with the other three are shown, but do not hold it back.
+It finds the right Gmail, makes the sheet, drafts your settings from your CV, and asks only what it cannot work out. It then walks you through the three steps no chat can do: [add the script, approve access and paste your AI key](#the-three-steps-only-you-can-do).
 
 ## Without a chat
-1. Open the copy link you were given and click **Make a copy**. Use the Google account that gets your LinkedIn job alerts. No link yet? See [Maintainers](#maintainers-the-master-file).
+1. Download [Job kit.xlsx](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/template/Job%20kit.xlsx). In the Google account that gets your LinkedIn job alerts, open [a blank Google Sheet](https://sheets.new), choose **File > Import > Upload**, pick the file and choose **Replace spreadsheet**.
 2. Fill in column B of the **Settings** tab. Only **Job titles** is required.
-3. Do the two steps above.
+3. Do the three steps below.
+
+You can also start from a blank Google Sheet and do the three steps first. The script then adds the tabs itself.
 
 Signed in to several Google accounts? Use a private window with only this one, or Google may refuse the permissions.
+
+## The three steps only you can do
+About five minutes, once, on a computer.
+1. **Add the script.** An Excel file cannot carry one.
+   - In the sheet, open **Extensions > Apps Script**. Copy all of [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs), paste it over the code there and save.
+   - Click the gear (**Project Settings**) and tick **Show "appsscript.json" manifest file in editor**. Back in the editor, paste [appsscript.sheet.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.sheet.json) over everything in `appsscript.json` and save. This is the list of permissions. The kit can read your Gmail, but not change or delete mail.
+2. **Approve access.** Reload the sheet and choose **Job kit > Open Job kit** (right of Help). If Google says the app is not verified, choose **Advanced**, then continue. The script is your own copy and runs only in your account. Then open the menu again.
+3. **Paste your AI key** on the page that opens. It is tested by scoring a made-up job, and a key that is rejected is not saved.
+
+Then the kit tests six things by itself: the key, LinkedIn alerts, company job pages, the tracker, a test email and the timer. Once the key, the email and the timer pass, daily runs start and the first full run begins. Problems with the other three are shown, but do not hold it back.
 
 ## Getting an AI key
 The page links to the right place for each company. Put in about $10 and leave automatic top-up off.
@@ -99,12 +107,3 @@ Without this, the briefing arrives by email.
 2. On the Job kit page, under **Advanced**, click **Create agent sync token**.
 3. In your agent's secret settings, save the token as `JOBKIT_TOKEN` and the web app URL as `JOBKIT_URL`. Never paste either into a chat.
 4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your run time.
-
-## Maintainers: the master file
-People copy one public Google Sheet that holds the tabs and the script. This repo holds a copy of both: [`template/Job kit.xlsx`](template/Job%20kit.xlsx) for the tabs, `dist/Code.gs` and `dist/appsscript.sheet.json` for the script. An uploaded file cannot carry a script, so it takes about five minutes by hand, once:
-1. Upload `template/Job kit.xlsx` to Google Drive, open it and choose **File > Save as Google Sheets**. Use a personal Google account, because work and school accounts often block public links.
-2. Open **Extensions > Apps Script** and paste [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) over the code there. In **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, replace that file with [appsscript.sheet.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.sheet.json), and save both.
-3. Do not open **Job kit** in this file. It must stay empty.
-4. Share it as **Anyone with the link, Viewer**. Put its address in `MASTER` in `src/guide.ts` and run `npm run build`.
-
-Never share your own kit's sheet this way, because copies carry everything in it. After a release, paste the new `Code.gs` into the master file.

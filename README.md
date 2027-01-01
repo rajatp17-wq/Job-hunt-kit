@@ -12,14 +12,14 @@ Or follow [INSTALL.md](INSTALL.md).
 
 - `src/` shared TypeScript core, Apps Script adapter (`gas.ts`, `page.ts`) and CLI
 - `dist/` prebuilt Apps Script bundle and CLI
-- `template/Job kit.xlsx` a copy of the master sheet's tabs, built from `src/template.ts`
+- `template/Job kit.xlsx` the tabs a new user starts from, built from `src/template.ts`
 - `AI-SETUP.md` instructions for an AI chat that sets the kit up, built from `src/guide.ts`. The Job kit page can copy the same text
 - `skills/`, `AGENTS.md` instructions for a connected agent
 
 Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`. `test/google.ts` is a small in-memory stand-in for Google Sheets and Apps Script.
 
 ## Releasing
-Bump `version` in `package.json`, run `npm test`, merge, then paste `dist/Code.gs` into the master file (see `INSTALL.md`). Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
+Bump `version` in `package.json`, run `npm test`, then merge. New users get the files from `main`, and existing ones paste the new `dist/Code.gs` (see `INSTALL.md`). Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
 
 ## Privacy
 This repo holds code only. The CLI keeps personal files outside the checkout: `/cursor/stores/self/job-kit-data` in Grok Build, `~/.job-kit` elsewhere, or `JOBKIT_DATA`. `node dist/jobkit.mjs data` prints the path. `.gitignore` is only a backup, so never commit personal data or put it in PRs or issues.
