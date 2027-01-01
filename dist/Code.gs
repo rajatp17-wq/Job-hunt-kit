@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build c94ac9a
+// Job kit 0.3.0, build 102f709
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -1220,8 +1220,8 @@ ${htmlToText(l.content || "")}`), r.additionalPlain].join("\n");
     const from = addr(e.from), domain = from.split("@")[1] || "";
     const subject = clean(tidy(e.subject || ""), 250);
     if (!domain || SKIP_SUBJECT.test(subject)) return null;
-    const plain = tidy(e.text || "").trim(), rich = e.html ? tidy(htmlToText(e.html.slice(0, 2e5))) : "";
-    const body2 = (plain.length > 80 || !rich ? plain : rich).slice(0, 8e3);
+    const plain2 = tidy(e.text || "").trim(), rich = e.html ? tidy(htmlToText(e.html.slice(0, 2e5))) : "";
+    const body2 = (plain2.length > 80 || !rich ? plain2 : rich).slice(0, 8e3);
     const out = { id: e.id, at: e.at || 0, day, company: "", title: "", location: "", url: "", req: "", via: "", subject: clip(subject, 120) };
     const trust = (a, sure = true) => {
       if (!a.doubt && !verified(e.auth, domain)) a.doubt = "sender could not be verified";
@@ -1586,9 +1586,9 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
       ok.push(s);
     }
     for (const s of ok) {
-      const now = tidy2(s.value());
-      if (c[s.key].v !== now) tab.set(c[s.key].i, escCell(now));
-      sw[s.key] = now;
+      const now2 = tidy2(s.value());
+      if (c[s.key].v !== now2) tab.set(c[s.key].i, escCell(now2));
+      sw[s.key] = now2;
     }
     return { sw, error };
   }
@@ -1631,12 +1631,12 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     let next = cur, settings = setCur.settings;
     const old = st || (cur.v ? null : { v: 0, vals: shown(DEFAULT_RULES, DEFAULT_SETTINGS), base: shown(cur.rules, settings) });
     if (old && present) {
-      const now = shown(cur.rules, settings);
+      const now2 = shown(cur.rules, settings);
       try {
         const patch = {}, sp = {};
         for (const [k, , , setting] of [...FIELDS.map((f) => [...f, false]), ...SETTING_FIELDS.map((f) => [...f, true])]) {
-          if (!c[k] || old.vals[k] === void 0 || c[k].v === old.vals[k] || c[k].v === now[k]) continue;
-          if (old.base && old.base[k] !== void 0 && old.base[k] !== now[k]) throw new Error(`${nameOf(k)} was also changed elsewhere to "${clean(now[k], 80)}". Enter that value to accept it`);
+          if (!c[k] || old.vals[k] === void 0 || c[k].v === old.vals[k] || c[k].v === now2[k]) continue;
+          if (old.base && old.base[k] !== void 0 && old.base[k] !== now2[k]) throw new Error(`${nameOf(k)} was also changed elsewhere to "${clean(now2[k], 80)}". Enter that value to accept it`);
           try {
             if (setting) sp[k] = readSetting(k, c[k].v);
             else patch[k] = readField(k, c[k].v);
@@ -1744,9 +1744,9 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     if (bad > 3 || Object.keys(FX).filter((c) => out[c]).length < 15) throw new Error("implausible rates");
     return out;
   }
-  function refresh(cache, http, now, shared2) {
-    if (cache && now - cache.at < DAY2) return cache;
-    const next = { ...cache, at: now };
+  function refresh(cache, http, now2, shared2) {
+    if (cache && now2 - cache.at < DAY2) return cache;
+    const next = { ...cache, at: now2 };
     const urls = shared2 ? [RATES_URL, DEFAULTS_URL] : [RATES_URL];
     try {
       const [r, s] = http(urls.map((url) => ({ url })));
@@ -1762,6 +1762,124 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     }
     return next;
   }
+
+  // src/catalog.ts
+  var DAY3 = 864e5;
+  var SOON = 30 * DAY3;
+  var MAX_RISE = 1.5;
+  var now = {};
+  var useCatalog = (c) => {
+    now = c || {};
+  };
+  var entry = (p) => now[p];
+  var live = (model) => {
+    for (const p in now) for (const s in now[p].swap) if (now[p].swap[s].was === model) return now[p].swap[s].model;
+    return model;
+  };
+  var get = (url, headers) => ({ url, headers });
+  var LIST = {
+    grok: (k) => get("https://api.grok.com/v1/language-models", { Authorization: "Bearer " + k }),
+    claude: (k) => get("https://api.anthropic.com/v1/models?limit=100", { "x-api-key": k, "anthropic-version": "2026-10-21" }),
+    openai: (k) => get("https://api.openai.com/v1/models", { Authorization: "Bearer " + k }),
+    deepseek: (k) => get("https://api.deepseek.com/models", { Authorization: "Bearer " + k }),
+    gemini: (k) => get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { "x-goog-api-key": k })
+  };
+  var listRequest = (p, key2) => LIST[p] ? LIST[p](key2) : null;
+  var PRICES = { url: "https://openrouter.ai/api/v1/models" };
+  var when = (v) => {
+    const t = typeof v === "number" ? v * 1e3 : Date.parse(String(v || ""));
+    return t > 0 ? t : void 0;
+  };
+  function parseList(p, body2) {
+    const d = JSON.parse(body2), rows = d.models || d.data || [];
+    return rows.map((m) => {
+      var _a, _b, _c, _d, _e, _f;
+      const levels = (_c = (_a = m.capabilities) == null ? void 0 : _a.reasoning_effort) != null ? _c : (_b = m.effort) == null ? void 0 : _b.supported_levels, c = (_d = m.capabilities) == null ? void 0 : _d.effort;
+      const efforts = Array.isArray(levels) ? levels.map(String) : c ? Object.keys(c).filter((k) => {
+        var _a2;
+        return (_a2 = c[k]) == null ? void 0 : _a2.supported;
+      }) : p === "gemini" && m.thinking === false ? [] : void 0;
+      const own = typeof m.prompt_text_token_price === "number" && m.prompt_text_token_price > 0 ? { inPrice: m.prompt_text_token_price / 1e4, outPrice: m.completion_text_token_price / 1e4 } : {};
+      return {
+        id: String(m.id || m.name || "").replace(/^models\//, ""),
+        name: m.display_name || m.displayName || void 0,
+        at: when((_e = m.created) != null ? _e : m.created_at),
+        efforts,
+        retires: m.lifecycle === "retired" ? 1 : when((_f = m.retires_at) != null ? _f : m.shutdown_date),
+        aliases: Array.isArray(m.aliases) ? m.aliases.map(String) : [],
+        ...own
+      };
+    }).filter((m) => {
+      var _a, _b, _c;
+      return m.id && !(p === "gemini" && ((_a = rows[0]) == null ? void 0 : _a.supportedGenerationMethods) && !((_c = (_b = rows.find((r) => r.name === "models/" + m.id)) == null ? void 0 : _b.supportedGenerationMethods) == null ? void 0 : _c.includes("generateContent")));
+    });
+  }
+  var VENDOR = { grok: "x-ai/", claude: "anthropic/", openai: "openai/", deepseek: "deepseek/", gemini: "google/" };
+  var plain = (id) => id.toLowerCase().replace(/[._]/g, "-").replace(/-(20\d{6}|20\d\d-\d\d-\d\d)$/, "");
+  function parsePrices(p, body2) {
+    var _a, _b;
+    const out = {};
+    for (const m of JSON.parse(body2).data || []) {
+      const id = String(m.id || ""), i = +((_a = m.pricing) == null ? void 0 : _a.prompt) * 1e6, o = +((_b = m.pricing) == null ? void 0 : _b.completion) * 1e6;
+      if (VENDOR[p] && id.indexOf(VENDOR[p]) === 0 && id.indexOf(":") < 0 && i > 0 && o > 0) out[plain(id.slice(VENDOR[p].length))] = [+i.toFixed(4), +o.toFixed(4)];
+    }
+    return out;
+  }
+  var NOT_CHAT = /preview|beta|exp\b|experimental|latest|image|audio|live|tts|voice|speech|cyber|codex|search|embed|batch|tee\b|fast\b|vision|video|imagine|moderation|transcri|realtime|robotics|computer|instruct|research|customtools/i;
+  var family = (id) => plain(id).split("-").filter((t) => !/^v?\d+[a-z]?$/.test(t)).join("-");
+  var version = (id) => plain(id).split("-").filter((t) => /^v?\d{1,2}$/.test(t)).map((t) => +t.replace("v", ""));
+  function newer(a, b2, bId) {
+    if (b2 && a.at && b2.at) return a.at > b2.at + DAY3;
+    const x = version(a.id), y = version(bId);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  }
+  var match = (l, model) => l.find((m) => m.id === model || (m.aliases || []).indexOf(model) >= 0) || l.find((m) => plain(m.id) === plain(model) || m.id.indexOf(model + "-") === 0);
+  var nice = (m) => m.name || m.id.split("-").map((w) => /^(gpt)$/i.test(w) ? "GPT" : /^deepseek$/i.test(w) ? "DeepSeek" : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  var effortFor = (m, want) => !m.efforts ? want : !m.efforts.length ? "" : m.efforts.indexOf(want || "low") >= 0 ? want || "low" : m.efforts.indexOf("low") >= 0 ? "low" : m.efforts[0];
+  var mix = (x) => 4 * x.inPrice + x.outPrice;
+  function planModels(places2, listed, prices, no, at, shipped = []) {
+    var _a, _b;
+    const out = { swaps: [], offers: [], extra: [], gone: shipped.filter((m) => {
+      const x = match(listed, m);
+      return !x || !!x.retires && x.retires < at;
+    }), levels: {} };
+    for (const m of shipped) {
+      const x = match(listed, m);
+      if ((_a = x == null ? void 0 : x.efforts) == null ? void 0 : _a.length) out.levels[m] = x.efforts;
+    }
+    const ok = listed.filter((m) => !NOT_CHAT.test(m.id) && !(m.retires && m.retires < at + SOON) && !(no[m.id] > at));
+    const cost = (m, floor) => {
+      if (m.inPrice && m.outPrice) return { inPrice: m.inPrice, outPrice: m.outPrice };
+      const x = prices[plain(m.id)];
+      return x && { inPrice: Math.max(x[0], (floor == null ? void 0 : floor.inPrice) || 0), outPrice: Math.max(x[1], (floor == null ? void 0 : floor.outPrice) || 0) };
+    };
+    const best = (l) => l.reduce((a, m) => !a || newer(m, a, a.id) || !newer(a, m, m.id) && m.id.length < a.id.length ? m : a, void 0);
+    for (const s of places2) {
+      const mine = match(listed, s.model), leaving = !!(mine == null ? void 0 : mine.retires) && mine.retires < at + SOON, gone = !mine || leaving;
+      let to = best(ok.filter((m) => family(m.id) === family(s.model) && m !== mine && newer(m, mine, s.model)));
+      if (!to && gone) {
+        const near = ok.map((m) => ({ m, c: cost(m) })).filter((x) => x.c && m0(x.m, s) && mix(x.c) <= MAX_RISE * mix(s)).sort((a, b2) => mix(b2.c) - mix(a.c) || (b2.m.at || 0) - (a.m.at || 0));
+        to = (_b = near[0]) == null ? void 0 : _b.m;
+      }
+      if (!to) continue;
+      const c = cost(to, s), model = { model: to.id, name: nice(to), effort: effortFor(to, s.effort) };
+      if (c && mix(c) <= MAX_RISE * mix(s)) out.swaps.push({ slot: s.id, to: { ...model, ...c }, sure: leaving, gone });
+      else if (c) out.offers.push({ slot: s.id, from: s.name, ...model, ...c, times: +(mix(c) / mix(s)).toFixed(1) });
+    }
+    const fresh = {};
+    for (const m of ok) if (cost(m)) {
+      const f = family(m.id);
+      fresh[f] = best([m].concat(fresh[f] || []));
+    }
+    const since = (m) => m.at || 0;
+    out.extra = Object.keys(fresh).map((f) => fresh[f]).filter((m) => !since(m) || since(m) > at - 400 * DAY3).sort((a, b2) => since(b2) - since(a)).slice(0, 12).map((m) => {
+      const c = cost(m), effort = effortFor(m, "low");
+      return { id: effort ? `${m.id}:${effort}` : m.id, model: m.id, name: nice(m), effort, levels: m.efforts, ...c, hint: "newly found" };
+    });
+    return out;
+  }
+  var m0 = (m, s) => m.id !== s.model;
 
   // src/find.ts
   var TURNS = 3;
@@ -1785,7 +1903,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var grokFinder = {
     ceiling: 0.15,
     request: (key2, j) => ({ url: "https://api.grok.com/v1/responses", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
-      model: "grok-4.7",
+      model: live("grok-4.7"),
       store: false,
       max_output_tokens: 400,
       max_turns: TURNS,
@@ -1803,7 +1921,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var claudeFinder = {
     ceiling: 0.06,
     request: (key2, j) => ({ url: "https://api.anthropic.com/v1/messages", method: "post", headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" }, body: JSON.stringify({
-      model: "claude-haiku-5-5",
+      model: live("claude-haiku-5-5"),
       max_tokens: 3e3,
       system: RULES + ' End with one line of JSON only: {"urls": [...]}',
       messages: [{ role: "user", content: ask(j) }],
@@ -1819,7 +1937,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var openaiFinder = {
     ceiling: 0.06,
     request: (key2, j) => ({ url: "https://api.openai.com/v1/responses", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
-      model: "gpt-6-luna",
+      model: live("gpt-6-luna"),
       store: false,
       max_output_tokens: 3e3,
       max_tool_calls: TURNS,
@@ -1835,7 +1953,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   };
   var geminiFinder = {
     ceiling: 0.08,
-    request: (key2, j) => ({ url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", method: "post", headers: { "x-goog-api-key": key2 }, body: JSON.stringify({
+    request: (key2, j) => ({ url: `https://generativelanguage.googleapis.com/v1beta/models/${live("gemini-3.5-flash-lite")}:generateContent`, method: "post", headers: { "x-goog-api-key": key2 }, body: JSON.stringify({
       systemInstruction: { parts: [{ text: RULES }] },
       contents: [{ role: "user", parts: [{ text: ask(j) }] }],
       tools: [{ googleSearch: {} }],
@@ -1848,6 +1966,22 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
         urls: links((((_b = c.content) == null ? void 0 : _b.parts) || []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("")),
         cost: tokens(u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), 0.3, 2.5) + 0.014 * (g.webSearchQueries || []).length
       };
+    }
+  };
+  var openrouterFinder = {
+    ceiling: 0.06,
+    request: (key2, j) => ({ url: "https://openrouter.ai/api/v1/chat/completions", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
+      model: "openrouter/auto",
+      max_tokens: 3e3,
+      plugins: [{ id: "auto-router", cost_tier: "low" }],
+      provider: { max_price: { prompt: 1, completion: 5 }, data_collection: "deny" },
+      tools: [{ type: "openrouter:web_search", parameters: { engine: "exa", max_results: 5, excluded_domains: SKIP } }],
+      messages: [{ role: "system", content: RULES + ' End with one line of JSON only: {"urls": [...]}' }, { role: "user", content: ask(j) }]
+    }) }),
+    links(body2) {
+      var _a, _b, _c, _d;
+      const d = JSON.parse(body2);
+      return { urls: links(String(((_c = (_b = (_a = d.choices) == null ? void 0 : _a[0]) == null ? void 0 : _b.message) == null ? void 0 : _c.content) || "")), cost: typeof ((_d = d.usage) == null ? void 0 : _d.cost) === "number" ? d.usage.cost : NaN };
     }
   };
   var deepseekFinder = {
@@ -1894,7 +2028,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     const a = (l == null ? void 0 : l.address) || l;
     return typeof a === "string" ? a : [a == null ? void 0 : a.addressLocality, a == null ? void 0 : a.addressRegion, typeof (a == null ? void 0 : a.addressCountry) === "object" ? (_a = a.addressCountry) == null ? void 0 : _a.name : a == null ? void 0 : a.addressCountry].filter(Boolean).join(", ");
   }).filter(Boolean);
-  function readPosting(lead, url, html, now) {
+  function readPosting(lead, url, html, now2) {
     var _a, _b, _c, _d;
     html = html.slice(0, 2e6);
     const key2 = linkKey(url), base2 = { id: /^(greenhouse|lever|ashby):/.test(key2) ? key2 : "web:" + key2, source: "web", url, company: lead.company, remote: lead.remote, verified: true };
@@ -1903,7 +2037,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     for (const x of structured(html)) {
       const org = typeof x.hiringOrganization === "string" ? x.hiringOrganization : (_a = x.hiringOrganization) == null ? void 0 : _a.name, title = clean(decode(String(x.title || "")), 150), end = Date.parse(x.validThrough || "");
       const text2 = tidy3(htmlToText(decode(String(x.description || ""))));
-      if (!org || !title || text2.length < 300 || end && end < now - 864e5 || !(sameCompany(decode(String(org)), lead.company) || nearCompany(decode(String(org)), lead.company)) || !leadMatch(lead, { title }, false)) continue;
+      if (!org || !title || text2.length < 300 || end && end < now2 - 864e5 || !(sameCompany(decode(String(org)), lead.company) || nearCompany(decode(String(org)), lead.company)) || !leadMatch(lead, { title }, false)) continue;
       const spots = placeOf(x).map((p) => clean(decode(p))), spot = spots.find((p) => inPlace(p, lead));
       if (!spot && (spots.length || !named2(whole + " " + text2, lead))) continue;
       const s = (_b = x.baseSalary) == null ? void 0 : _b.value, pay2 = s && makePay((_c = s.minValue) != null ? _c : s.value, (_d = s.maxValue) != null ? _d : s.value, x.baseSalary.currency, s.unitText) || lead.pay || parsePay(text2);
@@ -2031,16 +2165,16 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     const inHead = inside(head, q), where = linesAt(d, q).filter((l) => l.sec !== "boiler");
     if (!inHead && !where.length) return "";
     const kws = r.excludeKeywords.concat(r.excludeCompanies);
-    const family = (k) => r.excludeKeywords.indexOf(k) >= 0 ? kin(k) : [k];
+    const family2 = (k) => r.excludeKeywords.indexOf(k) >= 0 ? kin(k) : [k];
     const named3 = kws.filter((k) => names(v, k));
     const kwHit = () => {
       const all = [];
-      for (const k of kws) for (const x of family(k)) if (all.indexOf(x) < 0) all.push(x);
+      for (const k of kws) for (const x of family2(k)) if (all.indexOf(x) < 0) all.push(x);
       const total = kinHits(d.lines.filter((l) => l.sec !== "boiler").map((l) => l.f).join(" "), all);
       return named3.concat(kws).find((k) => {
-        const g = family(k);
+        const g = family2(k);
         return kinHits(head, g) > 0 && (kinHits(q, g) > 0 || named3.indexOf(k) >= 0);
-      }) || named3.concat(kws).find((k) => kinHits(q, family(k)) > 0 && (total >= 2 || where.some((l) => DEFINES.test(clause(l, q)))));
+      }) || named3.concat(kws).find((k) => kinHits(q, family2(k)) > 0 && (total >= 2 || where.some((l) => DEFINES.test(clause(l, q)))));
     };
     if (named3.length) return kwHit() || "";
     if (r.excludeKeywords.some((k) => kinHits(fold(v), kin(k)) > 0)) return kwHit() || "";
@@ -2268,7 +2402,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   function tidyGaps(gaps, r, d, lacks) {
     if (!gaps) return "";
     const stated2 = gapTerms(r), kept = key(lacks.join(" "));
-    const nice2 = key(d.lines.filter((l) => l.sec === "nice").map((l) => l.raw).join(" "));
+    const nice3 = key(d.lines.filter((l) => l.sec === "nice").map((l) => l.raw).join(" "));
     const firm = key(d.lines.filter((l) => l.sec === "need").map((l) => l.raw).join(" "));
     const known = key(sentencesOf(r.profile).filter((b2) => !NEG.test(b2)).join(" "));
     const echoes = sentencesOf(r.profile).filter((b2) => /\b(no|lacks?|without)\b/i.test(b2)).map((b2) => fold(b2.slice(b2.search(/\b(no|lacks?|without)\b/i))));
@@ -2279,7 +2413,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
       const fg = fold(g);
       if (shared(t, stated2).length || fg.length > 10 && echoes.some((e) => inside(e, fg))) return false;
       const u = t.filter((w) => !shared([w], known).length);
-      return !(d.hasNeed && shared(u, nice2).length > shared(u, firm).length);
+      return !(d.hasNeed && shared(u, nice3).length > shared(u, firm).length);
     }).join("; ").replace(/([.!?]);/g, "$1");
   }
   function ground(f, j, r, gaps = "") {
@@ -2353,14 +2487,14 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var COMMON = /^(product|manager|management|managers|lead|head|senior|principal|staff|group|director|associate|junior|chief|vice|president|owner|with|and|for|the|team|new|global|regional|remote|hybrid|india|europe|emea|apac|full|time|contract)$/;
   var asJob2 = (s) => ({ id: s.ref, source: "", title: s.title, company: s.company, location: s.place, url: "", verified: true });
   var is = (s, why) => norm(s.why).indexOf(norm(why)) >= 0;
-  var nice = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  var nice2 = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   var words2 = (s) => norm(s.title).split(" ").filter((w, i, a) => w.length > 3 && !COMMON.test(w) && !/\d/.test(w) && a.indexOf(w) === i);
   var SENIOR2 = "senior, sr, lead, principal, staff, group, head, director";
-  function lesson(all, r, old, now) {
+  function lesson(all, r, old, now2) {
     const out = [], known = (rule, value) => old.concat(out).some((i) => i.rule === rule && i.value.replace(/=[+-]\d$/, "") === value.replace(/=[+-]\d$/, ""));
     const yes2 = all.filter((s) => s.want), no = all.filter((s) => !s.want);
     const add = (i, self = false) => {
-      if (!known(i.rule, i.value)) out.push({ id: `L${old.length + out.length + 1}`, at: now, state: self ? "on" : "ask", ...self ? { self } : {}, ...i });
+      if (!known(i.rule, i.value)) out.push({ id: `L${old.length + out.length + 1}`, at: now2, state: self ? "on" : "ask", ...self ? { self } : {}, ...i });
     };
     const hide = (value, group, seen, plan2) => {
       const t = { ...r, levelRules: [value] }, hits2 = (l) => l.filter((s) => levelRule(asJob2(s), t)).length;
@@ -2373,15 +2507,15 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     };
     const junior = byPlace(no.filter((s) => is(s, "Too junior")));
     for (const c in junior) for (const t of r.titles) {
-      const plain = junior[c].filter((s) => has(s.title, t) && !SENIOR2.split(", ").some((w) => has(s.title, w)));
-      hide(`place=${nice(c)}|title=${t}|not=${SENIOR2}|action=exclude`, plain, `You said "too junior" to ${plain.length} "${t}" jobs in ${nice(c)} with no senior word in the title`, `Hide "${t}" jobs in ${nice(c)} unless the title says senior, lead or similar`);
+      const plain2 = junior[c].filter((s) => has(s.title, t) && !SENIOR2.split(", ").some((w) => has(s.title, w)));
+      hide(`place=${nice2(c)}|title=${t}|not=${SENIOR2}|action=exclude`, plain2, `You said "too junior" to ${plain2.length} "${t}" jobs in ${nice2(c)} with no senior word in the title`, `Hide "${t}" jobs in ${nice2(c)} unless the title says senior, lead or similar`);
     }
     for (const w of LEVELS.concat("head", "principal", "vp")) {
       const g = no.filter((s) => is(s, "Too senior") && has(s.title, w));
       hide(`title=${w}|action=exclude`, g, `You said "too senior" to ${g.length} jobs with "${w}" in the title`, `Hide jobs with "${w}" in the title`);
     }
     const wrong = byPlace(no.filter((s) => is(s, "Wrong place")));
-    for (const c in wrong) hide(`place=${nice(c)}|action=exclude`, wrong[c], `You said "wrong place" to ${wrong[c].length} jobs in ${nice(c)}`, `Hide jobs in ${nice(c)}`);
+    for (const c in wrong) hide(`place=${nice2(c)}|action=exclude`, wrong[c], `You said "wrong place" to ${wrong[c].length} jobs in ${nice2(c)}`, `Hide jobs in ${nice2(c)}`);
     for (const s of no.filter((x) => is(x, "Not this company"))) if (s.company && !r.excludeCompanies.some((c) => has(s.company, c)) && !yes2.some((y) => norm(y.company) === norm(s.company)))
       add({ rule: "excludeCompanies", value: clean(s.company, 80), seen: `You said "not this company" about ${clean(s.company, 80)}`, plan: `Hide all jobs at ${clean(s.company, 80)}`, tested: `Would have hidden ${no.filter((x) => norm(x.company) === norm(s.company)).length} you turned down, and none you liked` });
     const subjects = {};
@@ -2420,8 +2554,8 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   var LEARN_HEAD = ["What I noticed", "What I suggest", "Tested on your past answers", "Your answer", "Result", "Ref"];
   var SHOW = { ask: "", on: "On. Choose Undo to reverse it", undone: "Undone", no: "Left as it is" };
   var NOTHING_YET = "The kit learns from your answers in the Manual review tab and your tracker. Nothing to show yet.";
-  function agreement(all, month, now) {
-    const day = month(now), [y, m] = day.split("-").map(Number), last = m === 1 ? `${y - 1}-12` : `${y}-${m < 11 ? "0" : ""}${m - 1}`;
+  function agreement(all, month, now2) {
+    const day = month(now2), [y, m] = day.split("-").map(Number), last = m === 1 ? `${y - 1}-12` : `${y}-${m < 11 ? "0" : ""}${m - 1}`;
     const count2 = (k) => {
       const l = all.filter((s) => s.kit !== null && month(s.at).slice(0, 7) === k);
       return l.length ? `${l.filter((s) => s.kit === s.want).length} of ${l.length}` : "";
@@ -2438,7 +2572,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   // src/model.ts
   var MAX_IN = 4300;
   var MAX_OUT = 1300;
-  var REASONING_TOKENS = { low: 800, medium: 2500, high: 6e3, xhigh: 12e3 };
+  var REASONING_TOKENS = { low: 800, medium: 2500, high: 6e3, xhigh: 12e3, "tier-low": 800, "tier-high": 800 };
   var levelFit = (v) => {
     const s = String(v || "");
     if (s === "slightly_below" || s === "slightly_above") return "slightly_off";
@@ -2478,8 +2612,8 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     "grok-4.6": { inPrice: 2, outPrice: 6, reasoning: true },
     "grok-4.7": { inPrice: 2, outPrice: 6, reasoning: true }
   };
-  function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "") {
-    const rate2 = RATES[model] || RATES["grok-4.20-0309-non-reasoning"];
+  function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "", given) {
+    const rate2 = given ? { ...given, reasoning: !!effort } : RATES[model] || RATES["grok-4.20-0309-non-reasoning"];
     const used = rate2.reasoning ? effort || "high" : "";
     const p = {
       name: "grok",
@@ -2487,7 +2621,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
       keyLike: /^xai-/,
       keyUrl: "https://console.x.ai",
       pay: "Under billing, add about $10. Leave auto top-up off.",
-      model: RATES[model] ? model : "grok-4.20-0309-non-reasoning",
+      model: given || RATES[model] ? model : "grok-4.20-0309-non-reasoning",
       effort: used,
       inPrice: rate2.inPrice,
       outPrice: rate2.outPrice,
@@ -2668,6 +2802,20 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     };
     return p;
   };
+  var openrouterModel = (c) => {
+    const p = chatModel(
+      { name: "openrouter", label: "OpenRouter", find: openrouterFinder, keyLike: /^sk-or-/, keyUrl: "https://openrouter.ai/settings/keys", pay: "Under Credits, add about $10. Leave auto top-up off. OpenRouter picks the model and passes your profile on to the company behind it, but only to ones that do not collect user data." },
+      "https://openrouter.ai/api/v1",
+      c,
+      { plugins: [{ id: "auto-router", cost_tier: c.effort.slice(5) }], provider: { max_price: { prompt: c.inPrice, completion: c.outPrice }, data_collection: "deny" } }
+    );
+    const parse2 = p.parse;
+    return { ...p, estimated: false, parse(body2) {
+      var _a;
+      const d = JSON.parse(body2);
+      return { ...parse2(body2), cost: typeof ((_a = d.usage) == null ? void 0 : _a.cost) === "number" ? d.usage.cost : NaN, model: clean(String(d.model || ""), 80) || void 0 };
+    } };
+  };
   var deepseekModel = (c) => chatModel(
     { name: "deepseek", label: "DeepSeek", find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: "https://platform.deepseek.com/api_keys", pay: "Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job." },
     "https://api.deepseek.com",
@@ -2698,23 +2846,42 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
   var MODEL_CHOICES = {
     grok: [
       pick("Grok 4.20", "grok-4.20-0309-non-reasoning", "", 1.25, 2.5, "cheapest"),
-      pick("Grok 4.7, short thinking", "grok-4.7", "low", 2, 6, "more careful"),
-      pick("Grok 4.6, long thinking", "grok-4.6", "high", 2, 6, "most careful, slower"),
-      pick("Grok 4.7, long thinking", "grok-4.7", "high", 2, 6, "most careful, slower")
+      pick("Grok 4.7", "grok-4.7", "low", 2, 6, "more careful"),
+      pick("Grok 4.6", "grok-4.6", "high", 2, 6, "most careful, slower"),
+      pick("Grok 4.7", "grok-4.7", "high", 2, 6, "most careful, slower")
     ],
     claude: [pick("Haiku 5.5", "claude-haiku-5-5", "medium", 0.1, 0.5, "cheapest"), pick("Sonnet 5.6", "claude-sonnet-5-6", "low", 2, 10, "more careful"), pick("Opus 5.6", "claude-opus-5-6", "low", 4, 20, "most careful")],
     openai: [pick("GPT-6 Luna", "gpt-6-luna", "medium", 0.1, 0.5, "cheapest"), pick("GPT-6.1 Terra", "gpt-6.1-terra", "low", 1, 5, "more careful"), pick("GPT-6.2 Sol", "gpt-6.2-sol", "low", 2, 10, "most careful")],
     deepseek: [pick("DeepSeek Flash", "deepseek-flash", "low", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "low", 1.32, 3.96, "more careful")],
     // peak prices, twice the off-peak ones
-    gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")]
+    gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")],
+    // Here the prices are the most the kit accepts. OpenRouter usually charges less.
+    openrouter: [pick("OpenRouter picks, low cost", "openrouter/auto", "tier-low", 1, 5, "cheapest"), pick("OpenRouter picks, high quality", "openrouter/auto", "tier-high", 5, 25, "most careful")]
   };
-  var STRONG2 = { grok: "grok-4.7:low", claude: "claude-opus-5-6:low", openai: "gpt-6.2-sol:low", deepseek: "deepseek-v4-pro:low", gemini: "gemini-4-neon:low" };
+  var LEVELS2 = { grok: ["low", "high"], claude: ["low", "medium", "high"], openai: ["low", "medium", "high"], gemini: ["low", "high"] };
+  var choicesFor = (p) => {
+    const e = entry(p), list5 = (MODEL_CHOICES[p] || []).filter((c) => !e || e.gone.indexOf(c.model) < 0), extra2 = (e == null ? void 0 : e.extra) || [];
+    const levels = (c) => {
+      var _a, _b;
+      return ((_a = extra2.find((x) => x.model === c.model)) == null ? void 0 : _a.levels) || ((_b = e == null ? void 0 : e.levels) == null ? void 0 : _b[c.model]) || c.effort && LEVELS2[p] || void 0;
+    };
+    return list5.map((c) => ({ ...c, levels: levels(c) })).concat(extra2.filter((x) => !list5.some((c) => c.model === x.model)).map((x) => ({ ...x, levels: levels(x) })));
+  };
+  var autoChoice = (p, role) => {
+    var _a, _b;
+    const seed = (_a = MODEL_CHOICES[p]) == null ? void 0 : _a.find((c) => c.id === (role === "cheap" ? MODEL_CHOICES[p][0].id : STRONG2[p])), s = (_b = entry(p)) == null ? void 0 : _b.swap[role];
+    return seed && s ? { ...seed, model: s.model, name: s.name, effort: s.effort, inPrice: s.inPrice, outPrice: s.outPrice } : seed;
+  };
+  var STRONG2 = { grok: "grok-4.7:low", claude: "claude-opus-5-6:low", openai: "gpt-6.2-sol:low", deepseek: "deepseek-v4-pro:low", gemini: "gemini-4-neon:low", openrouter: "openrouter/auto:tier-high" };
   var otherStrong = (c) => otherModel({ url: c.url, model: c.strong, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
-  var MAKE = { grok: (c) => grokModel(c.model, c.effort), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
+  var MAKE = { openrouter: openrouterModel, grok: (c) => RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
   var choiceOf = (p, id) => {
-    var _a;
-    return (_a = MODEL_CHOICES[p]) == null ? void 0 : _a.find((c) => c.id === id);
+    const l = choicesFor(p), same3 = l.find((c2) => c2.id === id);
+    if (same3 || !id) return same3;
+    const at = id.lastIndexOf(":"), c = l.find((x) => x.model === id.slice(0, at) && (x.levels || []).indexOf(id.slice(at + 1)) >= 0);
+    return c && { ...c, id, effort: id.slice(at + 1) };
   };
+  var withLevel = (c) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort} thinking` : "");
   var providerFor = (p, c) => MAKE[p](c);
   var per100 = (x) => +((MAX_IN * x.inPrice + (800 + (REASONING_TOKENS[x.effort] || 0)) * x.outPrice) / 1e4).toFixed(2);
   var PROVIDERS = {
@@ -2723,6 +2890,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     openai: openaiModel(MODEL_CHOICES.openai[0]),
     gemini: geminiModel(MODEL_CHOICES.gemini[0]),
     deepseek: deepseekModel(MODEL_CHOICES.deepseek[0]),
+    openrouter: openrouterModel(MODEL_CHOICES.openrouter[0]),
     other: otherModel({ url: "", model: "", inPrice: UNKNOWN_IN, outPrice: UNKNOWN_OUT })
   };
   var PROMPT_VERSION = "p9";
@@ -3172,8 +3340,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         return;
       }
       const i = +row.id.split(":")[1], r = rows[i], sc = this.idx(h, "status");
-      const now = r && this.ident(h, r, i);
-      if (!now || now.company !== row.company || now.title !== row.title || norm(String(r[sc] || "")) !== norm(this.m.statuses.Shortlisted || "Shortlisted")) throw new Error("Tracker row changed during the run");
+      const now2 = r && this.ident(h, r, i);
+      if (!now2 || now2.company !== row.company || now2.title !== row.title || norm(String(r[sc] || "")) !== norm(this.m.statuses.Shortlisted || "Shortlisted")) throw new Error("Tracker row changed during the run");
       this.g.set(at + i, sc, escCell(status));
       const ac = this.idx(h, "applied"), nc = this.idx(h, "notes");
       if (ac >= 0 && !String(r[ac] || "").trim()) this.g.set(at + i, ac, a.day);
@@ -3243,6 +3411,12 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     verified: true,
     description: "Northwind Pay builds payment tools for shops. You will own the checkout roadmap and work with engineers and partners. Requirements: 6+ years of product management experience, including payments."
   };
+  var made = (id, title, company, description) => ({ ...SAMPLE_JOB, id: "sample:" + id, title, company, description });
+  var TRIAL = [
+    { job: SAMPLE_JOB, fits: true },
+    { job: made("3", "Ward Nurse Manager", "Contoso Hospital", "Contoso Hospital runs three clinics. You will manage nurses on a surgical ward, plan shifts and care for patients. Requirements: nursing licence and 5+ years of ward experience."), fits: false },
+    { job: made("4", "Product Manager, Chip Verification Tools", "Fabrikam Silicon", "Fabrikam Silicon designs processors. You will write hardware verification plans and testbenches with chip engineers. Requirements: degree in electrical engineering, 8+ years of chip design and hands-on SystemVerilog."), fits: false }
+  ];
   var SAMPLE_LEAD = { id: "sample:2", source: "sample", title: "Product Manager", company: "Stripe", location: "United States", url: "", verified: false };
   var maskKey = (k) => `${k.slice(0, 2)}••••••••${k.slice(-2)}`;
 
@@ -3251,7 +3425,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
   var CHECKS = ["key", "alerts", "pages", "tracker", "email", "timer"];
   var CHECK_NAMES = { key: "AI key", alerts: "LinkedIn alerts", pages: "Company job pages", tracker: "Tracker", email: "Email to you", timer: "Scheduler" };
   var MIN2 = 6e4;
-  var DAY3 = 864e5;
+  var DAY4 = 864e5;
   var MAX_APPS = 25;
   var MAX_TEST = 15;
   var BATCH = 8;
@@ -3292,7 +3466,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     "several flexible misses": "missing several of your preferences",
     closed: "already closed"
   };
-  var age = (r, now) => now - (r.redo || r.seen);
+  var age = (r, now2) => now2 - (r.redo || r.seen);
   var FIX = {
     auth: "The model API rejected the key. Create a new key and save it on the Job kit page.",
     credit: "The model API account is out of credit or hit its spending limit. Add credit or raise the limit in the provider console. You do not need a new key.",
@@ -3472,8 +3646,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     // ---- AI keys ----
     keys() {
+      useCatalog(this.catalog());
       const old = this.env.get("apiKey");
       return this.env.get("keys") || (old ? [{ id: "k1", p: "grok", key: old, at: this.env.get("keyAt") || 0 }] : []);
+    }
+    catalog() {
+      return this.cat || (this.cat = this.env.get("models") || {});
+    }
+    saveCatalog(c) {
+      this.cat = c;
+      this.env.set("models", c);
+      useCatalog(c);
     }
     saveKeys(l) {
       this.env.set("keys", l);
@@ -3484,11 +3667,19 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** The AI behind a key. */
     ai(k) {
-      const s = this.settings(), c = choiceOf(k.p, k.model);
+      var _a;
       if (k.custom) return otherModel(k.custom);
-      if (c) return providerFor(k.p, c);
-      if (k.p !== "grok") return PROVIDERS[k.p];
-      return s.model && s.model !== this.env.provider.model ? grokModel(s.model, s.reasoningEffort) : this.env.provider;
+      const own = this.picked(k, "cheap"), s = this.settings();
+      if (own) return providerFor(k.p, own);
+      if (k.p === "grok" && !k.model && s.model && s.model !== this.env.provider.model) return grokModel(s.model, s.reasoningEffort);
+      return k.p === "grok" && !((_a = entry("grok")) == null ? void 0 : _a.swap.cheap) ? this.env.provider : providerFor(k.p, autoChoice(k.p, "cheap"));
+    }
+    /** The model the user picked for a role, or undefined when the kit picks. An older kit saved its default as a pick, which counts as the kit's. */
+    picked(k, role) {
+      var _a;
+      const v = role === "cheap" ? k.model : k.strong, f = role === "cheap" ? k.fix : k.strongFix;
+      if (!v || v === "off") return void 0;
+      return (f == null ? void 0 : f.id) === v ? f : v === (role === "cheap" ? (_a = MODEL_CHOICES[k.p]) == null ? void 0 : _a[0].id : STRONG2[k.p]) ? void 0 : choiceOf(k.p, v);
     }
     mode() {
       return this.env.get("mode") || "balanced";
@@ -3501,13 +3692,14 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     strongOf(k) {
       if (k.strong === "off") return null;
       if (k.custom) return k.custom.strong ? otherStrong(k.custom) : null;
-      const c = choiceOf(k.p, k.strong) || choiceOf(k.p, STRONG2[k.p]);
+      const c = this.picked(k, "strong") || autoChoice(k.p, "strong");
       return c ? providerFor(k.p, c) : null;
     }
     /** Keys whose strong model can be used, in the user's order, else the most capable (dearest) first. A key that was refused the model is left out. */
     strongKeys() {
       const own = this.env.get("strongOrder") || [], at = (k) => own.indexOf(k.id) < 0 ? 99 : own.indexOf(k.id);
-      return this.keys().filter((k) => k.strongOk !== "no" && this.strongOf(k)).sort((a, b2) => at(a) - at(b2) || per100(this.strongOf(b2)) - per100(this.strongOf(a)));
+      const worth = (k) => per100(this.strongOf(k)) * (k.p === "openrouter" ? 0.3 : 1);
+      return this.keys().filter((k) => k.strongOk !== "no" && this.strongOf(k)).sort((a, b2) => at(a) - at(b2) || worth(b2) - worth(a));
     }
     strongIds() {
       return this.strongKeys().map((k) => k.id);
@@ -3520,7 +3712,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Keys in the order they score jobs. In strong mode the strong models go first and cheap ones are the last resort. */
     order() {
-      const l = this.keys();
+      const all = this.keys(), on = all.filter((k) => k.model !== "off"), l = on.length ? on : all;
       if (this.mode() !== "strong") return l;
       const s = this.strongKeys();
       return s.concat(l.filter((k) => !s.some((x) => x.id === k.id)));
@@ -3545,7 +3737,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (this.env.get("roles")) return;
       this.env.mutex(() => {
         const l = this.keys();
-        if (l.length) this.saveKeys(l.map((k) => !k.custom && this.keyView(k).choice === STRONG2[k.p] ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: STRONG2[k.p] } : k));
+        if (l.length) this.saveKeys(l.map((k) => !k.custom && k.p !== "openrouter" && this.ai(k).model === autoChoice(k.p, "strong").model ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: void 0 } : k));
         this.env.set("roles", 1);
       });
     }
@@ -3558,14 +3750,23 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return this.keys().map((k) => this.keyView(k));
     }
     keyView(k) {
-      const p = this.ai(k), c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
-      return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split("/")[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: (c == null ? void 0 : c.id) || "", modelName: (c == null ? void 0 : c.name) || p.model + (p.effort ? `, ${p.effort} thinking` : ""), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : "", estimated: p.estimated, cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
+      var _a;
+      const p = this.ai(k), c = this.choiceFor(k, p);
+      return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split("/")[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: k.custom ? "" : k.model === "off" ? "off" : ((_a = this.picked(k, "cheap")) == null ? void 0 : _a.id) || "auto", modelName: withLevel({ name: (c == null ? void 0 : c.name) || p.model, effort: p.effort }), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : "", estimated: p.estimated, auto: k.custom ? void 0 : this.autoView(k.p, "cheap"), cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
+    }
+    autoView(p, role) {
+      const c = autoChoice(p, role);
+      return { name: withLevel(c), per100: per100(c) };
+    }
+    choiceFor(k, p) {
+      return [k.fix, k.strongFix, autoChoice(k.p, "cheap"), autoChoice(k.p, "strong"), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model && x.effort === p.effort);
     }
     strongView(k) {
+      var _a;
       const p = this.strongOf({ ...k, strong: k.strong === "off" ? void 0 : k.strong });
       if (!p) return void 0;
-      const c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
-      return { choice: (c == null ? void 0 : c.id) || "", name: (c == null ? void 0 : c.name) || p.model, per100: per100(p), ok: k.strongOk, off: k.strong === "off" };
+      const c = this.choiceFor(k, p);
+      return { choice: k.custom ? "" : k.strong === "off" ? "off" : ((_a = this.picked(k, "strong")) == null ? void 0 : _a.id) || "auto", name: withLevel({ name: (c == null ? void 0 : c.name) || p.model, effort: p.effort }), per100: per100(p), ok: k.strongOk, off: k.strong === "off", auto: k.custom ? void 0 : this.autoView(k.p, "strong") };
     }
     keyProblem() {
       const l = this.keys(), k = l[0];
@@ -3606,9 +3807,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     checkKey(id) {
       const k = this.keys().find((x) => x.id === id);
       if (!k) throw new Error("That key is no longer saved. Reload the page");
-      const bad = this.tryKey(k), now = this.env.now();
+      const bad = this.tryKey(k), now2 = this.env.now();
       if (bad === "cap") throw new Error("Your spending limit is reached, so the key cannot be checked now");
-      this.mark(id, bad ? { bad, badAt: now } : { bad: void 0, badAt: void 0, ok: now });
+      this.mark(id, bad ? { bad, badAt: now2 } : { bad: void 0, badAt: void 0, ok: now2 });
       if (!bad) this.works(id);
       return this.keyViews().find((x) => x.id === id);
     }
@@ -3658,13 +3859,13 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Changes the model a key uses for double-checks, or switches it off. */
     setStrong(id, choice2) {
       const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice2);
-      if (!k || !c && choice2 !== "off" && choice2 !== "on") throw new Error("That key or model is no longer available. Reload the page");
-      if (!c) this.mark(id, { strong: choice2 === "off" ? "off" : void 0, strongOk: void 0 });
+      if (!k || !c && choice2 !== "off" && choice2 !== "auto") throw new Error("That key or model is no longer available. Reload the page");
+      if (!c) this.mark(id, { strong: choice2 === "off" ? "off" : void 0, strongFix: void 0, strongOk: void 0 });
       else {
         const bad = this.tryKey(k, providerFor(k.p, c));
         if (bad === "cap") throw new Error("Your spending limit is reached, so the model cannot be tested now. Nothing was changed");
         if (bad && bad !== "credit") throw new Error(`${c.name} did not work with this key, so nothing was changed. Your account may not include it`);
-        this.mark(id, { strong: c.id, strongOk: bad ? void 0 : "yes" });
+        this.mark(id, { strong: c.id, strongFix: c, strongOk: bad ? void 0 : "yes" });
       }
       return this.keyViews().find((x) => x.id === id);
     }
@@ -3700,8 +3901,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       const list5 = this.keys();
       if (list5.some((x) => x.key === k && x.id !== replace)) throw new Error("This key is already saved");
       if (!replace && list5.length >= 4) throw new Error("You can save up to 4 keys. Remove one first");
-      const was = before == null ? void 0 : before.model;
-      const rec = { model: ((_a = choiceOf(p, model)) == null ? void 0 : _a.id) || was, strong: before == null ? void 0 : before.strong, custom, id: replace || "k" + (Math.max(0, ...list5.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
+      const rec = { model: ((_a = choiceOf(p, model)) == null ? void 0 : _a.id) || (before == null ? void 0 : before.model), fix: choiceOf(p, model) || (before == null ? void 0 : before.fix), strong: before == null ? void 0 : before.strong, strongFix: before == null ? void 0 : before.strongFix, custom, id: replace || "k" + (Math.max(0, ...list5.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
       const bad = this.tryKey(rec);
       if (custom && (bad === "fatal" || bad === "unchecked")) throw new Error("No usable answer came back, so nothing was saved. Check the address and the model name. The kit can only use AIs that accept the OpenAI chat format");
       if (bad === "auth" || bad === "fatal") throw new Error(bad === "auth" ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${this.ai(rec).model}`);
@@ -3719,14 +3919,20 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Changes the model behind a key, after the key has scored a sample job with it. On a refusal nothing changes. */
     setModel(id, choice2) {
       const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice2);
-      if (!k || !c) throw new Error("That key or model is no longer available. Reload the page");
-      const bad = this.tryKey({ ...k, model: c.id }), now = this.env.now();
+      if (k && !k.custom && choice2 === "off") {
+        if (!this.keys().some((x) => x.id !== id && x.model !== "off")) throw new Error("One AI has to score every job, so this key stays in use. Add another key first");
+        this.mark(id, { model: "off", fix: void 0, cmp: void 0 });
+        return this.keyViews().find((x) => x.id === id);
+      }
+      if (!k || k.custom || !c && choice2 !== "auto") throw new Error("That key or model is no longer available. Reload the page");
+      const set = { model: (c == null ? void 0 : c.id) || MODEL_CHOICES[k.p][0].id, fix: c }, name = c ? withLevel(c) : "The model the kit picks";
+      const bad = this.tryKey({ ...k, ...set }), now2 = this.env.now();
       if (bad === "cap") throw new Error("Your spending limit is reached, so the model cannot be tested now. Nothing was changed");
-      if (bad === "fatal" || bad && bad !== "credit" && !k.bad) throw new Error(`${c.name} did not work with this key, so nothing was changed. Try again, or choose another model`);
+      if (bad === "fatal" || bad && bad !== "credit" && !k.bad) throw new Error(`${name} did not work with this key, so nothing was changed. Try again, or choose another model`);
       this.env.mutex(() => {
         var _a;
         const l = this.keys(), main = ((_a = l[0]) == null ? void 0 : _a.id) === id;
-        this.saveKeys(l.map((x) => x.id === id ? { ...x, model: c.id, cmp: void 0, ...bad ? { bad, badAt: now } : { bad: void 0, badAt: void 0, ok: now } } : main ? { ...x, cmp: void 0 } : x));
+        this.saveKeys(l.map((x) => x.id === id ? { ...x, ...set, cmp: void 0, ...bad ? { bad, badAt: now2 } : { bad: void 0, badAt: void 0, ok: now2 } } : main ? { ...x, cmp: void 0 } : x));
       });
       if (!bad) this.works(id);
       return this.keyViews().find((x) => x.id === id);
@@ -3753,6 +3959,127 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       });
       return this.keyViews();
     }
+    // ---- keeping models current ----
+    autoModels() {
+      var _a;
+      return (_a = this.env.get("autoModels")) != null ? _a : true;
+    }
+    /** Asks the company which models it has now, once a week. A newer model of the same family takes over after it passes a small scoring test. */
+    findModels(id, force = false) {
+      const k = this.keys().find((x) => x.id === id), now2 = this.env.now(), req = k && listRequest(k.p, k.key);
+      if (!k || !req || !this.autoModels()) return "";
+      const old = this.catalog()[k.p] || { at: 0, swap: {}, extra: [], no: {}, offers: [], gone: [], levels: {} };
+      if (!force && now2 - old.at < 6.5 * DAY4) return "";
+      const [res, cost] = this.env.http([req, PRICES]), listed = (res == null ? void 0 : res.status) === 200 ? parseList(k.p, res.body) : [];
+      if (!listed.length) return "";
+      let prices = {};
+      if ((cost == null ? void 0 : cost.status) === 200) try {
+        prices = parsePrices(k.p, cost.body);
+      } catch {
+      }
+      const roles = ["cheap", "strong"], places2 = roles.map((role) => ({ ...autoChoice(k.p, role), id: role, was: this.seed(k.p, role).model }));
+      const plan2 = planModels(places2, listed, prices, old.no, now2, MODEL_CHOICES[k.p].map((c) => c.model)), e = { ...old, at: now2, swap: { ...old.swap }, no: { ...old.no }, extra: plan2.extra, offers: plan2.offers, gone: plan2.gone, levels: plan2.levels }, news = [];
+      for (const s of plan2.swaps) {
+        const from = places2.find((c) => c.id === s.slot), busy = this.inUse(k.p, s.slot);
+        if (s.gone && !s.sure && this.tryKey(k, providerFor(k.p, from)) !== "fatal") continue;
+        if (busy) {
+          const r = this.trial(k, { ...from, ...s.to, id: "", hint: "" });
+          if (r === "cap") {
+            e.at = old.at;
+            break;
+          }
+          if (r) {
+            if (r === "no") e.no[s.to.model] = now2 + 30 * DAY4;
+            continue;
+          }
+          news.push(`${LABEL(k.p)}: ${s.to.name} replaced ${from.name}${s.gone ? ", which is being retired" : ""}. It passed a scoring test. You can undo this on the Job kit page.`);
+        }
+        e.swap[s.slot] = { ...s.to, was: from.was, prev: old.swap[s.slot] && { ...old.swap[s.slot], prev: void 0 }, at: now2 };
+      }
+      for (const x of this.keys().filter((y) => y.p === k.p)) for (const role of roles) {
+        const own = this.picked(x, role), there = own && listed.find((m) => {
+          var _a;
+          return m.id === own.model || ((_a = m.aliases) == null ? void 0 : _a.indexOf(own.model)) >= 0;
+        });
+        if (!own || there && !(there.retires && there.retires < now2) || this.tryKey(x, providerFor(k.p, own)) !== "fatal") continue;
+        this.mark(x.id, role === "cheap" ? { model: void 0, fix: void 0 } : { strong: void 0, strongFix: void 0, strongOk: void 0 });
+        news.push(`${LABEL(k.p)}: ${own.name}, which you had picked, is no longer offered. The kit picks the model now.`);
+      }
+      this.env.mutex(() => {
+        this.saveCatalog({ ...this.catalog(), [k.p]: e });
+        if (news.length) this.env.set("modelNews", (this.env.get("modelNews") || []).concat(news).slice(-6));
+      });
+      return news.join(" ");
+    }
+    /** Three made-up jobs with a known verdict. '' when all are right, 'no' when the model fails, 'later' when it gave no answer. */
+    trial(k, c) {
+      const p = providerFor(k.p, c), qs = TRIAL.map((t) => buildPrompt(t.job, SAMPLE_RULES)), costs = qs.map((q) => maxCost(p, q)), all = costs.reduce((a, b2) => a + b2, 0);
+      const cap = this.env.mutex(() => {
+        const l = this.ledger(), was = l.tripped;
+        l.tripped = "";
+        const x = reserve(l, this.caps(), all, 0, false);
+        l.tripped = was;
+        if (!x) this.env.set("ledger", l);
+        return x;
+      });
+      if (cap) return "cap";
+      let back = 0, out = "";
+      this.env.http(qs.map((q) => p.request(k.key, q.system, q.user))).forEach((res, i) => {
+        let actual = res.status >= 400 && res.status < 500 ? 0 : costs[i];
+        if (res.status === 200) try {
+          const u = p.parse(res.body);
+          if (isFinite(u.cost)) actual = u.cost;
+          const f = applyFindings(parseScore(u.text), SAMPLE_RULES, TRIAL[i].job);
+          if ((!f.out && f.score >= SAMPLE_RULES.okayScore) !== TRIAL[i].fits) out = "no";
+        } catch {
+          out = "no";
+        }
+        else out = p.classify(res) === "fatal" ? "no" : out || "later";
+        back += actual - costs[i];
+      });
+      this.env.mutex(() => {
+        const l = this.ledger();
+        settle(l, all, all + back);
+        this.env.set("ledger", l);
+      });
+      return out;
+    }
+    /** What changed by itself, and what waits for a yes, for the page. */
+    modelView() {
+      var _a;
+      const c = this.catalog(), out = [];
+      for (const p in c) {
+        for (const s of Object.keys(c[p].swap)) {
+          const x = c[p].swap[s];
+          if (this.inUse(p, s) && this.env.now() - x.at < 30 * DAY4) out.push({ p, slot: s, kind: "swap", text: `${LABEL(p)} now uses ${x.name} instead of ${((_a = x.prev) == null ? void 0 : _a.name) || this.seed(p, s).name}.` });
+        }
+        for (const o of c[p].offers) if (this.inUse(p, o.slot)) out.push({ p, slot: o.slot, kind: "offer", text: `${LABEL(p)} has a newer model, ${o.name}. It costs about ${o.times} times as much as ${o.from}.` });
+      }
+      return out;
+    }
+    inUse(p, role) {
+      return this.keys().some((k) => k.p === p && (role === "cheap" ? k.model : k.strong) !== "off" && !this.picked(k, role));
+    }
+    seed(p, role) {
+      return MODEL_CHOICES[p].find((c) => c.id === (role === "cheap" ? MODEL_CHOICES[p][0].id : STRONG2[p]));
+    }
+    /** Goes back to the model before the last change, and does not offer the newer one again. */
+    undoModel(p, slot) {
+      const c = this.catalog(), e = c[p], x = e == null ? void 0 : e.swap[slot];
+      if (!x) throw new Error("That change is no longer there. Reload the page");
+      const swap = { ...e.swap };
+      if (x.prev) swap[slot] = x.prev;
+      else delete swap[slot];
+      this.env.mutex(() => this.saveCatalog({ ...c, [p]: { ...e, swap, no: { ...e.no, [x.model]: 9e15 } } }));
+    }
+    /** Uses a dearer model the user said yes to, once it passes the test. */
+    takeOffer(p, slot) {
+      const c = this.catalog(), e = c[p], o = e == null ? void 0 : e.offers.find((x) => x.slot === slot), k = this.keys().find((x) => x.p === p && !x.bad), from = autoChoice(p, slot);
+      if (!o || !k || !from) throw new Error("That model is no longer offered. Reload the page");
+      const { model, name, effort, inPrice, outPrice } = o, r = this.trial(k, { ...from, model, name, effort, inPrice, outPrice });
+      if (r) throw new Error(r === "cap" ? "Your spending limit is reached, so the model cannot be tested now. Nothing was changed" : `${name} did not pass the scoring test, so nothing was changed`);
+      this.env.mutex(() => this.saveCatalog({ ...c, [p]: { ...e, offers: e.offers.filter((x) => x !== o), swap: { ...e.swap, [slot]: { model, name, effort, inPrice, outPrice, was: this.seed(p, slot).model, prev: e.swap[slot] && { ...e.swap[slot], prev: void 0 }, at: this.env.now() } } } }));
+    }
     /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
     dailyKeys() {
       const l = this.keys();
@@ -3762,6 +4089,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       }
       for (const k of l) if (k.web === "no" && !k.bad) try {
         this.testSearch(k.id);
+      } catch {
+      }
+      for (const k of l) if ((!k.bad || k.bad === "fatal") && l.findIndex((x) => x.p === k.p) === l.indexOf(k)) try {
+        this.findModels(k.id, k.bad === "fatal");
+        if (k.bad) this.checkKey(k.id);
       } catch {
       }
       if (l.length > 1) {
@@ -3780,9 +4112,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Records a failure and returns the key that takes over, or null when none is left. */
     switchKey(run, l, k, jobs) {
-      const model = this.scorer(k).model;
+      const same3 = (p) => p.model + p.effort, model = same3(this.scorer(k));
       if (!k.bad) this.refused(k, l.tripped);
-      const next = this.order().find((x) => !x.bad && (x.id !== k.id || this.scorer(x).model !== model));
+      const next = this.order().find((x) => !x.bad && (x.id !== k.id || same3(this.scorer(x)) !== model));
       if (!next) return null;
       const why = PAUSED[l.tripped] || "not working";
       l.tripped = "";
@@ -3876,7 +4208,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Runs one test. The scheduler test can only pass when the timer itself calls. */
     checkStep(id) {
-      const c = this.env.get("check") || this.startCheck(), now = this.env.now();
+      const c = this.env.get("check") || this.startCheck(), now2 = this.env.now();
       if (c.rows[id]) return c;
       let ok = true, text = "";
       try {
@@ -3888,22 +4220,22 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         text = m;
       }
       const cur = this.env.get("check") || c;
-      cur.rows[id] = { ok, text, at: now };
+      cur.rows[id] = { ok, text, at: now2 };
       if (c.sample) cur.sample = c.sample;
       this.env.set("check", cur);
       return cur;
     }
     test(id, c) {
       var _a, _b, _c;
-      const s = this.settings(), now = this.env.now();
+      const s = this.settings(), now2 = this.env.now();
       if (id === "key") {
         const l = this.keys();
         if (!l.length) return [false, "No AI key yet. Add one on the Job kit page"];
-        const seen = l.map((k) => k.ok && !k.bad && now - k.ok < 10 * MIN2 ? this.keyViews().find((x) => x.id === k.id) : this.checkKey(k.id)), good = seen.filter((k) => !k.problem), bad = seen.filter((k) => k.problem);
+        const seen = l.map((k) => k.ok && !k.bad && now2 - k.ok < 10 * MIN2 ? this.keyViews().find((x) => x.id === k.id) : this.checkKey(k.id)), good = seen.filter((k) => !k.problem), bad = seen.filter((k) => k.problem);
         return [good.length > 0, [good.length ? `${good.map((k) => k.label).join(" and ")} scored a sample job` : "", ...bad.map((k) => `${k.label}: ${k.problem}`)].filter(Boolean).join(". ")];
       }
       if (id === "alerts") {
-        const all = this.env.mail(gmailQuery(s.forwarders, now - 14 * DAY3), s.includeTrash).filter((e2) => isAlert(e2, s.forwarders)).sort((a, b2) => (b2.at || 0) - (a.at || 0)), e = all[0];
+        const all = this.env.mail(gmailQuery(s.forwarders, now2 - 14 * DAY4), s.includeTrash).filter((e2) => isAlert(e2, s.forwarders)).sort((a, b2) => (b2.at || 0) - (a.at || 0)), e = all[0];
         if (!e) return [false, `No LinkedIn job alert in this Gmail in the last 14 days. Turn on daily email alerts at https://www.linkedin.com/jobs/jam/, or forward them here. The kit still checks company job pages`];
         if (e.at) this.env.set("lastAlert", e.at);
         const n = parseLinkedIn(e, s.forwarders).length;
@@ -3947,10 +4279,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       } catch {
         return true;
       }
-      const now = this.checkStep("timer");
-      now.done = this.env.now();
-      this.env.set("check", now);
-      if (!this.env.get("live") && !this.env.get("liveAt") && !this.stopped() && ((_a = now.rows.key) == null ? void 0 : _a.ok) && ((_b = now.rows.email) == null ? void 0 : _b.ok)) {
+      const now2 = this.checkStep("timer");
+      now2.done = this.env.now();
+      this.env.set("check", now2);
+      if (!this.env.get("live") && !this.env.get("liveAt") && !this.stopped() && ((_a = now2.rows.key) == null ? void 0 : _a.ok) && ((_b = now2.rows.email) == null ? void 0 : _b.ok)) {
         (_c = this.env.control) == null ? void 0 : _c.daily(true);
         this.env.set("askRun", true);
       }
@@ -3982,7 +4314,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** A kit that was live before it kept these facts looks once, so the page does not report a problem that is not there. */
     catchUp() {
       if (!this.env.get("lastAlert") && !this.env.get("alertLook")) try {
-        const s = this.settings(), at = this.env.mail(gmailQuery(s.forwarders, this.env.now() - 3 * DAY3), s.includeTrash).filter((e) => isAlert(e, s.forwarders)).reduce((a, e) => Math.max(a, e.at || 0), 0);
+        const s = this.settings(), at = this.env.mail(gmailQuery(s.forwarders, this.env.now() - 3 * DAY4), s.includeTrash).filter((e) => isAlert(e, s.forwarders)).reduce((a, e) => Math.max(a, e.at || 0), 0);
         if (at) this.env.set("lastAlert", at);
         this.env.set("alertLook", this.env.now());
       } catch {
@@ -4023,10 +4355,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** The weekly lesson: small score changes apply by themselves, anything that hides jobs waits for a yes. */
     learn() {
-      const now = this.env.now(), last = this.env.get("lessonAt") || 0, all = this.signals();
-      if (now - last < 7 * DAY3 - 60 * MIN2 || !all.some((s) => s.at > last)) return;
-      this.env.set("lessonAt", now);
-      const ideas = this.ideas(), fresh = lesson(all, this.rules().rules, ideas, now);
+      const now2 = this.env.now(), last = this.env.get("lessonAt") || 0, all = this.signals();
+      if (now2 - last < 7 * DAY4 - 60 * MIN2 || !all.some((s) => s.at > last)) return;
+      this.env.set("lessonAt", now2);
+      const ideas = this.ideas(), fresh = lesson(all, this.rules().rules, ideas, now2);
       for (const i of fresh) if (i.state === "on") try {
         this.setRules(change(i, this.rules().rules, true));
       } catch {
@@ -4097,7 +4429,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (!this.env.get("live")) return "none until daily runs are on.";
       const run = this.env.get("run"), { day, hour } = this.today(), s = this.settings();
       const at = (d) => `${d} ${s.hour < 10 ? "0" : ""}${s.hour}:00 ${s.timeZone}`;
-      if (run && run.day === day && isDaily(run)) return `tomorrow, ${at(this.env.local(this.env.now() + DAY3, s.timeZone).day)}.`;
+      if (run && run.day === day && isDaily(run)) return `tomorrow, ${at(this.env.local(this.env.now() + DAY4, s.timeZone).day)}.`;
       return hour < s.hour ? `today, ${at(day)}.` : "within 15 minutes.";
     }
     problem(run) {
@@ -4120,8 +4452,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (!run || !run.modelError || run.phase !== "done") return "";
       const k = this.keys().find((x) => !x.bad && (x.ok || 0) > (run.doneAt || run.started)), n = k && this.waiting();
       if (!k) return "";
-      const when = run.day === this.today().day && run.nextTry && this.env.get("live") && !this.stopped() ? "within 15 minutes" : "in the next run";
-      return n ? `${LABEL(k.p)} works. It scores the ${n} waiting job${n === 1 ? "" : "s"} ${when}.` : `${LABEL(k.p)} works. No jobs are waiting.`;
+      const when2 = run.day === this.today().day && run.nextTry && this.env.get("live") && !this.stopped() ? "within 15 minutes" : "in the next run";
+      return n ? `${LABEL(k.p)} works. It scores the ${n} waiting job${n === 1 ? "" : "s"} ${when2}.` : `${LABEL(k.p)} works. No jobs are waiting.`;
     }
     report() {
       const run = this.env.get("run"), state = this.stopped() ? "Stopped" : this.env.get("live") ? "Live" : "Not live";
@@ -4200,7 +4532,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     caps() {
       const first = this.env.get("liveAt");
-      const c = this.env.get("caps") || (first && this.env.now() - first > 14 * DAY3 ? CAPS_LATER : CAPS_EARLY), limit = this.env.get("limit");
+      const c = this.env.get("caps") || (first && this.env.now() - first > 14 * DAY4 ? CAPS_LATER : CAPS_EARLY), limit = this.env.get("limit");
       return limit === null ? c : { ...c, usdPerMonth: limit, usdPerDay: Math.min(c.usdPerDay, limit) };
     }
     ledger() {
@@ -4222,15 +4554,15 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     apps() {
       var _a;
-      return (((_a = this.env.get("apps")) == null ? void 0 : _a.done) || []).filter((a) => this.env.now() - a.at < 180 * DAY3);
+      return (((_a = this.env.get("apps")) == null ? void 0 : _a.done) || []).filter((a) => this.env.now() - a.at < 180 * DAY4);
     }
     trackApps(run, s, jobs) {
       const since = this.env.get("trackSince");
       if (!since) return;
-      const now = this.env.now(), old = this.env.get("apps");
+      const now2 = this.env.now(), old = this.env.get("apps");
       const st = { done: [], notes: [], ...old, since, cursor: old && old.since === since ? old.cursor : since, seen: old && old.since === since ? old.seen : [] };
       try {
-        const from = Math.max(since, st.cursor - 60 * MIN2, now - 14 * DAY3);
+        const from = Math.max(since, st.cursor - 60 * MIN2, now2 - 14 * DAY4);
         const mail = this.env.mail(appliedQuery(from), s.includeTrash, st.seen).filter((e) => st.seen.indexOf(e.id) < 0);
         const found = [];
         for (const e of mail) {
@@ -4242,9 +4574,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         const handled = /* @__PURE__ */ new Set();
         let full = mail.length >= 40;
         this.env.mutex(() => {
-          const cur = this.settings(), live = cur.shadow === false && !!cur.tracker, t = this.tracker(cur);
+          const cur = this.settings(), live2 = cur.shadow === false && !!cur.tracker, t = this.tracker(cur);
           const rows = t ? t.rows() : [];
-          for (const d of st.done) if (now - d.at < 7 * DAY3 && !rows.some((r) => sameApplied(d, r))) rows.push(this.appRow(d));
+          for (const d of st.done) if (now2 - d.at < 7 * DAY4 && !rows.some((r) => sameApplied(d, r))) rows.push(this.appRow(d));
           let writes = 0;
           for (const a of found) {
             const p = plan(a, rows), note = { company: a.company, title: a.title, day: a.day, via: a.via };
@@ -4265,7 +4597,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
                 day: a.day,
                 note: `Recorded from a confirmation email received ${a.day}.`
               };
-              if (live) {
+              if (live2) {
                 const key2 = `${cur.tracker.sheetId}/${cur.tracker.tab}`;
                 if (st.backup !== key2) {
                   if (!this.env.backup) throw new Error("no way to back up the tracker");
@@ -4279,7 +4611,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
               if (p.act === "update") Object.assign(p.row, { status: "Applied", open: false, applied: p.row.applied || a.day });
               else rows.push(this.appRow(a));
               st.done.push(p.act === "update" ? { ...a, url: a.url || p.row.url, title: a.title || p.row.title } : a);
-              st.notes.push({ ...note, title: a.title || (p.act === "update" ? p.row.title : ""), result: live ? p.act === "add" ? "added" : "updated" : p.act === "add" ? "would add" : "would update" });
+              st.notes.push({ ...note, title: a.title || (p.act === "update" ? p.row.title : ""), result: live2 ? p.act === "add" ? "added" : "updated" : p.act === "add" ? "would add" : "would update" });
             }
             handled.add(a.id);
             this.env.set("apps", st);
@@ -4287,12 +4619,12 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         });
         const left = found.filter((a) => !handled.has(a.id)).map((a) => a.id);
         st.seen = st.seen.concat(mail.map((e) => e.id).filter((id) => left.indexOf(id) < 0)).slice(-300);
-        if (!full) st.cursor = now;
+        if (!full) st.cursor = now2;
         if (left.length) run.errors.push(`${left.length} application email(s) wait for the next run`);
       } catch (e) {
         run.errors.push("Application emails: " + clean(e.message, 150));
       }
-      st.done = st.done.filter((a) => now - a.at < 180 * DAY3).slice(-300);
+      st.done = st.done.filter((a) => now2 - a.at < 180 * DAY4).slice(-300);
       st.notes = st.notes.slice(-40);
       this.env.set("apps", st);
       this.dropApplied(run, jobs);
@@ -4424,7 +4756,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       const hot = dir.filter((b2) => watch.indexOf(key2(b2)) >= 0);
       const rest = dir.filter((b2) => hot.indexOf(b2) < 0);
       const fit2 = (b2) => (b2.tags || []).filter((t) => rules.keywords.some((k) => has(k, t) || has(t, k))).length;
-      const off = rest.length ? Math.floor(this.env.now() / DAY3) * Math.max(1, rules.boardsPerDay) % rest.length : 0;
+      const off = rest.length ? Math.floor(this.env.now() / DAY4) * Math.max(1, rules.boardsPerDay) % rest.length : 0;
       const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b2) => fit2(b2) - fit2(a)).slice(0, rules.boardsPerDay);
       const boards = rules.boards.concat(hot, rot).filter((b2) => !rules.excludeCompanies.some((c) => has(b2.company, c)));
       const day = this.today().day, prev = this.env.get("run"), h = (this.env.get("history") || []).find((x) => x.day === day);
@@ -4499,7 +4831,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return "done";
     }
     work(run, rules, s, jobs, save, timeLeft) {
-      const now = this.env.now();
+      const now2 = this.env.now();
       const known = rules.boards.concat(this.dir);
       if (run.phase === "alerts" && !run.preview && !run.rescore) this.trackApps(run, s, jobs);
       const apps = this.apps();
@@ -4508,7 +4840,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         const tracked = this.tracked(run, s), dec = this.decisions();
         const index = /* @__PURE__ */ new Map();
         for (const r of jobs) for (const k of keysOf(r.job)) index.set(k, r);
-        const recent2 = jobs.filter((r) => now - r.seen < 90 * DAY3);
+        const recent2 = jobs.filter((r) => now2 - r.seen < 90 * DAY4);
         let seq = jobs.reduce((m, r) => Math.max(m, parseInt(r.ref.slice(1), 10) || 0), 0);
         const ingest = (list5) => {
           for (const j of list5) {
@@ -4525,7 +4857,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
               Object.assign(dup, { job: { ...j, aliases: (dup.job.aliases || []).concat(keysOf(dup.job)).slice(-6) }, dirty: true });
               for (const k of keysOf(dup.job)) index.set(k, dup);
               if (v2.ok) {
-                Object.assign(dup, { state: "queued", pre: void 0, reason: void 0, seen: now, miss: v2.miss, rank: prerank(j, rules, v2.miss) });
+                Object.assign(dup, { state: "queued", pre: void 0, reason: void 0, seen: now2, miss: v2.miss, rank: prerank(j, rules, v2.miss) });
                 run.stats.fresh++;
               } else {
                 Object.assign(dup, { pre: run.v, reason: v2.detail });
@@ -4551,14 +4883,14 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             const v = evaluate(j, rules);
             if (!v.ok) {
               count(run, v.why);
-              const r2 = { ref: "J" + ++seq, job: { ...j, description: void 0, detailUrl: void 0 }, seen: now, state: "rejected", rank: 0, reason: v.detail, pre: run.v, dirty: true };
+              const r2 = { ref: "J" + ++seq, job: { ...j, description: void 0, detailUrl: void 0 }, seen: now2, state: "rejected", rank: 0, reason: v.detail, pre: run.v, dirty: true };
               jobs.push(r2);
               recent2.push(r2);
               for (const k of keysOf(j)) index.set(k, r2);
               drop(run, r2);
               continue;
             }
-            const r = { ref: "J" + ++seq, job: j, seen: now, state: "queued", rank: prerank(j, rules, v.miss), miss: v.miss, dirty: true };
+            const r = { ref: "J" + ++seq, job: j, seen: now2, state: "queued", rank: prerank(j, rules, v.miss), miss: v.miss, dirty: true };
             jobs.push(r);
             recent2.push(r);
             for (const k of keysOf(j)) index.set(k, r);
@@ -4567,7 +4899,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         };
         if (run.phase === "alerts" && run.rescore) run.phase = "scan";
         if (run.phase === "alerts") {
-          const since = run.preview ? now - 3 * DAY3 : Math.max(now - 14 * DAY3, (this.env.get("mailSince") || now - 2 * DAY3) - 60 * MIN2);
+          const since = run.preview ? now2 - 3 * DAY4 : Math.max(now2 - 14 * DAY4, (this.env.get("mailSince") || now2 - 2 * DAY4) - 60 * MIN2);
           try {
             let bad = 0;
             for (const e of this.env.mail(gmailQuery(s.forwarders, since), s.includeTrash)) {
@@ -4580,7 +4912,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             }
             if (bad) run.errors.push(`${bad} LinkedIn alert email(s) could not be read`);
             run.stats.sources++;
-            if (!run.preview) this.env.set("mailSince", now);
+            if (!run.preview) this.env.set("mailSince", now2);
           } catch (e) {
             run.errors.push("Gmail alerts: " + clean(e.message, 150));
           }
@@ -4662,7 +4994,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Looks for the full posting behind alert leads on public company boards. */
     lookup(run, rules, known, jobs, save, timeLeft) {
-      const now = this.env.now(), max = run.preview ? PREVIEW_LOOKUPS : MAX_LOOKUPS;
+      const now2 = this.env.now(), max = run.preview ? PREVIEW_LOOKUPS : MAX_LOOKUPS;
       const missed = this.env.get("noBoard") || {};
       const leads = jobs.filter((r) => r.state === "queued" && !r.job.verified && !r.job.description && !r.looked).sort((a, b2) => b2.rank - a.rank);
       while (leads.length && (run.lookups || 0) < max) {
@@ -4674,7 +5006,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           r.looked = true;
           r.dirty = true;
         }
-        if (missed[name] && now - missed[name] < 30 * DAY3) continue;
+        if (missed[name] && now2 - missed[name] < 30 * DAY4) continue;
         const { boards, guessed } = guessBoards(group[0].job.company, known);
         if (!boards.length) continue;
         run.lookups = (run.lookups || 0) + 1;
@@ -4705,11 +5037,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             }
           }
         });
-        if (!found && guessed) missed[name] = now;
+        if (!found && guessed) missed[name] = now2;
         save();
       }
       const keep = {};
-      Object.keys(missed).filter((k) => now - missed[k] < 30 * DAY3).slice(-300).forEach((k) => {
+      Object.keys(missed).filter((k) => now2 - missed[k] < 30 * DAY4).slice(-300).forEach((k) => {
         keep[k] = missed[k];
       });
       this.env.set("noBoard", keep);
@@ -4719,7 +5051,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
     find(run, rules, jobs, save, timeLeft) {
       var _a;
-      const caps = this.caps(), now = this.env.now(), dec = this.decisions();
+      const caps = this.caps(), now2 = this.env.now(), dec = this.decisions();
       const today = (r) => r.findDay === run.day, asked2 = (r) => today(r) || r.state === "review" && (r.finds || 0) > 1 ? r.asked || [] : [];
       const key2 = (r) => this.finders(run).find((x) => asked2(r).indexOf(x.p) < 0);
       const mark = (r, p) => {
@@ -4731,7 +5063,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         }
         r.asked = (r.asked || []).concat(p);
       };
-      const open = (r) => !r.job.verified && !r.job.description && r.parked !== run.day && (r.state === "queued" || r.state === "review" && !run.preview && !dec[r.ref] && age(r, now) < 30 * DAY3) && (!run.preview || today(r) || (run.stats.searched || 0) < PREVIEW_FINDS);
+      const open = (r) => !r.job.verified && !r.job.description && r.parked !== run.day && (r.state === "queued" || r.state === "review" && !run.preview && !dec[r.ref] && age(r, now2) < 30 * DAY4) && (!run.preview || today(r) || (run.stats.searched || 0) < PREVIEW_FINDS);
       for (; ; ) {
         const leads = jobs.filter((r) => open(r) && key2(r)).sort((a, b2) => Number(today(a)) - Number(today(b2)) || (a.finds || 0) - (b2.finds || 0) || Number(b2.seen < run.started) - Number(a.seen < run.started) || b2.rank - a.rank);
         if (!leads.length) return true;
@@ -4783,7 +5115,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         if (ok) run.probe = false;
         if (trip) {
           const main = ((_a = this.current()) == null ? void 0 : _a.id) === k.id;
-          this.mark(k.id, { bad: trip, badAt: now });
+          this.mark(k.id, { bad: trip, badAt: now2 });
           if (this.keys().some((x) => !x.bad)) {
             if (main) this.switchKey(run, { ...l, tripped: trip }, { ...k, bad: trip }, jobs);
           } else record(l, false, trip);
@@ -4800,7 +5132,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           if (r.job.verified || res.status !== 200) return;
           let j = null;
           try {
-            j = readPosting(r.job, url, res.body, now);
+            j = readPosting(r.job, url, res.body, now2);
           } catch {
           }
           if (!j) return;
@@ -4830,10 +5162,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Brings every job that was never scored into this run, whatever stopped it earlier. */
     carryOver(run, rules, known, jobs) {
-      const now = this.env.now();
+      const now2 = this.env.now();
       for (const r of jobs) {
-        const lost = r.state === "expired" && !r.reason && r.score === void 0 && now - r.seen < 30 * DAY3;
-        if (lost || r.state === "queued" && r.job.verified && !r.job.description && !r.job.detailUrl) this.requeue(r, run, rules, known, r.redo || now);
+        const lost = r.state === "expired" && !r.reason && r.score === void 0 && now2 - r.seen < 30 * DAY4;
+        if (lost || r.state === "queued" && r.job.verified && !r.job.description && !r.job.detailUrl) this.requeue(r, run, rules, known, r.redo || now2);
       }
     }
     requeue(r, run, rules, known, at) {
@@ -4859,15 +5191,15 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Queued jobs that still have no posting go to the user, once the kit has really looked. */
     toReview(run, jobs) {
-      const now = this.env.now(), blind = !run.noFind && !this.finders().length && !!this.current() && !this.current().bad;
+      const now2 = this.env.now(), blind = !run.noFind && !this.finders().length && !!this.current() && !this.current().bad;
       for (const r of jobs) {
         if (r.state !== "queued" || r.job.description || r.job.detailUrl) continue;
         if (blind && !r.job.verified && !r.finds) {
           this.review(r, " Searching the web for it needs a working key from Grok, Claude, OpenAI, Gemini or DeepSeek.");
           continue;
         }
-        if (r.job.verified ? age(r, now) > 3 * DAY3 : r.finds) this.review(r, r.job.verified ? " Its page could not be read." : (r.near || "") + ((r.asked || []).length > 1 ? ` Searched with ${r.asked.map(LABEL).join(" and ")}.` : ""));
-        else if (!r.job.verified && (run.preview || age(r, now) > 2 * DAY3)) this.review(r, " The kit could not search the web for it yet, and will when it can.");
+        if (r.job.verified ? age(r, now2) > 3 * DAY4 : r.finds) this.review(r, r.job.verified ? " Its page could not be read." : (r.near || "") + ((r.asked || []).length > 1 ? ` Searched with ${r.asked.map(LABEL).join(" and ")}.` : ""));
+        else if (!r.job.verified && (run.preview || age(r, now2) > 2 * DAY4)) this.review(r, " The kit could not search the web for it yet, and will when it can.");
       }
     }
     /** Applies what the user entered in the Manual review tab. True when a pasted description waits for scoring. */
@@ -4880,8 +5212,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       } catch {
         return false;
       }
-      const s = this.settings(), live = s.shadow === false && !!s.tracker;
-      const todo = rows.map((c, i) => ({ i, ref: c[0], answer: clean(c[6], 40), why: clean(c[7], 300), text: String(c[8] || "").trim(), was: String(c[9] || "") })).filter((x) => x.i && x.ref && (x.answer || x.text) && (!x.was || x.was.indexOf(CHECK) === 0 || live && x.was.indexOf(NOTED) === 0));
+      const s = this.settings(), live2 = s.shadow === false && !!s.tracker;
+      const todo = rows.map((c, i) => ({ i, ref: c[0], answer: clean(c[6], 40), why: clean(c[7], 300), text: String(c[8] || "").trim(), was: String(c[9] || "") })).filter((x) => x.i && x.ref && (x.answer || x.text) && (!x.was || x.was.indexOf(CHECK) === 0 || live2 && x.was.indexOf(NOTED) === 0));
       if (!todo.length) return false;
       const jobs = this.env.loadJobs();
       const split3 = todo.some((x) => x.text && !x.answer && x.text.length < MIN_TEXT);
@@ -4952,19 +5284,19 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Adds new jobs to the Manual review tab, fills in results, and clears rows settled a week ago. */
     syncReview(jobs) {
       if (!this.env.reviewTab) return;
-      const day = this.today().day, need2 = jobs.filter((r) => r.state === "review" || r.close === day && r.state === "scored" && !r.tier), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old = [];
+      const day = this.today().day, need2 = jobs.filter((r) => r.state === "review" || r.close === day && r.state === "scored" && !r.tier), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now2 = this.env.now(), old = [];
       rows.forEach((c, i) => {
         var _a;
         const r = i ? jobs.find((j) => j.ref === c[0]) : void 0, was = String(c[9] || "");
         if (!r) return;
         if (r.close && r.state === "scored" && !was && !c[6] && !c[8]) {
-          if (now - (r.doneAt || r.seen) > 7 * DAY3) old.push(i);
+          if (now2 - (r.doneAt || r.seen) > 7 * DAY4) old.push(i);
           return;
         }
         if (was === WAITING || !was && !c[6] && !c[8]) {
           if (r.state === "scored") t.result(i, r.tier ? `Scored ${r.score}: ${r.tier}` : clip(`Dropped: ${r.reason || "below your bar"}`, 400));
           else if (r.state === "rejected") t.result(i, clip(`Dropped: ${r.reason}`, 400));
-        } else if (was && was.indexOf(CHECK) && was.indexOf(NOTED) && now - (((_a = dec[r.ref]) == null ? void 0 : _a.at) || r.doneAt || r.seen) > 7 * DAY3) old.push(i);
+        } else if (was && was.indexOf(CHECK) && was.indexOf(NOTED) && now2 - (((_a = dec[r.ref]) == null ? void 0 : _a.at) || r.doneAt || r.seen) > 7 * DAY4) old.push(i);
       });
       const add = need2.filter((r) => !dec[r.ref] && !rows.some((c) => c[0] === r.ref));
       if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, (r.state === "scored" ? CLOSE2 : "") + (r.reason || ""), "", "", "", ""]));
@@ -5091,7 +5423,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             try {
               const u = p.parse(res.body);
               if (isFinite(u.cost)) actual = u.cost;
-              this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0);
+              this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model);
               okCount++;
             } catch {
               r.tries = (r.tries || 0) + 1;
@@ -5133,9 +5465,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       }
       if ((run.cap || run.modelError || !queue().length || run.stats.scored >= limit) && this.doubleCheck(run, rules, jobs, past, save, timeLeft)) run.phase = "done";
     }
-    apply(run, r, k, p, sc, rules, learned2, second = false) {
+    apply(run, r, k, p, sc, rules, learned2, second = false, real = p.model) {
       var _a;
-      const full = !!r.job.description, { model } = p;
+      const full = !!r.job.description, model = real;
       const { out, near, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, learned2);
       Object.assign(r, {
         state: "scored",
@@ -5171,7 +5503,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     doubleCheck(run, rules, jobs, past, save, timeLeft) {
       const failed = {}, nameOf2 = (k, p) => {
         var _a;
-        return ((_a = (MODEL_CHOICES[k.p] || []).find((c) => c.model === p.model && c.effort === p.effort)) == null ? void 0 : _a.name) || p.model;
+        return ((_a = this.choiceFor(k, p)) == null ? void 0 : _a.name) || p.model;
       };
       const leave = (r, how) => {
         r.checked = how;
@@ -5222,8 +5554,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             const u = p.parse(res.body);
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text), first = { by: r.by, model: r.model, score: r.score };
-            this.apply(run, r, k, p, sc, rules, past.length > 0, true);
-            Object.assign(r, { first, checked: "yes", reason: `${r.reason} Double-checked with ${nameOf2(k, p)}. The first score was ${first.score}.` });
+            this.apply(run, r, k, p, sc, rules, past.length > 0, true, u.model);
+            Object.assign(r, { first, checked: "yes", reason: `${r.reason} Double-checked with ${u.model || nameOf2(k, p)}. The first score was ${first.score}.` });
             run.stats.checked = (run.stats.checked || 0) + 1;
             this.settled(run, r);
             done = true;
@@ -5259,7 +5591,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         if (res.status === 200) try {
           const u = p.parse(res.body);
           if (isFinite(u.cost)) actual = u.cost;
-          this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0);
+          this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model);
         } catch {
         }
         else {
@@ -5277,7 +5609,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       var _a;
       const b2 = this.mode() === "strong" ? void 0 : this.keys().find((x) => {
         var _a2;
-        return x.id !== main.id && x.p !== main.p && !x.bad && (((_a2 = x.cmp) == null ? void 0 : _a2[1]) || 0) < MAX_COMPARE;
+        return x.model !== "off" && x.id !== main.id && x.p !== main.p && !x.bad && (((_a2 = x.cmp) == null ? void 0 : _a2[1]) || 0) < MAX_COMPARE;
       });
       if (!b2) return;
       const p = this.scorer(b2), caps = this.caps(), l = this.ledger(), list5 = [];
@@ -5317,11 +5649,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     brief(run, s, jobs, rules) {
       var _a;
-      const dec = this.decisions(), now = this.env.now();
+      const dec = this.decisions(), now2 = this.env.now();
       const fresh = (r) => {
         const d = dec[r.ref];
-        if (d) return d.action === "later" && (d.until || 0) <= now;
-        return !r.shown && now - Math.max(r.doneAt || 0, r.redo || r.seen) < 7 * DAY3;
+        if (d) return d.action === "later" && (d.until || 0) <= now2;
+        return !r.shown && now2 - Math.max(r.doneAt || 0, r.redo || r.seen) < 7 * DAY4;
       };
       const open = jobs.filter((r) => r.state === "scored" && r.tier && fresh(r));
       const look = jobs.filter((r) => r.state === "review" && fresh(r)).sort((a, b2) => b2.rank - a.rank);
@@ -5342,7 +5674,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       run.stats.usd = Math.round(run.stats.usd * 1e4) / 1e4;
       return {
         day: run.day,
-        at: now,
+        at: now2,
         shadow: s.shadow !== false,
         preview: run.preview || void 0,
         picked: picked.map(item),
@@ -5389,6 +5721,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       this.learn();
       this.lessons();
       b2.notes = this.notes(run);
+      this.env.set("modelNews", null);
       try {
         this.syncReview(jobs);
         if (((_a = b2.review) == null ? void 0 : _a.length) || b2.waiting || ((_b = b2.close) == null ? void 0 : _b.length)) b2.reviewUrl = (_d = (_c = this.env).reviewTab) == null ? void 0 : _d.call(_c).url();
@@ -5421,7 +5754,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       const hist = (this.env.get("history") || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: (((_e = run.base) == null ? void 0 : _e.scored) || 0) + b2.stats.scored, picked: (((_f = run.base) == null ? void 0 : _f.picked) || 0) + run.shown, usd: +((((_g = run.base) == null ? void 0 : _g.usd) || 0) + b2.stats.usd).toFixed(4), cap: b2.cap, queued: b2.stats.queued }).slice(-30);
       this.env.set("history", hist);
       if (hist.length % 7 === 0) {
-        const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY3 && (r.state === "expired" || r.state === "scored" && !r.tier));
+        const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY4 && (r.state === "expired" || r.state === "scored" && !r.tier));
         b2.weekly = {
           days: wk.length,
           scored: wk.reduce((a, h) => a + h.scored, 0),
@@ -5451,9 +5784,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Things worth a line in the email that are not problems with this run. */
     notes(run) {
       var _a;
-      const last = this.env.get("lastAlert"), quiet = last ? Math.floor((this.env.now() - last) / DAY3) : 0, ask2 = this.ideas().filter((i) => i.state === "ask").length;
+      const last = this.env.get("lastAlert"), quiet = last ? Math.floor((this.env.now() - last) / DAY4) : 0, ask2 = this.ideas().filter((i) => i.state === "ask").length;
       const main = this.order()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
       return [
+        ...this.env.get("modelNews") || [],
         run.switched ? `Another AI key stepped in. ${run.switched}${back}` : main && cur && cur.id !== main.id ? `The ${((_a = ROLES[this.order().findIndex((x) => x.id === cur.id)]) == null ? void 0 : _a.toLowerCase()) || "next"} AI key is in use. ${LABEL(main.p)}: still ${PAUSED[main.bad] || "not working"}, so ${LABEL(cur.p)} does the scoring.${back}` : "",
         quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : "",
         ask2 ? `The kit learned something from your answers. ${ask2} suggestion${ask2 === 1 ? " waits" : "s wait"} for your yes or no in the Learning tab.` : ""
@@ -5482,18 +5816,18 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** The strong model that checks another model's work: never that same model. */
     judge(k) {
-      const own = this.ai(k).model;
-      return this.strongKeys().find((x) => !x.bad && !(x.p === k.p && this.strongOf(x).model === own));
+      const own = this.ai(k).model + this.ai(k).effort;
+      return this.strongKeys().find((x) => !x.bad && !(x.p === k.p && this.strongOf(x).model + this.strongOf(x).effort === own));
     }
     /** Scores recent jobs three ways, a few per call: the first-pass model with the old and the new questions, and the strong model. Changes no result. */
     scoringTest(start = false) {
-      const { rules, v } = this.rules(), old = this.env.get("scoreTest"), k = this.current(), now = this.env.now();
+      const { rules, v } = this.rules(), old = this.env.get("scoreTest"), k = this.current(), now2 = this.env.now();
       if (!v || !k || k.bad) throw new Error("Add a working AI key first");
       const jobs = this.env.loadJobs(), strong = this.judge(k), first = this.ai(k);
       if (start || !old) {
         const refs = jobs.filter((r) => r.score !== void 0 && /^https:/.test(r.job.url)).sort((a, b2) => (b2.doneAt || 0) - (a.doneAt || 0)).slice(0, 60).map((r) => r.ref);
         if (!refs.length) throw new Error("No scored jobs yet. Run the kit once, then test");
-        const t2 = { at: now, refs, rows: [], skipped: 0, usd: 0 };
+        const t2 = { at: now2, refs, rows: [], skipped: 0, usd: 0 };
         this.env.set("scoreTest", t2);
         return t2;
       }
@@ -5508,7 +5842,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           var _a;
           let job2 = r.job.description ? r.job : null;
           if (!job2 && ((_a = pages[i]) == null ? void 0 : _a.status) === 200) try {
-            const x = readPosting(r.job, r.job.url, pages[i].body, now);
+            const x = readPosting(r.job, r.job.url, pages[i].body, now2);
             if (x) job2 = { ...r.job, description: x.description };
           } catch {
           }
@@ -5590,7 +5924,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     rescore() {
       if (this.stopped()) throw new Error("The kit is stopped. Turn on daily runs first.");
       const out = this.leased(() => {
-        const cur = this.env.get("run"), now = this.env.now();
+        const cur = this.env.get("run"), now2 = this.env.now();
         if (cur && cur.day === this.today().day && cur.phase !== "done") {
           if (!cur.rescore) return "busy";
           this.unask();
@@ -5600,7 +5934,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         const known = rules.boards.concat(this.dir), jobs = this.env.loadJobs();
         const pick2 = jobs.filter((r) => {
           var _a;
-          return r.state !== "queued" && !dec[r.ref] && r.reason !== "closed" && r.reason !== "duplicate" && r.reason !== "applied" && now - r.seen < 7 * DAY3 && (!r.shown || ((_a = r.shadowShown) != null ? _a : shadow));
+          return r.state !== "queued" && !dec[r.ref] && r.reason !== "closed" && r.reason !== "duplicate" && r.reason !== "applied" && now2 - r.seen < 7 * DAY4 && (!r.shown || ((_a = r.shadowShown) != null ? _a : shadow));
         });
         if (!pick2.length) throw new Error("No recent jobs to rescore");
         const kept = [];
@@ -5613,7 +5947,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           }
           kept.push(r);
           for (const k of ["score", "factors", "chance", "tier", "reason", "gaps", "about", "miss", "shown", "shadowShown", "parked", "tries", "ver", "points", "pre", "doneAt", "fetches", "recheck", "first", "checked"]) delete r[k];
-          this.requeue(r, run, rules, known, now);
+          this.requeue(r, run, rules, known, now2);
         }
         run.rescore = true;
         this.dropTracked(run, this.settings(), kept);
@@ -5729,14 +6063,14 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       if (req.action !== "later") this.signal(r, req.action === "applied", req.action === "skip" ? reason : "");
       return this.env.mutex(() => {
         var _a;
-        const d = this.decisions(), now = this.env.now();
+        const d = this.decisions(), now2 = this.env.now();
         if (((_a = d[ref]) == null ? void 0 : _a.action) === req.action && req.action !== "later") return { ref, action: req.action, tracker: "unchanged" };
         const s = this.settings();
         let tracker = s.shadow !== false ? "shadow (not written)" : "none";
         if (req.action !== "later" && s.shadow === false && s.tracker) {
           tracker = this.write((t) => t.decide(r.job, req.action === "applied" ? "Applied" : "Skipped", this.today().day, reason ? (req.action === "skip" ? "Skipped: " : "") + reason : "", inTracker));
         } else if (req.action === "later") tracker = "unchanged";
-        d[ref] = { action: req.action, at: now, until: days ? now + days * DAY3 - 3 * 36e5 : void 0, reason: reason || void 0 };
+        d[ref] = { action: req.action, at: now2, until: days ? now2 + days * DAY4 - 3 * 36e5 : void 0, reason: reason || void 0 };
         this.env.set("decisions", d);
         return { ref, action: req.action, tracker, returnsInDays: days || void 0 };
       });
@@ -5753,7 +6087,7 @@ button{font:inherit;font-weight:600;border-radius:9px;padding:9px 15px;border:1p
 .row{display:grid;grid-template-columns:26px 1fr auto;gap:14px;border-top:1px solid var(--l);padding:13px 0;align-items:start}.row b{display:block;font-size:17px}.row .x{color:var(--m);overflow-wrap:anywhere}.row .w{color:var(--m);font-size:14px;white-space:nowrap}.do{text-align:right}.wide>.do{grid-column:2/4;text-align:left;margin:-8px 0 0 -12px}.wide>:nth-child(2){grid-column:2/4}@media(max-width:600px){.row>.do{grid-column:2/4;text-align:left;margin:-8px 0 0 -12px}}
 .k{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;border:2px solid #8b8b85;color:var(--m)}.k.ok{background:var(--g);border-color:var(--g);color:#fff}.k.no{background:var(--r);border-color:var(--r);color:#fff}.k.wt{background:#f4d58a;border-color:#f4d58a;color:#4a3000}
 .box{background:#f1f2f3;border-radius:9px;padding:12px 14px;margin:14px 0;overflow-wrap:anywhere}.box.good{background:#e1f0e9}.box.bad{background:#fbe9e7}.sec{border:1px solid var(--l);border-radius:12px;padding:16px;margin:14px 0}.sec h2{margin-bottom:8px}.done p{margin-top:10px}.done.good{background:#eef7f2;border-color:#9fcbb7}.done.bad{background:#fdf3f2;border-color:#e0aaa4}.tag{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:13px;background:#ecece8;color:#3c3c38}.tag.one{background:var(--d);color:#fff}
-label{display:block;font-weight:600;margin:0 0 12px}h3{font-size:17px;margin:0}.opt{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;border:1px solid var(--l);border-radius:10px;padding:11px 13px;margin:0 0 8px;font-weight:400;cursor:pointer}.opt.on{border-color:var(--g);background:#eef7f2}.opt input{width:18px;height:18px;margin:3px 0 0}.opt b{display:block}.opt .x{color:var(--m)}.opt .w{color:var(--m);font-size:14px;padding-top:2px}@media(max-width:600px){.opt .w{grid-column:2/4;padding:0}}.lane{border-top:1px solid var(--l);margin-top:16px;padding-top:14px}.use{margin-top:12px}.use .x,.lane>.x{color:var(--m)}label small,.n{display:block;font-weight:400;color:var(--m);font-size:14px;margin-top:3px}input,select,textarea{font:inherit;color:inherit;width:100%;padding:9px 11px;border:1px solid #8b8b85;border-radius:9px;background:#fff;margin-top:4px}textarea{min-height:120px}label.c{font-weight:400}label.c input{width:auto;margin:0 8px 0 0}
+label{display:block;font-weight:600;margin:0 0 12px}h3{font-size:17px;margin:0}.opt{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;border:1px solid var(--l);border-radius:10px;padding:11px 13px;margin:0 0 8px;font-weight:400;cursor:pointer}.opt.on{border-color:var(--g);background:#eef7f2}.opt input{width:18px;height:18px;margin:3px 0 0}.opt b{display:block}.opt .x{color:var(--m)}.opt .w{color:var(--m);font-size:14px;padding-top:2px}@media(max-width:600px){.opt .w{grid-column:2/4;padding:0}}.lane{border-top:1px solid var(--l);margin-top:16px;padding-top:14px}.use{margin-top:12px}.use .small{display:block;font-size:14px;margin-top:3px}.pair{display:grid;grid-template-columns:2fr 1fr;gap:8px}@media(max-width:600px){.pair{grid-template-columns:1fr;gap:0}}.use .x,.lane>.x{color:var(--m)}label small,.n{display:block;font-weight:400;color:var(--m);font-size:14px;margin-top:3px}input,select,textarea{font:inherit;color:inherit;width:100%;padding:9px 11px;border:1px solid #8b8b85;border-radius:9px;background:#fff;margin-top:4px}textarea{min-height:120px}label.c{font-weight:400}label.c input{width:auto;margin:0 8px 0 0}
 ol{margin:0 0 12px;padding-left:22px}details{border-top:1px solid var(--l);padding:12px 0}summary{cursor:pointer;font-weight:600}details>div{padding-top:12px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 12px}
 #msg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(640px,calc(100% - 32px));width:max-content;background:#1c1c1a;color:#fff;border-radius:10px;padding:11px 16px;white-space:pre-wrap;overflow-wrap:anywhere}#msg.bad{background:var(--r)}</style>
 <h1>Job kit</h1><div id="app"><div class="hero"><h2>Loading…</h2></div></div><div id="msg" role="status" hidden></div>
@@ -5775,20 +6109,28 @@ function running(){return S.check&&!S.check.done}
 /* The page runs the tests one by one while it is open. If it is closed, the timer runs the rest. */
 function step(){if(stepping||!running())return;var n=S.check.rows.filter(function(r){return r.ok===undefined&&r.id!=='timer'})[0];if(!n)return;stepping=true;draw();api('checkStep',{id:n.id},function(c){stepping=false;S.check=c||S.check;draw();step()},function(){stepping=false;setTimeout(load,15000)})}
 function keyText(k){return k.problem?k.problem:k.ok?'Works. Checked '+day(k.ok):'Saved'}
-function models(list,cur,name){list.def=list.filter(function(m){return m.id})[0].id;return el('select',{'aria-label':'Model for '+name},list.map(function(m,i){return el('option',{value:m.id,selected:m.id===cur,text:m.name+' · $'+m.per100.toFixed(2)+' per 100 jobs · '+(m.id===list.def?'default, ':'')+m.hint})}))}
-function modelPick(k){if(k.custom)return el('span',{className:'x',style:'display:block',text:k.modelName+' · about '+money(k.per100)+' per 100 jobs'+(k.custom.guess?', guessed high because no price was given':'')});var p=S.providers.filter(function(x){return x.id===k.p})[0],l=k.choice?p.models:[{id:'',name:k.modelName,hint:'in use now',per100:k.per100}].concat(p.models),s=models(l,k.choice,k.label);
-s.addEventListener('change',function(){if(!s.value)return;s.disabled=true;say('Testing this model on a sample job…');api('setModel',{id:k.id,model:s.value},function(x){say('');S.keys=x.keys;note={id:k.id,kind:'model'};draw();load()},function(m){s.disabled=false;s.value=k.choice;say(m,true)})});return s}
+/* One model for one job: the kit picks, the user picks a model and how long it thinks, or the key is not used for it. */
+function pickFor(k,st){var g=st?k.strong:k,cur=g.choice,a=g.auto,line=function(t){return el('span',{className:'x small',text:t})};
+if(k.custom)return line(st?g.name+'. Price not known, planned at '+money(g.per100)+' per 100 jobs':k.modelName+'. About '+money(k.per100)+' per 100 jobs'+(k.custom.guess?', guessed high because no price was given':''));
+var p=S.providers.filter(function(x){return x.id===k.p})[0],own=cur==='auto'||cur==='off'?null:cur,seen={},list=p.models.filter(function(m){var id=k.p==='openrouter'?m.id:m.model;if(seen[id])return false;seen[id]=1;return true}),cut=own?own.lastIndexOf(':'):-1,mine=own&&(list.filter(function(m){return m.id===own})[0]||list.filter(function(m){return m.model===(cut<0?own:own.slice(0,cut))})[0]);
+if(own&&!mine){mine={id:own,model:own,name:st?g.name:k.modelName,levels:[],per100:g.per100};list=[mine].concat(list)}
+var s=el('select',{'aria-label':(st?'Strong model for ':'Model for ')+k.label},[el('option',{value:'auto',selected:cur==='auto',text:k.p==='openrouter'?'OpenRouter picks (recommended)':'Kit picks the '+(st?'strong':'low-cost')+' model (recommended)'})].concat(list.map(function(m){return el('option',{value:m.id,selected:!!own&&m===mine,text:m.name+' · $'+m.per100.toFixed(2)+' per 100 jobs'})}),[el('option',{value:'off',selected:cur==='off',text:'Do not use'})]));
+function save(v){s.disabled=true;say(v==='off'?'Saving…':'Testing this model on a sample job…');api(st?'setStrong':'setModel',{id:k.id,model:v},function(x){take(x);say(v==='off'?'Saved':'It works. Saved');draw();load()},function(m){draw();say(m,true)})}
+s.addEventListener('change',function(){save(s.value)});
+var lv=mine&&mine.levels&&mine.levels.length>1?el('select',{'aria-label':'Thinking level for '+k.label},mine.levels.map(function(l){return el('option',{value:l.id,selected:own===mine.model+':'+l.id,text:l.id.charAt(0).toUpperCase()+l.id.slice(1)+' thinking · $'+l.per100.toFixed(2)})})):null;
+if(lv)lv.addEventListener('change',function(){save(mine.model+':'+lv.value)});
+return el('div',{className:lv?'pair':''},[s,lv,cur==='auto'?line(k.p==='openrouter'?'It chooses a model for each job. At most '+money(a.per100)+' per 100 jobs':'Now '+a.name+'. About '+money(a.per100)+' per 100 jobs'):null])}
 function inp(label,ph,val,help){var i=el('input',{type:'text',autocomplete:'off',spellcheck:false,placeholder:ph,value:val===undefined?'':val});i.addEventListener('input',function(){typed=true});return {i:i,l:el('label',{},[label,i,help?el('small',{text:help}):null])}}
 function keyForm(){var mod=el('div'),found=el('p',{className:'n',role:'status'}),ot=null,role=null,r=form.id&&S.keys.filter(function(k){return k.id===form.id})[0],first=!S.keys.length||(r&&S.keys[0]===r),pick=el('select',{'aria-label':'Company the key is from'},S.providers.map(function(p){return el('option',{value:p.id,text:p.label})})),key=el('input',{type:'password',autocomplete:'off',spellcheck:false,placeholder:r&&r.custom?'Leave blank to keep the saved key':'Paste your key','aria-label':'AI key'}),steps=el('ol'),go;
 pick.value=form.p||(r?r.p:S.providers[0].id);
 function help(){var p=S.providers.filter(function(x){return x.id===pick.value})[0];form.p=p.id;mod.textContent='';steps.textContent='';ot=null;
 if(p.id==='other'){var c=form.keep||r&&r.custom||{};ot={url:inp('Web address of its API','https://api.example.com/v1',c.url,'Often called the base URL.'),model:inp('Model name','As the company writes it',c.model),inPrice:inp('Input price (optional)','US dollars per million tokens',c.guess?'':c.inPrice),outPrice:inp('Output price (optional)','US dollars per million tokens',c.guess?'':c.outPrice,'If you leave the prices blank, the kit assumes a high price so your spending limit stays safe.'),strong:inp('Stronger model (optional)','A better model at the same address',c.strong,'It scores the close calls again.')};
-['url','model','inPrice','outPrice','strong'].forEach(function(f){mod.appendChild(ot[f].l)});steps.appendChild(el('li',{text:'Works with any AI that accepts the OpenAI chat format, such as OpenRouter or Mistral. Its API guide says so.'}));steps.appendChild(el('li',{text:'It can score jobs, but the kit cannot search the web with it. One of your other keys does that. Without one, jobs whose posting is missing go to Manual review.'}));steps.appendChild(el('li',{text:'Create a key there and add a little credit. Your key and your profile are sent to the address you type, so check it.'}));return}
-mod.appendChild(el('label',{},['Model',models(p.models,r&&r.p===p.id&&r.choice||p.models[0].id,p.label),el('small',{text:'The default is the cheapest. You can change it at any time.'})]));[el('li',{},[link('Open the '+p.label+' console',p.url),' and sign in.']),el('li',{text:p.pay}),el('li',{text:'Under API keys, create a key and copy it.'})].forEach(function(x){steps.appendChild(x)})}
+['url','model','inPrice','outPrice','strong'].forEach(function(f){mod.appendChild(ot[f].l)});steps.appendChild(el('li',{text:'Works with any AI that accepts the OpenAI chat format, such as Mistral. Its API guide says so.'}));steps.appendChild(el('li',{text:'It can score jobs, but the kit cannot search the web with it. One of your other keys does that. Without one, jobs whose posting is missing go to Manual review.'}));steps.appendChild(el('li',{text:'Create a key there and add a little credit. Your key and your profile are sent to the address you type, so check it.'}));return}
+[el('li',{},[link('Open the '+p.label+' console',p.url),' and sign in.']),el('li',{text:p.pay}),el('li',{text:'Under API keys, create a key and copy it.'})].forEach(function(x){steps.appendChild(x)})}
 pick.addEventListener('change',help);help();key.addEventListener('input',function(){typed=!!key.value;var v=key.value.trim(),m=pick.value==='other'?null:S.providers.filter(function(p){return new RegExp(p.like).test(v)})[0];
-if(m&&m.id!==pick.value){pick.value=m.id;help()}found.textContent=m?'This is a '+m.label+' key.':''});
+if(m&&m.id!==pick.value){pick.value=m.id;help()}found.textContent=m?'Recognised as your '+m.label+' key.':''});
 if(!r&&S.keys.length){role=el('select',{'aria-label':'Use this key as'},[el('option',{value:'',text:ROLE[S.keys.length]+': used when '+(S.keys.length>1?'the keys before it fail':S.keys[0].label+' fails')}),el('option',{value:'1',text:'Primary: used first. '+S.keys[0].label+' becomes secondary'})])}
-go=btn('Save and test key',function(){var v=key.value.trim();if(!v&&!(ot&&r&&r.custom))return say('Paste the key first',true);var arg={p:pick.value,key:v,replace:form.id||''};if(ot){arg.custom={};for(var f in ot)arg.custom[f]=ot[f].i.value;form.keep=arg.custom}else arg.model=mod.querySelector('select').value;if(role&&role.value)arg.first=true;
+go=btn('Save and test key',function(){var v=key.value.trim();if(!v&&!(ot&&r&&r.custom))return say('Paste the key first',true);var arg={p:pick.value,key:v,replace:form.id||''};if(ot){arg.custom={};for(var f in ot)arg.custom[f]=ot[f].i.value;form.keep=arg.custom}if(role&&role.value)arg.first=true;
 var old=S.keys.map(function(k){return k.id+k.mask}).join(),hid=v.slice(0,2)+'••••••••'+v.slice(-2),name=pick.options[pick.selectedIndex].text;key.value='';typed=false;say('');note={kind:'testing',name:name};draw();
 api('addKey',arg,function(x){added(x)},function(m){note={text:m};draw();
 /* A lost connection can hide a key that was saved. */
@@ -5798,10 +6140,10 @@ return el('div',{className:'sec'},[el('h2',{text:r&&r.custom?'Edit '+r.label:r?'
 function tests(l){return el('div',{},l.map(function(t){return row(t[0],t[1],t[2])}))}
 /* Runs after a key is saved or checked: shows the scoring result at once, then tests the web search. */
 function added(x,kind){form=null;typed=false;S.keys=x.keys;var k=S.keys.filter(function(k){return k.id===x.id})[0];note={id:x.id,kind:kind||'added',web:k.search&&!k.problem,strong:!!k.strong&&!k.strong.off&&!k.problem};if(!k.problem)S.report.problem='';draw();var c=$('card');if(c)c.scrollIntoView({block:'nearest'});
-var mine=note,last=function(){if(!mine.strong)return load();api('testStrong',{id:x.id},function(y){mine.strong=false;take(y);draw();load()},function(m){mine.strong=false;mine.err2=m;draw();load()})};if(!note.web)return last();api('testSearch',{id:x.id},function(y){mine.web=false;S.keys=y.keys;draw();last()},function(m){mine.web=false;mine.err=m;draw();last()})}
+var mine=note,fin=function(){api('findModels',{id:x.id,force:kind!=='check'},function(y){take(y);if(y.text)mine.news=y.text;draw();load()},load)},last=function(){if(!mine.strong)return fin();api('testStrong',{id:x.id},function(y){mine.strong=false;take(y);draw();fin()},function(m){mine.strong=false;mine.err2=m;draw();fin()})};if(!note.web)return last();api('testSearch',{id:x.id},function(y){mine.web=false;S.keys=y.keys;draw();last()},function(m){mine.web=false;mine.err=m;draw();last()})}
 function strongText(k){var g=k.strong;return !g?'No stronger model is set for this key':g.off?'You switched it off':g.ok==='yes'?g.name+' works. '+(S.mode==='balanced'?'It can score close calls again':S.mode==='strong'?'It can score every job':'Save money mode does not use it'):g.ok==='no'?'This key cannot use '+g.name+'. '+(strongs()[0]?strongs()[0].label+' does that work':'Close calls keep their first score'):'No clear answer from '+g.name+'. The kit still tries it'}
 var ROLE=['Primary','Secondary','Third','Fourth'],WHY={credit:'is out of credit',auth:'has a key that was rejected'};
-function active(){return S.keys.filter(function(k){return !k.problem})[0]}
+function active(){var l=S.keys.filter(function(k){return !k.problem});return l.filter(function(k){return k.choice!=='off'})[0]||l[0]}
 function webText(k){return !k.search?'This AI cannot do it here. '+other(k):k.web==='yes'?'Found a real job page':k.web==='no'?'Refused by '+k.label+'. '+other(k):'No clear result. The kit still tries it, and moves to the next key if it fails'}
 function other(k){var o=S.keys.filter(function(x){return x.id!==k.id&&x.search&&x.web!=='no'&&!x.problem})[0];return o?o.label+' does it instead':'Until another key can, jobs whose posting is missing go to Manual review'}
 function roleText(k){var i=S.keys.indexOf(k),a=active(),f=S.keys[0];if(S.mode==='strong'&&!k.problem)return 'AI mode is Best quality, so strong models score every job.';
@@ -5812,7 +6154,7 @@ return a.label+' does the work. If it fails, '+(i===1?k.label+' takes over.':'th
 function card(){var k=note&&note.id&&S.keys.filter(function(k){return k.id===note.id})[0];if(!k)return null;
 var t=note.kind==='move'?'✓ '+k.label+' is now '+ROLE[S.keys.indexOf(k)].toLowerCase():k.problem?k.label+' key saved, but it cannot be used yet':note.kind==='added'?'✓ '+k.label+' key added and working':note.kind==='model'?'✓ '+k.label+' now uses '+k.modelName:'✓ Your '+k.label+' key works',soon=!k.problem&&S.report.soon;
 return el('div',{id:'card',className:'sec done '+(k.problem?'bad':'good'),role:'status'},[el('h2',{text:t}),note.kind==='move'?null:tests([[k.problem?'no':'ok','Scoring jobs',k.problem||'Scored a sample job with '+k.modelName]].concat(note.kind==='model'||k.problem?[]:[[note.web?'wait':!k.search||k.web==='no'?(/does it instead/.test(webText(k))?'':'no'):k.web==='yes'?'ok':'','Searching the web for job postings',note.web?'Testing now…':note.err||webText(k)],[note.strong&&!note.web?'wait':!note.strong&&k.strong&&k.strong.ok==='yes'?'ok':'','Using its strong model',note.strong?(note.web?'Next':'Testing now…'):note.err2||strongText(k)]])),
-el('p',{text:roleText(k)}),soon?el('p',{text:soon}):null,el('div',{className:'acts',style:'margin-bottom:0'},[soon&&S.live&&!/No jobs/.test(soon)?btn('Score them now',function(){note=null;act('runNow')},'p'):null,note.web||note.strong?null:btn('Done',function(){note=null;draw()})])])}
+el('p',{text:roleText(k)}),note.news?el('p',{text:note.news}):null,soon?el('p',{text:soon}):null,el('div',{className:'acts',style:'margin-bottom:0'},[soon&&S.live&&!/No jobs/.test(soon)?btn('Score them now',function(){note=null;act('runNow')},'p'):null,note.web||note.strong?null:btn('Done',function(){note=null;draw()})])])}
 function recheck(l){note=null;var many=l.length,go=function(last){var id=l.shift();if(!id){say(many>1?'All '+many+' keys are tested. The result is next to each key.':'');return last&&many<2?added(last,'check'):load()}say('Testing '+S.keys.filter(function(k){return k.id===id})[0].label+'…');api('checkKey',{id:id},function(x){if(many<2)return go(x);S.keys=x.keys;var k=x.keys.filter(function(k){return k.id===id})[0];var st=function(){if(k.strong&&!k.strong.off&&!k.problem)api('testStrong',{id:id},function(y){take(y);go()},function(){go()});else go()};if(k.search&&!k.problem)api('testSearch',{id:id},st,st);else st()})};go()}
 function move(k,to){say('Saving…');api('moveKey',{id:k.id,to:to},function(x){say('');S.keys=x.keys;note={id:k.id,kind:'move'};draw();load()})}
 function can(k){return k.problem?'':!k.search?'Scores jobs. Cannot search the web. ':k.web==='yes'?'Scores jobs and searches the web. ':k.web==='no'?'Scores jobs. Its web search does not work. ':'Scores jobs. Web search not proven yet. '}
@@ -5821,7 +6163,7 @@ if(!n)return [form?null:row('','AI key','Not added yet. Fill in your search firs
 return S.keys.map(function(k,i){return row(k.problem?'no':'ok',k.label+(n>1?'':' AI key'),[el('span',{className:'x',text:k.mask}),el('span',{className:'x',style:'display:block',text:can(k)+keyText(k)+(k.problem&&active()&&active()!==k?' Until then, '+active().label+' does the work.':'')}),k.cmp?el('span',{className:'x',style:'display:block',text:'Agreed with '+S.keys[0].label+' on '+k.cmp[0]+' of '+k.cmp[1]+' recent jobs'}):null],el('div',{className:'do'},[k.problem?btn('Check again',function(){recheck([k.id])},'t'):null,btn(k.custom?'Edit':'Replace',function(){form={id:k.id};note=null;draw()},'t'),n>1?btn('Remove',function(){if(this.dataset.sure)act('removeKey',{id:k.id});else{this.dataset.sure=1;this.textContent='Remove for good'}},'t'):null]))})
 .concat([el('div',{className:'acts',style:'margin:0 0 14px'},[btn('Add another key',function(){form={};note=null;draw()}),btn(n>1?'Test all keys':'Test key',function(){recheck(S.keys.map(function(k){return k.id}))})]),
 el('div',{className:'sec'},[el('h2',{text:'AI mode'}),el('p',{className:'n',style:'margin-bottom:10px',text:'How your AI models share the work, and what that costs. Prices are rough and on the high side.'}),modes(),
-S.mode==='strong'?null:lane('first'),S.mode==='cheap'?null:lane('strong')]),
+el('div',{},(S.news||[]).map(function(n){return el('div',{className:'box'+(n.kind==='swap'?' good':'')},[n.text+' ',btn(n.kind==='swap'?'Undo':'Use it',function(){say(n.kind==='swap'?'Saving…':'Testing it on three sample jobs…');act(n.kind==='swap'?'undoModel':'takeOffer',{p:n.p,slot:n.slot})},'t')])})),S.mode==='strong'?null:lane('first'),S.mode==='cheap'?null:lane('strong')]),
 el('p',{className:'n',style:'margin-bottom:14px'},['Used '+money(S.spend.month)+' of '+money(S.caps.usdPerMonth)+' this month'+(n>1?', all keys together':'')+(bal?', '+money(S.checkUsed)+' of it for double-checks (at most '+money(S.checkCap)+')':'')+(S.keys.some(function(k){return k.estimated})?'. '+S.keys.filter(function(k){return k.estimated}).map(function(k){return k.label}).join(' and ')+' costs are estimates':'')+'. ',btn('Change limits',function(){open.limit=!open.limit;draw()},'t')]),
 open.limit?limit():null])}
 /* ---- AI mode: which model does what ---- */
@@ -5833,14 +6175,11 @@ var list=[['cheap','Save money','Cheap models score every job.',P(f.per100)],
 return el('div',{role:'radiogroup','aria-label':'AI mode'},list.map(function(m){var i=el('input',{type:'radio',name:'mode',value:m[0],checked:S.mode===m[0],disabled:m[0]==='strong'&&!s&&S.mode!=='strong'});
 i.addEventListener('change',function(){say('Saving…');api('setMode',{mode:m[0]},function(x){say('AI mode: '+m[1].replace(/ \\(.*/,'')+'. It applies from the next run.');take(x);draw()},function(e){say(e,true);draw()})});
 return el('label',{className:'opt'+(S.mode===m[0]?' on':'')},[i,el('span',{},[el('b',{text:m[1]}),el('span',{className:'x',text:m[2]})]),el('span',{className:'w',text:m[3]})])}))}
-function take(x){['keys','mode','strongOrder','checkCap','checkUsed'].forEach(function(f){if(x[f]!==undefined)S[f]=x[f]})}
-function strongPick(k){var g=k.strong;if(k.custom)return el('span',{className:'x',text:g.name+' · price not known, planned at '+money(g.per100)+' per 100 jobs'});
-var p=S.providers.filter(function(x){return x.id===k.p})[0],s=el('select',{'aria-label':'Strong model for '+k.label},p.models.slice(1).map(function(m){return el('option',{value:m.id,selected:!g.off&&m.id===g.choice,text:m.name+' · $'+m.per100.toFixed(2)+' per 100 jobs · '+(m.id===p.strong?'default, ':'')+m.hint})}).concat([el('option',{value:'off',selected:!!g.off,text:'Do not use for this'})]));
-s.addEventListener('change',function(){var v=s.value;s.disabled=true;say(v==='off'?'Saving…':'Testing this model on a sample job…');api('setStrong',{id:k.id,model:v},function(x){take(x);say(v==='off'?'Saved':'It works. Saved');draw()},function(m){s.disabled=false;draw();say(m,true)})});return s}
-function lane(id){var st=id==='strong',up=st?strongs():S.keys,rest=st?S.keys.filter(function(k){return k.strong&&up.indexOf(k)<0}):[],none=st?S.keys.filter(function(k){return !k.strong}):[],all=S.mode==='strong';
+function take(x){['keys','news','autoModels','mode','strongOrder','checkCap','checkUsed'].forEach(function(f){if(x[f]!==undefined)S[f]=x[f]})}
+function lane(id){var st=id==='strong',up=st?strongs():S.keys.filter(function(k){return k.choice!=='off'}),rest=st?S.keys.filter(function(k){return k.strong&&up.indexOf(k)<0}):S.keys.filter(function(k){return k.choice==='off'}),none=st?S.keys.filter(function(k){return !k.strong}):[],all=S.mode==='strong';
 return el('div',{className:'lane'},[el('h3',{text:!st?'Scores every job':all?'Scores every job':'Scores close calls again'}),el('p',{className:'n',text:!st?(S.keys.length>1?'The first one that works also searches the web for missing postings. If it fails, the next one takes over.':'It also searches the web for missing postings.'):(all?'':'Jobs within 5 points of your line, or held back by one requirement. The second score counts. ')+(up.length>1?'If the first one fails, the next one takes over.':'')})]
-.concat(up.map(function(k,i){return el('div',{className:'use'},[el('div',{},[el('b',{text:k.label}),up.length>1?el('span',{className:'tag'+(i?'':' one'),text:ROLE[i]}):null,i?btn('Make primary',function(){if(st){say('Saving…');api('moveStrong',{id:k.id},function(x){take(x);say('Saved');draw()})}else move(k,0)},'t'):null,!st&&i>1?btn('Make secondary',function(){move(k,1)},'t'):null]),st?strongPick(k):modelPick(k)])}))
-.concat(rest.map(function(k){return el('div',{className:'use'},[el('div',{},[el('b',{text:k.label}),el('span',{className:'tag',text:k.problem?'Key not working':k.strong.off?'Not used':'Not available'}),!k.problem&&!k.strong.off?btn('Test again',function(){say('Testing…');api('testStrong',{id:k.id},function(x){take(x);say(strongs().some(function(y){return y.id===k.id})?'It works now':k.label+' still refuses '+k.strong.name,!strongs().some(function(y){return y.id===k.id}));draw()})},'t'):null]),!k.problem&&!k.strong.off?el('span',{className:'x',style:'display:block',text:'This key cannot use '+k.strong.name+'. Your account may not include it. Choose another model, or leave it.'}):null,k.problem?null:strongPick(k)])}))
+.concat(up.map(function(k,i){return el('div',{className:'use'},[el('div',{},[el('b',{text:k.label}),up.length>1?el('span',{className:'tag'+(i?'':' one'),text:ROLE[i]}):null,i?btn('Make primary',function(){if(st){say('Saving…');api('moveStrong',{id:k.id},function(x){take(x);say('Saved');draw()})}else move(k,0)},'t'):null,!st&&i>1?btn('Make secondary',function(){move(k,1)},'t'):null]),pickFor(k,st)])}))
+.concat(rest.map(function(k){return el('div',{className:'use'},[el('div',{},[el('b',{text:k.label}),el('span',{className:'tag',text:st&&k.problem?'Key not working':!st||k.strong.off?'Not used':'Not available'}),st&&!k.problem&&!k.strong.off?btn('Test again',function(){say('Testing…');api('testStrong',{id:k.id},function(x){take(x);say(strongs().some(function(y){return y.id===k.id})?'It works now':k.label+' still refuses '+k.strong.name,!strongs().some(function(y){return y.id===k.id}));draw()})},'t'):null]),st&&!k.problem&&!k.strong.off?el('span',{className:'x',style:'display:block',text:'This key cannot use '+k.strong.name+'. Your account may not include it. Choose another model, or leave it.'}):null,st&&k.problem?null:pickFor(k,st)])}))
 .concat([!up.length?el('p',{className:'x',text:all?'None of your keys can use a strong model now, so the cheap ones do the work.':'No strong model yet. Close calls keep their first score and are marked as not double-checked. Add a key from another company to change that.'}):null,
 none.length&&up.length?el('p',{className:'n',text:none.map(function(k){return k.label}).join(' and ')+' has no stronger model here. To add one, press Edit next to the key.'}):null]))}
 function trial(){var t=S.scoreTest,on=trying||(t&&!t.done);return [el('p',{className:'n',style:'margin-bottom:10px',text:'Scores up to 15 recent jobs three ways: with the old questions, with the new ones, and with your strong model as the judge. It costs at most about '+money(S.testPrice)+' and changes none of your results.'}),
@@ -5861,8 +6200,8 @@ return el('div',{className:'hero'},[el('h2',{text:t}),el('p',{text:p}),S.waiting
 function fold(id,name,kids){var d=el('details',{open:!!open[id]},[el('summary',{text:name}),el('div',{},kids)]);d.addEventListener('toggle',function(){open[id]=d.open});d.addEventListener('input',function(){typed=true});return d}
 function chat(){var t=el('textarea',{'aria-label':'Settings from an AI chat',placeholder:'Job titles: …'});
 return [el('div',{className:'box',style:'margin-top:0',text:S.prompt}),btn('Copy message',function(){var a=el('textarea',{value:S.prompt});document.body.appendChild(a);a.select();var ok=document.execCommand('copy');a.remove();say(ok?'Copied. Paste it into your AI chat.':'Could not copy. Select the text instead.',!ok)}),el('p',{className:'n',style:'margin:14px 0 0',text:'If the chat cannot edit your sheet, it gives you a block of text. Paste all of it here.'}),t,el('div',{className:'acts'},[btn('Save these answers',function(){typed=false;act('paste',{text:t.value})},'p')])]}
-function more(){var N={jobsPerDay:'Jobs a day',callsPerRun:'AI calls a run',callsPerDay:'AI calls a day',usdPerDay:'US dollars a day',usdPerMonth:'US dollars a month'},caps=el('div',{className:'two'},Object.keys(S.caps).map(function(k){return el('label',{},[N[k]||k,el('input',{type:'number',step:'any',value:S.caps[k],'data-c':k})])})),tr=el('input',{type:'checkbox',checked:S.includeTrash}),ws=el('input',{value:S.workspaceUrl});
-return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits',function(){var o={};[].forEach.call(caps.querySelectorAll('input'),function(i){o[i.getAttribute('data-c')]=+i.value});typed=false;act('saveCaps',o)}),btn('Score recent jobs again',function(){act('rescore')})]),el('label',{className:'c'},[tr,'Also read job alerts in Trash']),el('label',{},['Agent workspace link',ws]),el('div',{className:'acts',style:'margin-top:0'},[btn('Save',function(){typed=false;act('saveSettings',{includeTrash:tr.checked,workspaceUrl:ws.value.trim()})}),btn('Create agent sync token',function(){api('newToken',{},function(t){say('Shown once. Store it as the JOBKIT_TOKEN secret: '+t,true)})})]),el('p',{className:'n',text:'The link and the token are only for the optional agent connection. A new token stops the old one from working.'})]}
+function more(){var N={jobsPerDay:'Jobs a day',callsPerRun:'AI calls a run',callsPerDay:'AI calls a day',usdPerDay:'US dollars a day',usdPerMonth:'US dollars a month'},caps=el('div',{className:'two'},Object.keys(S.caps).map(function(k){return el('label',{},[N[k]||k,el('input',{type:'number',step:'any',value:S.caps[k],'data-c':k})])})),am=el('input',{type:'checkbox',checked:S.autoModels}),tr=el('input',{type:'checkbox',checked:S.includeTrash}),ws=el('input',{value:S.workspaceUrl});am.addEventListener('change',function(){act('setAutoModels',{on:am.checked})});
+return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits',function(){var o={};[].forEach.call(caps.querySelectorAll('input'),function(i){o[i.getAttribute('data-c')]=+i.value});typed=false;act('saveCaps',o)}),btn('Score recent jobs again',function(){act('rescore')})]),el('label',{className:'c'},[am,'Keep the models the kit picks up to date']),el('label',{className:'c'},[tr,'Also read job alerts in Trash']),el('label',{},['Agent workspace link',ws]),el('div',{className:'acts',style:'margin-top:0'},[btn('Save',function(){typed=false;act('saveSettings',{includeTrash:tr.checked,workspaceUrl:ws.value.trim()})}),btn('Create agent sync token',function(){api('newToken',{},function(t){say('Shown once. Store it as the JOBKIT_TOKEN secret: '+t,true)})})]),el('p',{className:'n',text:'The link and the token are only for the optional agent connection. A new token stops the old one from working.'})]}
 function draw(){if(!S||typed)return;if(!S.keys.length&&S.rulesVersion&&!form)form={};
 var ready=S.rulesVersion&&S.keys.length,tr=S.tracker,root=el('div',{},[hero(),ready?el('div',{className:'acts'},[S.live?btn('Run now',function(){act('runNow')},'p'):null,S.stopped||(!S.live&&S.started)?btn('Turn on daily runs',function(){act('goLive')},'p'):null,running()?null:btn('Run a check',function(){open.check=true;act('startCheck',{},function(){say('')})}),S.live?btn('Turn off daily runs',function(){act('stop')}):null]):null,check(),
 ready?null:el('div',{className:'box'},[el('b',{text:S.rulesVersion?'Your search is filled in':'First, say what you are looking for'}),el('div',{},S.rulesVersion?[link('Open Settings tab',S.settingsUrl),' to change it.']:['Ask an AI chat to do it with you (see below), or fill in the ',link('Settings tab',S.settingsUrl),' yourself.'])]),form?keyForm():card()].concat(keys(),[
@@ -5932,7 +6271,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     "Send the link to the file and this, in your own words:",
     "- In the sheet, choose Job kit > Open Job kit (right of Help) and approve access. If Google says the app is not verified, choose Advanced, then continue: the copy of the script is theirs and runs only in their account. Then open the menu again.",
     "- Get a Grok API key at https://console.x.ai: add about 10 US dollars of credit, leave auto top-up off, create a key. Paste it on the Job kit page, not in this chat. The page tests it by scoring a sample job.",
-    "- A Claude, OpenAI, Gemini or DeepSeek key works too, and so does any AI that accepts the OpenAI chat format (choose Other AI), and a second key can be added later to take over when the first one fails. Every one of them except Other AI can also search the web for the full posting behind a LinkedIn alert.",
+    "- A Claude, OpenAI, Gemini, DeepSeek or OpenRouter key works too, and so does any AI that accepts the OpenAI chat format (choose Other AI), and a second key can be added later to take over when the first one fails. Every one of them except Other AI can also search the web for the full posting behind a LinkedIn alert.",
     "",
     "STEP 7. CHECK THAT IT WORKS",
     "The kit then tests six things by itself: the AI key, LinkedIn alerts, company pages, the tracker, a test email and the timer. This takes up to 10 minutes. Read these rows in the Settings tab:",
@@ -6407,20 +6746,20 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         const u = r[0] && r[0].getLinkUrl();
         if (u) rows[at + 1 + i][lc] = u;
       });
-      const to = appsTab(book), now = to.getDataRange().getDisplayValues(), got = copyRows(rows[at], rows.slice(at + 1), t, now[0]);
+      const to = appsTab(book), now2 = to.getDataRange().getDisplayValues(), got = copyRows(rows[at], rows.slice(at + 1), t, now2[0]);
       const text = (r) => norm(got.head.map((_, i) => r[i] || "").join(" ")), have = {};
-      now.slice(1).forEach((r) => {
+      now2.slice(1).forEach((r) => {
         have[text(r)] = true;
       });
-      const fresh = got.rows.filter((r) => !have[text(r)]), n = got.head.length, start = now.length + 1;
+      const fresh = got.rows.filter((r) => !have[text(r)]), n = got.head.length, start = now2.length + 1;
       if (n > to.getMaxColumns()) to.insertColumnsAfter(to.getMaxColumns(), n - to.getMaxColumns());
-      if (n > now[0].length) to.getRange(1, 1, 1, n).setValues([got.head.map(escCell)]).setFontWeight("bold");
+      if (n > now2[0].length) to.getRange(1, 1, 1, n).setValues([got.head.map(escCell)]).setFontWeight("bold");
       if (fresh.length) {
         if (start + fresh.length > to.getMaxRows()) to.insertRowsAfter(to.getMaxRows(), fresh.length + 100);
         to.getRange(start, 1, fresh.length, n).setValues(fresh.map((r) => r.map(escCell)));
       }
       SpreadsheetApp.flush();
-      const after = to.getDataRange().getDisplayValues().length - now.length;
+      const after = to.getDataRange().getDisplayValues().length - now2.length;
       if (after !== fresh.length) throw new Error(`only ${after} of ${fresh.length} rows arrived. Check the Applications tab`);
       const s = kit.settings();
       if (!s.tracker || s.tracker.sheetId === id) saveSettings({ ...s, tracker: builtin(true) });
@@ -6431,7 +6770,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "c94ac9a");
+    env.set("timerFor", "102f709");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6493,7 +6832,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     }
     return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
   }
-  var team = () => ({ mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
+  var team = () => ({ news: kit.modelView(), autoModels: kit.autoModels(), mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
   var testView = (t) => t && { at: t.at, done: !!t.done, text: t.text || "", count: t.rows.length, left: t.refs.length };
   var testUrl = () => tabUrl("Scoring test");
   var actions = {
@@ -6506,7 +6845,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "c94ac9a") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "102f709") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
@@ -6525,11 +6864,11 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         ...team(),
         testPrice: kit.testPrice(),
         scoreTest: testView(env.get("scoreTest")),
-        providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })), strong: STRONG2[id] })),
+        providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: choicesFor(id).map((c) => ({ id: c.id, name: c.name, model: c.model, hint: c.hint, per100: per100(c), levels: (c.levels || []).map((l) => ({ id: l, per100: per100({ ...c, effort: l }) })) })), auto: !!STRONG2[id] })),
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "c94ac9a",
+        build: "102f709",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),
@@ -6571,6 +6910,22 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     moveStrong: (a) => {
       kit.moveStrong(String(a.id));
       return { id: a.id, keys: kit.keyViews(), ...team() };
+    },
+    findModels: (a) => {
+      const text = kit.findModels(String(a.id), !!a.force);
+      return { id: a.id, text, keys: kit.keyViews(), ...team() };
+    },
+    undoModel: (a) => {
+      kit.undoModel(String(a.p), a.slot === "strong" ? "strong" : "cheap");
+      return "The earlier model is back";
+    },
+    takeOffer: (a) => {
+      kit.takeOffer(String(a.p), a.slot === "strong" ? "strong" : "cheap");
+      return "The newer model passed the test and is in use";
+    },
+    setAutoModels: (a) => {
+      env.set("autoModels", !!a.on);
+      return a.on ? "The kit keeps models up to date" : "Models now change only when you change them";
     },
     setMode: (a) => {
       kit.setMode(String(a.mode));

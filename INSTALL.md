@@ -30,7 +30,8 @@ The page links to the right place for each company. Put in about $10 and leave a
 | OpenAI | `gpt-6-luna` | Costs are estimates. A ChatGPT plan does not include API use. |
 | Gemini | `gemini-3.5-flash-lite` | Costs are estimates. Turn on billing: on the free plan Google uses what you send, including your profile, to improve its products. |
 | DeepSeek | `deepseek-flash` | Costs are estimates at the peak price. A company in China, and your profile is sent to it with each job. |
-| Other AI | You type it | Any AI that accepts the OpenAI chat format, such as OpenRouter. You need its web address, the model name and, if you know them, its prices. |
+| OpenRouter | OpenRouter picks | One key for many companies. Its Auto Router chooses a model for each job within the kit's price limit, and the **Jobs** tab shows which one answered. Only companies that do not collect user data are allowed. |
+| Other AI | You type it | Any AI that accepts the OpenAI chat format, such as Mistral. You need its web address, the model name and, if you know them, its prices. |
 
 **AI mode.** One setting decides how your models share the work. The page shows a rough price next to each option.
 
@@ -44,7 +45,12 @@ A close call is within 5 points of your line, or held back by one requirement. O
 
 **Test how well the AI scores** scores up to 15 recent jobs with the old questions, the new ones and your strong model, and writes them side by side in the **Scoring test** tab. It changes no results.
 
-**Choosing a model.** Each key has its own model list with a rough price per 100 jobs. The default is the cheapest. A new model first scores a sample job, and if it fails, nothing changes. Changing the model does not rescore old jobs. Web searches cost extra: up to a few cents each, or less than a tenth of a cent with DeepSeek.
+**Which model is used.** For each key you have three choices, for first scores and for double-checks separately:
+- **Kit picks** (default). The kit uses the company's low-cost model for first scores and its strong one for double-checks, and keeps both up to date. Once a week it asks the company which models it has. A newer model of the same family takes over only after it judges three made-up jobs correctly. The email tells you, and the page has an **Undo**. A model that costs over 1.5 times as much waits for your yes. A model that is being retired is replaced the same way.
+- **A model you pick**, with its thinking level. It is tested first and then left alone until the company ends it.
+- **Do not use.** For example, keep a Claude key for double-checks only. At least one key has to score every job.
+
+To stop automatic updates, turn off **Keep the models the kit picks up to date** under **Advanced**. Prices that a company does not publish come from OpenRouter's public list and are estimates. Web searches cost extra: up to a few cents each, or less than a tenth of a cent with DeepSeek.
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
 

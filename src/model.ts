@@ -1,5 +1,6 @@
 import { num, type Job, type Rules } from './config';
-import { claudeFinder, deepseekFinder, type Finder, geminiFinder, grokFinder, openaiFinder } from './find';
+import { claudeFinder, deepseekFinder, type Finder, geminiFinder, grokFinder, openaiFinder, openrouterFinder } from './find';
+import { entry, type Role } from './catalog';
 import type { Req, Res } from './sources';
 import { excerpt, ground, isMust, titleSignal, type Findings } from './ground';
 import { checkLevel, languagePref, levelRule, matchBar } from './level';
@@ -9,8 +10,8 @@ import { clean, clip, has, norm } from './text';
 
 export const MAX_IN = 4300, MAX_OUT = 1300;
 /** Planning ceilings for reasoning tokens. max_output_tokens does not cap them. Not measurements. */
-export const REASONING_TOKENS: Record<string, number> = { low: 800, medium: 2500, high: 6000, xhigh: 12000 };
-export interface Usage { text: string; cost: number }
+export const REASONING_TOKENS: Record<string, number> = { low: 800, medium: 2500, high: 6000, xhigh: 12000, 'tier-low': 800, 'tier-high': 800 };
+export interface Usage { text: string; cost: number; model?: string } // model: set when the company picks it
 
 export interface Provider {
   name: string; label: string; keyLike: RegExp; keyUrl: string; model: string; effort: string; inPrice: number; outPrice: number; // USD per million tokens
@@ -59,11 +60,11 @@ const RATES: Record<string, { inPrice: number; outPrice: number; reasoning: bool
   'grok-4.7': { inPrice: 2, outPrice: 6, reasoning: true },
 };
 
-export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = ''): Provider {
-  const rate = RATES[model] || RATES['grok-4.20-0309-non-reasoning'];
+export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = '', given?: { inPrice: number; outPrice: number }): Provider {
+  const rate = given ? { ...given, reasoning: !!effort } : RATES[model] || RATES['grok-4.20-0309-non-reasoning'];
   const used = rate.reasoning ? (effort || 'high') : '';
   const p: Provider = {
-    name: 'grok', label: 'Grok', keyLike: /^xai-/, keyUrl: 'https://console.x.ai', pay: 'Under billing, add about $10. Leave auto top-up off.', model: RATES[model] ? model : 'grok-4.20-0309-non-reasoning', effort: used, inPrice: rate.inPrice, outPrice: rate.outPrice,
+    name: 'grok', label: 'Grok', keyLike: /^xai-/, keyUrl: 'https://console.x.ai', pay: 'Under billing, add about $10. Leave auto top-up off.', model: given || RATES[model] ? model : 'grok-4.20-0309-non-reasoning', effort: used, inPrice: rate.inPrice, outPrice: rate.outPrice,
     request: (key, system, user) => ({
       url: 'https://api.grok.com/v1/responses', method: 'post', headers: { Authorization: 'Bearer ' + key },
       body: JSON.stringify({ model: p.model, store: false, max_output_tokens: MAX_OUT, temperature: rate.reasoning ? 0.7 : 0, top_p: 0.95,
@@ -165,6 +166,13 @@ const chatModel = (base: Pick<Provider, 'name' | 'label' | 'keyLike' | 'keyUrl' 
   };
   return p;
 };
+/** OpenRouter picks the model for each request. The kit only names a cost tier and the highest price it accepts. */
+const openrouterModel = (c: Choice): Provider => {
+  const p = chatModel({ name: 'openrouter', label: 'OpenRouter', find: openrouterFinder, keyLike: /^sk-or-/, keyUrl: 'https://openrouter.ai/settings/keys', pay: 'Under Credits, add about $10. Leave auto top-up off. OpenRouter picks the model and passes your profile on to the company behind it, but only to ones that do not collect user data.' },
+    'https://openrouter.ai/api/v1', c, { plugins: [{ id: 'auto-router', cost_tier: c.effort.slice(5) }], provider: { max_price: { prompt: c.inPrice, completion: c.outPrice }, data_collection: 'deny' } });
+  const parse = p.parse;
+  return { ...p, estimated: false, parse(body) { const d = JSON.parse(body); return { ...parse(body), cost: typeof d.usage?.cost === 'number' ? d.usage.cost : NaN, model: clean(String(d.model || ''), 80) || undefined }; } };
+};
 const deepseekModel = (c: Choice) => chatModel({ name: 'deepseek', label: 'DeepSeek', find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: 'https://platform.deepseek.com/api_keys', pay: 'Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job.' },
   'https://api.deepseek.com', c, { reasoning_effort: c.effort });
 
@@ -186,26 +194,48 @@ export function parseCustom(o: any): Custom {
 }
 
 /** A model the user can pick for a key. The first one of each company is the default. Prices are USD per million tokens, checked 2027-01-01. */
-export interface Choice { id: string; name: string; model: string; effort: string; inPrice: number; outPrice: number; hint: string }
+export interface Choice { id: string; name: string; model: string; effort: string; inPrice: number; outPrice: number; hint: string; levels?: string[] }
 const pick = (name: string, model: string, effort: string, inPrice: number, outPrice: number, hint: string): Choice => ({ id: effort ? `${model}:${effort}` : model, name, model, effort, inPrice, outPrice, hint });
 export const MODEL_CHOICES: Record<string, Choice[]> = {
-  grok: [pick('Grok 4.20', 'grok-4.20-0309-non-reasoning', '', 1.25, 2.5, 'cheapest'), pick('Grok 4.7, short thinking', 'grok-4.7', 'low', 2, 6, 'more careful'),
-    pick('Grok 4.6, long thinking', 'grok-4.6', 'high', 2, 6, 'most careful, slower'), pick('Grok 4.7, long thinking', 'grok-4.7', 'high', 2, 6, 'most careful, slower')],
+  grok: [pick('Grok 4.20', 'grok-4.20-0309-non-reasoning', '', 1.25, 2.5, 'cheapest'), pick('Grok 4.7', 'grok-4.7', 'low', 2, 6, 'more careful'),
+    pick('Grok 4.6', 'grok-4.6', 'high', 2, 6, 'most careful, slower'), pick('Grok 4.7', 'grok-4.7', 'high', 2, 6, 'most careful, slower')],
   claude: [pick('Haiku 5.5', 'claude-haiku-5-5', 'medium', 0.1, 0.5, 'cheapest'), pick('Sonnet 5.6', 'claude-sonnet-5-6', 'low', 2, 10, 'more careful'), pick('Opus 5.6', 'claude-opus-5-6', 'low', 4, 20, 'most careful')],
   openai: [pick('GPT-6 Luna', 'gpt-6-luna', 'medium', 0.1, 0.5, 'cheapest'), pick('GPT-6.1 Terra', 'gpt-6.1-terra', 'low', 1, 5, 'more careful'), pick('GPT-6.2 Sol', 'gpt-6.2-sol', 'low', 2, 10, 'most careful')],
   deepseek: [pick('DeepSeek Flash', 'deepseek-flash', 'low', 0.3, 1.2, 'cheapest'), pick('DeepSeek V4 Pro', 'deepseek-v4-pro', 'low', 1.32, 3.96, 'more careful')], // peak prices, twice the off-peak ones
   gemini: [pick('Gemini 3.5 Flash-Lite', 'gemini-3.5-flash-lite', 'low', 0.3, 2.5, 'cheapest'), pick('Gemini 3.8 Flash', 'gemini-3.8-flash', 'low', 1.5, 7.5, 'more careful'), pick('Gemini 4 Neon', 'gemini-4-neon', 'low', 3, 15, 'most careful')],
+  // Here the prices are the most the kit accepts. OpenRouter usually charges less.
+  openrouter: [pick('OpenRouter picks, low cost', 'openrouter/auto', 'tier-low', 1, 5, 'cheapest'), pick('OpenRouter picks, high quality', 'openrouter/auto', 'tier-high', 5, 25, 'most careful')],
+};
+/** Thinking levels to offer when the company does not list them. */
+const LEVELS: Record<string, string[]> = { grok: ['low', 'high'], claude: ['low', 'medium', 'high'], openai: ['low', 'medium', 'high'], gemini: ['low', 'high'] };
+/** What a user can pick: the models the kit shipped with, and the ones the company offers now. */
+export const choicesFor = (p: string): Choice[] => {
+  const e = entry(p), list = (MODEL_CHOICES[p] || []).filter((c) => !e || e.gone.indexOf(c.model) < 0), extra = e?.extra || [];
+  const levels = (c: Choice) => extra.find((x) => x.model === c.model)?.levels || e?.levels?.[c.model] || (c.effort && LEVELS[p]) || undefined;
+  return list.map((c) => ({ ...c, levels: levels(c) })).concat(extra.filter((x) => !list.some((c) => c.model === x.model)).map((x) => ({ ...x, levels: levels(x) })));
+};
+/** The model the kit picks by itself for first scores or for double-checks. */
+export const autoChoice = (p: string, role: Role): Choice | undefined => {
+  const seed = MODEL_CHOICES[p]?.find((c) => c.id === (role === 'cheap' ? MODEL_CHOICES[p][0].id : STRONG[p])), s = entry(p)?.swap[role];
+  return seed && s ? { ...seed, model: s.model, name: s.name, effort: s.effort, inPrice: s.inPrice, outPrice: s.outPrice } : seed;
 };
 /** The model each company's key uses for double-checks unless the user picks another. */
-export const STRONG: Record<string, string> = { grok: 'grok-4.7:low', claude: 'claude-opus-5-6:low', openai: 'gpt-6.2-sol:low', deepseek: 'deepseek-v4-pro:low', gemini: 'gemini-4-neon:low' };
+export const STRONG: Record<string, string> = { grok: 'grok-4.7:low', claude: 'claude-opus-5-6:low', openai: 'gpt-6.2-sol:low', deepseek: 'deepseek-v4-pro:low', gemini: 'gemini-4-neon:low', openrouter: 'openrouter/auto:tier-high' };
 /** The price of an unlisted stronger model is not known, so it is planned on the safe side. */
 export const otherStrong = (c: Custom) => otherModel({ url: c.url, model: c.strong!, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
-const MAKE: Record<string, (c: Choice) => Provider> = { grok: (c) => grokModel(c.model, c.effort), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
-export const choiceOf = (p: string, id?: string) => MODEL_CHOICES[p]?.find((c) => c.id === id);
+const MAKE: Record<string, (c: Choice) => Provider> = { openrouter: openrouterModel, grok: (c) => (RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c)), claude: claudeModel, openai: openaiModel, gemini: geminiModel, deepseek: deepseekModel };
+/** A choice by "model" or "model:thinking level". */
+export const choiceOf = (p: string, id?: string): Choice | undefined => {
+  const l = choicesFor(p), same = l.find((c) => c.id === id); if (same || !id) return same;
+  const at = id.lastIndexOf(':'), c = l.find((x) => x.model === id.slice(0, at) && (x.levels || []).indexOf(id.slice(at + 1)) >= 0);
+  return c && { ...c, id, effort: id.slice(at + 1) };
+};
+export const withLevel = (c: { name: string; effort: string }) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort} thinking` : '');
 export const providerFor = (p: string, c: Choice): Provider => MAKE[p](c);
 /** Rough cost of scoring 100 jobs, on the high side: a full-length posting and the planning figure for thinking. Not a measurement. */
 export const per100 = (x: { inPrice: number; outPrice: number; effort: string }) => +((MAX_IN * x.inPrice + (800 + (REASONING_TOKENS[x.effort] || 0)) * x.outPrice) / 1e4).toFixed(2);
 export const PROVIDERS: Record<string, Provider> = { grok, claude: claudeModel(MODEL_CHOICES.claude[0]), openai: openaiModel(MODEL_CHOICES.openai[0]), gemini: geminiModel(MODEL_CHOICES.gemini[0]), deepseek: deepseekModel(MODEL_CHOICES.deepseek[0]),
+  openrouter: openrouterModel(MODEL_CHOICES.openrouter[0]),
   other: otherModel({ url: '', model: '', inPrice: UNKNOWN_IN, outPrice: UNKNOWN_OUT }) };
 export const promptTokens = (q: { system: string; user: string }) => estTokens(q.system + q.user);
 

@@ -598,6 +598,15 @@ function matchBar(j, r) {
   return "strict";
 }
 
+// src/catalog.ts
+var DAY = 864e5;
+var SOON = 30 * DAY;
+var now = {};
+var live = (model) => {
+  for (const p in now) for (const s in now[p].swap) if (now[p].swap[s].was === model) return now[p].swap[s].model;
+  return model;
+};
+
 // src/find.ts
 var TURNS = 3;
 var MAX_URLS = 3;
@@ -619,7 +628,7 @@ var tokens = (i, o, inPrice, outPrice) => typeof i === "number" && typeof o === 
 var grokFinder = {
   ceiling: 0.15,
   request: (key2, j) => ({ url: "https://api.grok.com/v1/responses", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
-    model: "grok-4.7",
+    model: live("grok-4.7"),
     store: false,
     max_output_tokens: 400,
     max_turns: TURNS,
@@ -636,7 +645,7 @@ var grokFinder = {
 var claudeFinder = {
   ceiling: 0.06,
   request: (key2, j) => ({ url: "https://api.anthropic.com/v1/messages", method: "post", headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" }, body: JSON.stringify({
-    model: "claude-haiku-5-5",
+    model: live("claude-haiku-5-5"),
     max_tokens: 3e3,
     system: RULES + ' End with one line of JSON only: {"urls": [...]}',
     messages: [{ role: "user", content: ask(j) }],
@@ -651,7 +660,7 @@ var claudeFinder = {
 var openaiFinder = {
   ceiling: 0.06,
   request: (key2, j) => ({ url: "https://api.openai.com/v1/responses", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
-    model: "gpt-6-luna",
+    model: live("gpt-6-luna"),
     store: false,
     max_output_tokens: 3e3,
     max_tool_calls: TURNS,
@@ -667,7 +676,7 @@ var openaiFinder = {
 };
 var geminiFinder = {
   ceiling: 0.08,
-  request: (key2, j) => ({ url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", method: "post", headers: { "x-goog-api-key": key2 }, body: JSON.stringify({
+  request: (key2, j) => ({ url: `https://generativelanguage.googleapis.com/v1beta/models/${live("gemini-3.5-flash-lite")}:generateContent`, method: "post", headers: { "x-goog-api-key": key2 }, body: JSON.stringify({
     systemInstruction: { parts: [{ text: RULES }] },
     contents: [{ role: "user", parts: [{ text: ask(j) }] }],
     tools: [{ googleSearch: {} }],
@@ -679,6 +688,21 @@ var geminiFinder = {
       urls: links((c.content?.parts || []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("")),
       cost: tokens(u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), 0.3, 2.5) + 0.014 * (g.webSearchQueries || []).length
     };
+  }
+};
+var openrouterFinder = {
+  ceiling: 0.06,
+  request: (key2, j) => ({ url: "https://openrouter.ai/api/v1/chat/completions", method: "post", headers: { Authorization: "Bearer " + key2 }, body: JSON.stringify({
+    model: "openrouter/auto",
+    max_tokens: 3e3,
+    plugins: [{ id: "auto-router", cost_tier: "low" }],
+    provider: { max_price: { prompt: 1, completion: 5 }, data_collection: "deny" },
+    tools: [{ type: "openrouter:web_search", parameters: { engine: "exa", max_results: 5, excluded_domains: SKIP } }],
+    messages: [{ role: "system", content: RULES + ' End with one line of JSON only: {"urls": [...]}' }, { role: "user", content: ask(j) }]
+  }) }),
+  links(body) {
+    const d = JSON.parse(body);
+    return { urls: links(String(d.choices?.[0]?.message?.content || "")), cost: typeof d.usage?.cost === "number" ? d.usage.cost : NaN };
   }
 };
 var deepseekFinder = {
@@ -1114,7 +1138,7 @@ function learned(j, r) {
 // src/model.ts
 var MAX_IN = 4300;
 var MAX_OUT = 1300;
-var REASONING_TOKENS = { low: 800, medium: 2500, high: 6e3, xhigh: 12e3 };
+var REASONING_TOKENS = { low: 800, medium: 2500, high: 6e3, xhigh: 12e3, "tier-low": 800, "tier-high": 800 };
 var levelFit = (v) => {
   const s = String(v || "");
   if (s === "slightly_below" || s === "slightly_above") return "slightly_off";
@@ -1154,8 +1178,8 @@ var RATES = {
   "grok-4.6": { inPrice: 2, outPrice: 6, reasoning: true },
   "grok-4.7": { inPrice: 2, outPrice: 6, reasoning: true }
 };
-function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "") {
-  const rate2 = RATES[model] || RATES["grok-4.20-0309-non-reasoning"];
+function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "", given) {
+  const rate2 = given ? { ...given, reasoning: !!effort } : RATES[model] || RATES["grok-4.20-0309-non-reasoning"];
   const used = rate2.reasoning ? effort || "high" : "";
   const p = {
     name: "grok",
@@ -1163,7 +1187,7 @@ function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "") {
     keyLike: /^xai-/,
     keyUrl: "https://console.x.ai",
     pay: "Under billing, add about $10. Leave auto top-up off.",
-    model: RATES[model] ? model : "grok-4.20-0309-non-reasoning",
+    model: given || RATES[model] ? model : "grok-4.20-0309-non-reasoning",
     effort: used,
     inPrice: rate2.inPrice,
     outPrice: rate2.outPrice,
@@ -1341,6 +1365,19 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
   };
   return p;
 };
+var openrouterModel = (c) => {
+  const p = chatModel(
+    { name: "openrouter", label: "OpenRouter", find: openrouterFinder, keyLike: /^sk-or-/, keyUrl: "https://openrouter.ai/settings/keys", pay: "Under Credits, add about $10. Leave auto top-up off. OpenRouter picks the model and passes your profile on to the company behind it, but only to ones that do not collect user data." },
+    "https://openrouter.ai/api/v1",
+    c,
+    { plugins: [{ id: "auto-router", cost_tier: c.effort.slice(5) }], provider: { max_price: { prompt: c.inPrice, completion: c.outPrice }, data_collection: "deny" } }
+  );
+  const parse2 = p.parse;
+  return { ...p, estimated: false, parse(body) {
+    const d = JSON.parse(body);
+    return { ...parse2(body), cost: typeof d.usage?.cost === "number" ? d.usage.cost : NaN, model: clean(String(d.model || ""), 80) || void 0 };
+  } };
+};
 var deepseekModel = (c) => chatModel(
   { name: "deepseek", label: "DeepSeek", find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: "https://platform.deepseek.com/api_keys", pay: "Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job." },
   "https://api.deepseek.com",
@@ -1354,15 +1391,17 @@ var pick = (name, model, effort, inPrice, outPrice, hint) => ({ id: effort ? `${
 var MODEL_CHOICES = {
   grok: [
     pick("Grok 4.20", "grok-4.20-0309-non-reasoning", "", 1.25, 2.5, "cheapest"),
-    pick("Grok 4.7, short thinking", "grok-4.7", "low", 2, 6, "more careful"),
-    pick("Grok 4.6, long thinking", "grok-4.6", "high", 2, 6, "most careful, slower"),
-    pick("Grok 4.7, long thinking", "grok-4.7", "high", 2, 6, "most careful, slower")
+    pick("Grok 4.7", "grok-4.7", "low", 2, 6, "more careful"),
+    pick("Grok 4.6", "grok-4.6", "high", 2, 6, "most careful, slower"),
+    pick("Grok 4.7", "grok-4.7", "high", 2, 6, "most careful, slower")
   ],
   claude: [pick("Haiku 5.5", "claude-haiku-5-5", "medium", 0.1, 0.5, "cheapest"), pick("Sonnet 5.6", "claude-sonnet-5-6", "low", 2, 10, "more careful"), pick("Opus 5.6", "claude-opus-5-6", "low", 4, 20, "most careful")],
   openai: [pick("GPT-6 Luna", "gpt-6-luna", "medium", 0.1, 0.5, "cheapest"), pick("GPT-6.1 Terra", "gpt-6.1-terra", "low", 1, 5, "more careful"), pick("GPT-6.2 Sol", "gpt-6.2-sol", "low", 2, 10, "most careful")],
   deepseek: [pick("DeepSeek Flash", "deepseek-flash", "low", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "low", 1.32, 3.96, "more careful")],
   // peak prices, twice the off-peak ones
-  gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")]
+  gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")],
+  // Here the prices are the most the kit accepts. OpenRouter usually charges less.
+  openrouter: [pick("OpenRouter picks, low cost", "openrouter/auto", "tier-low", 1, 5, "cheapest"), pick("OpenRouter picks, high quality", "openrouter/auto", "tier-high", 5, 25, "most careful")]
 };
 var PROVIDERS = {
   grok,
@@ -1370,6 +1409,7 @@ var PROVIDERS = {
   openai: openaiModel(MODEL_CHOICES.openai[0]),
   gemini: geminiModel(MODEL_CHOICES.gemini[0]),
   deepseek: deepseekModel(MODEL_CHOICES.deepseek[0]),
+  openrouter: openrouterModel(MODEL_CHOICES.openrouter[0]),
   other: otherModel({ url: "", model: "", inPrice: UNKNOWN_IN, outPrice: UNKNOWN_OUT })
 };
 var promptTokens = (q) => estTokens(q.system + q.user);
@@ -1782,7 +1822,7 @@ async function compare(a) {
   const cases = arg(a, "--cases"), config = arg(a, "--config");
   const models = (arg(a, "--models") || "grok-4.6,grok-4.7").split(",").map((s) => s.trim()).filter(Boolean);
   const effort = arg(a, "--effort") || "high";
-  const live = a.includes("--run"), dry = !live || a.includes("--dry-run");
+  const live2 = a.includes("--run"), dry = !live2 || a.includes("--dry-run");
   if (!cases || !config) throw new Error("Usage: compare --cases <private postings.json> --config <private config> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]");
   for (const m of models) if (MODELS.indexOf(m) < 0) throw new Error("Unknown model " + m);
   if (["low", "medium", "high", "xhigh"].indexOf(effort) < 0) throw new Error("effort must be low, medium, high or xhigh");

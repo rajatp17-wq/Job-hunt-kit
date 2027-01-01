@@ -1,5 +1,6 @@
 import type { Job } from './config';
 import { countriesIn, leadMatch, nearCompany, sameCompany } from './match';
+import { live } from './catalog';
 import type { Req } from './sources';
 import { clean, clip, decode, has, htmlToText, linkKey, makePay, norm, parsePay, payLabel, safeUrl } from './text';
 
@@ -23,14 +24,14 @@ const tokens = (i: unknown, o: unknown, inPrice: number, outPrice: number) => (t
 
 export const grokFinder: Finder = { ceiling: 0.15,
   request: (key, j) => ({ url: 'https://api.grok.com/v1/responses', method: 'post', headers: { Authorization: 'Bearer ' + key }, body: JSON.stringify({
-    model: 'grok-4.7', store: false, max_output_tokens: 400, max_turns: TURNS, reasoning: { effort: 'low' }, tools: [{ type: 'web_search', filters: { excluded_domains: SKIP } }],
+    model: live('grok-4.7'), store: false, max_output_tokens: 400, max_turns: TURNS, reasoning: { effort: 'low' }, tools: [{ type: 'web_search', filters: { excluded_domains: SKIP } }],
     input: [{ role: 'system', content: RULES }, { role: 'user', content: ask(j) }], text: FORMAT }) }),
   links(body) { const d = JSON.parse(body), t = d.usage?.cost_in_usd_ticks; return { urls: links(outText(d)), cost: typeof t === 'number' ? t / 1e10 : NaN }; },
 };
 // $10 per 1,000 searches plus tokens, for Claude and OpenAI. Prices checked 2027-01-01.
 export const claudeFinder: Finder = { ceiling: 0.06,
   request: (key, j) => ({ url: 'https://api.anthropic.com/v1/messages', method: 'post', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21' }, body: JSON.stringify({
-    model: 'claude-haiku-5-5', max_tokens: 3000, system: RULES + ' End with one line of JSON only: {"urls": [...]}', messages: [{ role: 'user', content: ask(j) }], output_config: { effort: 'low' },
+    model: live('claude-haiku-5-5'), max_tokens: 3000, system: RULES + ' End with one line of JSON only: {"urls": [...]}', messages: [{ role: 'user', content: ask(j) }], output_config: { effort: 'low' },
     tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: TURNS, blocked_domains: SKIP, allowed_callers: ['direct'] }] }) }),
   links(body) {
     const d = JSON.parse(body), u = d.usage || {};
@@ -39,13 +40,13 @@ export const claudeFinder: Finder = { ceiling: 0.06,
 };
 export const openaiFinder: Finder = { ceiling: 0.06,
   request: (key, j) => ({ url: 'https://api.openai.com/v1/responses', method: 'post', headers: { Authorization: 'Bearer ' + key }, body: JSON.stringify({
-    model: 'gpt-6-luna', store: false, max_output_tokens: 3000, max_tool_calls: TURNS, reasoning: { effort: 'low' }, tools: [{ type: 'web_search', search_context_size: 'low', filters: { blocked_domains: SKIP } }],
+    model: live('gpt-6-luna'), store: false, max_output_tokens: 3000, max_tool_calls: TURNS, reasoning: { effort: 'low' }, tools: [{ type: 'web_search', search_context_size: 'low', filters: { blocked_domains: SKIP } }],
     input: [{ role: 'system', content: RULES }, { role: 'user', content: ask(j) }], text: { format: { ...FORMAT.format, strict: true } } }) }),
   links(body) { const d = JSON.parse(body), u = d.usage || {}; return { urls: links(outText(d)), cost: tokens(u.input_tokens, u.output_tokens, 0.1, 0.5) + 0.01 * (d.output || []).filter((o: any) => o.type === 'web_search_call').length }; },
 };
 // $14 per 1,000 searches after a free monthly amount, which is not counted here.
 export const geminiFinder: Finder = { ceiling: 0.08,
-  request: (key, j) => ({ url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', method: 'post', headers: { 'x-goog-api-key': key }, body: JSON.stringify({
+  request: (key, j) => ({ url: `https://generativelanguage.googleapis.com/v1beta/models/${live('gemini-3.5-flash-lite')}:generateContent`, method: 'post', headers: { 'x-goog-api-key': key }, body: JSON.stringify({
     systemInstruction: { parts: [{ text: RULES }] }, contents: [{ role: 'user', parts: [{ text: ask(j) }] }], tools: [{ googleSearch: {} }],
     generationConfig: { maxOutputTokens: 3000, thinkingConfig: { thinkingLevel: 'LOW' }, responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: SHAPE } } } }) }),
   links(body) {
@@ -53,6 +54,14 @@ export const geminiFinder: Finder = { ceiling: 0.08,
     return { urls: links((c.content?.parts || []).filter((p: any) => !p.thought && typeof p.text === 'string').map((p: any) => p.text).join('')),
       cost: tokens(u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), 0.3, 2.5) + 0.014 * (g.webSearchQueries || []).length };
   },
+};
+/** OpenRouter runs the search itself ($0.007 each, checked 2027-01-01) and picks a cheap model to read the results. */
+export const openrouterFinder: Finder = { ceiling: 0.06,
+  request: (key, j) => ({ url: 'https://openrouter.ai/api/v1/chat/completions', method: 'post', headers: { Authorization: 'Bearer ' + key }, body: JSON.stringify({
+    model: 'openrouter/auto', max_tokens: 3000, plugins: [{ id: 'auto-router', cost_tier: 'low' }], provider: { max_price: { prompt: 1, completion: 5 }, data_collection: 'deny' },
+    tools: [{ type: 'openrouter:web_search', parameters: { engine: 'exa', max_results: 5, excluded_domains: SKIP } }],
+    messages: [{ role: 'system', content: RULES + ' End with one line of JSON only: {"urls": [...]}' }, { role: 'user', content: ask(j) }] }) }),
+  links(body) { const d = JSON.parse(body); return { urls: links(String(d.choices?.[0]?.message?.content || '')), cost: typeof d.usage?.cost === 'number' ? d.usage.cost : NaN }; },
 };
 /** DeepSeek sells plain search results, $0.75 per 1,000 searches, so no model is involved. Words in the title cannot act as search operators.
  * Its links end in a result number such as #1, which is not part of the address. */

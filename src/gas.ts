@@ -1,7 +1,7 @@
 import { parseSettings, type Settings } from './config';
 import { CHECKS, Kit, type CheckId, type Env, type Rec, type ReviewTab } from './engine';
 import { LEARN_HEAD, learnRows, NOTHING_YET, REASONS, type LearnTab } from './learn';
-import { MODEL_CHOICES, parseCaps, per100, PROVIDERS, STRONG } from './model';
+import { choicesFor, parseCaps, per100, PROVIDERS, STRONG } from './model';
 import { num, type TrackerMap } from './config';
 import type { Email, Res } from './sources';
 import { escCell, norm, safeUrl } from './text';
@@ -417,7 +417,7 @@ export function doPost(e: any) {
 }
 
 /** How the keys share the work, for the page. */
-const team = () => ({ mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
+const team = () => ({ news: kit.modelView(), autoModels: kit.autoModels(), mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
 const testView = (t: any) => t && { at: t.at, done: !!t.done, text: t.text || '', count: t.rows.length, left: t.refs.length };
 const testUrl = () => tabUrl('Scoring test');
 const actions: Record<string, (a: any) => unknown> = {
@@ -433,7 +433,7 @@ const actions: Record<string, (a: any) => unknown> = {
     kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
-      keys: kit.keyViews(), ...team(), testPrice: kit.testPrice(), scoreTest: testView(env.get('scoreTest')), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })), strong: STRONG[id] })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
+      keys: kit.keyViews(), ...team(), testPrice: kit.testPrice(), scoreTest: testView(env.get('scoreTest')), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: choicesFor(id).map((c) => ({ id: c.id, name: c.name, model: c.model, hint: c.hint, per100: per100(c), levels: (c.levels || []).map((l) => ({ id: l, per100: per100({ ...c, effort: l }) })) })), auto: !!STRONG[id] })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
       waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
   },
@@ -446,6 +446,10 @@ const actions: Record<string, (a: any) => unknown> = {
   testStrong: (a) => { kit.testStrong(String(a.id)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
   setStrong: (a) => { kit.setStrong(String(a.id), String(a.model)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
   moveStrong: (a) => { kit.moveStrong(String(a.id)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
+  findModels: (a) => { const text = kit.findModels(String(a.id), !!a.force); return { id: a.id, text, keys: kit.keyViews(), ...team() }; },
+  undoModel: (a) => { kit.undoModel(String(a.p), a.slot === 'strong' ? 'strong' : 'cheap'); return 'The earlier model is back'; },
+  takeOffer: (a) => { kit.takeOffer(String(a.p), a.slot === 'strong' ? 'strong' : 'cheap'); return 'The newer model passed the test and is in use'; },
+  setAutoModels: (a) => { env.set('autoModels', !!a.on); return a.on ? 'The kit keeps models up to date' : 'Models now change only when you change them'; },
   setMode: (a) => { kit.setMode(String(a.mode)); return team(); },
   saveCheckCap: (a) => { env.set('checkCap', num(Number(a.usd), 'The limit for double-checks', 0, 200)); return 'Limit for double-checks saved'; },
   scoringTest: (a) => { const t = testView(kit.scoringTest(!!a.start)); return t.done ? { ...t, url: testUrl() } : t; },

@@ -25,6 +25,7 @@ import feeds from './fixtures/feeds.json';
 import apps from './fixtures/applications.json';
 import { google } from './google';
 import { change, examples, lesson } from '../src/learn';
+import { family, parseList, parsePrices, useCatalog } from '../src/catalog';
 import { appliedQuery, parseApplied, plan, verified, type Applied, type Row } from '../src/applied';
 
 const fx = (f: string) => readFileSync('test/fixtures/' + f, 'utf8');
@@ -1285,14 +1286,14 @@ const withKeys = (model: (r: Req) => Res) => { const w = world({ model }); w.env
 test('models: each key has its own, the default is the cheapest, and a refusal changes nothing', () => {
   for (const p in MODEL_CHOICES) { const c = MODEL_CHOICES[p]; assert.equal(c[0].model, PROVIDERS[p].model); assert.ok(c.every((x) => per100(x) >= per100(c[0]))); for (const x of c) assert.ok(providerFor(p, x).request('k', 's', 'u').body!.includes(x.model) || p === 'gemini'); }
   let refuse = false; const used: string[] = [], w = withKeys((r) => { const m = JSON.parse(r.body!).model; used.push(m); return refuse ? { status: 404, body: 'not_found_error' } : asClaude(); });
-  const v = w.kit.setModel('k1', 'claude-sonnet-5-6:low'); assert.equal(v.modelName, 'Sonnet 5.6'); assert.equal(v.problem, '');
+  const v = w.kit.setModel('k1', 'claude-sonnet-5-6:low'); assert.equal(v.modelName, 'Sonnet 5.6, low thinking'); assert.equal(v.problem, '');
   assert.deepEqual(w.kit.keyViews().map((k) => [k.model, k.cmp]), [['claude-sonnet-5-6', undefined], ['claude-haiku-5-5', undefined]]);
   used.length = 0; w.kit.tick(); assert.ok(used.length && used.every((m) => m === 'claude-sonnet-5-6')); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.model === 'claude-sonnet-5-6'));
   refuse = true; assert.throws(() => w.kit.setModel('k1', 'claude-opus-5-6:low'), /nothing was changed/); assert.equal(w.kit.keyViews()[0].model, 'claude-sonnet-5-6'); assert.equal(w.kit.keyViews()[0].problem, '');
   assert.throws(() => w.kit.setModel('k1', 'gpt-6-luna:medium'), /no longer available/);
   // An older kit kept the Grok model in the settings. It stays in use until another one is picked, also without credit.
   const old = world({ model: () => NO_CREDIT }); old.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, bad: 'credit' }]); old.env.set('settings', { ...old.kit.settings(), model: 'grok-4.6', reasoningEffort: 'high' });
-  assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.6, long thinking'); assert.equal(old.kit.setModel('k1', 'grok-4.20-0309-non-reasoning').bad, 'credit'); assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.20');
+  assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.6, high thinking'); assert.equal(old.kit.setModel('k1', 'grok-4.20-0309-non-reasoning').bad, 'credit'); assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.20');
 });
 
 test('adding a key: both jobs are tested, the order can change, and the old problem is gone', () => {
@@ -1345,11 +1346,73 @@ test('AI mode: without a usable strong model, or past the limit, the first score
 test('strong models: tested per key, ordered by the user, and an old strong choice moves to double-checks', () => {
   let ok = false; const a = team(() => (ok ? asClaude(85) : { status: 403, body: 'no access' }));
   assert.equal(a.w.kit.testStrong('k2').strong!.ok, 'no'); ok = true; assert.equal(a.w.kit.testStrong('k2').strong!.ok, 'yes'); assert.equal(a.w.kit.keyViews()[1].problem, '');
-  const g = a.w.kit.keyViews()[0]; assert.equal(g.strong!.off, true); a.w.kit.setStrong('k1', 'on'); assert.deepEqual(a.w.kit.strongIds(), ['k2', 'k1']); a.w.kit.moveStrong('k1'); assert.deepEqual(a.w.kit.strongIds(), ['k1', 'k2']);
-  assert.equal(a.w.kit.setStrong('k2', 'claude-sonnet-5-6:low').strong!.name, 'Sonnet 5.6'); assert.throws(() => a.w.kit.setStrong('k2', 'gpt-6-luna:medium'), /no longer available/);
+  const g = a.w.kit.keyViews()[0]; assert.equal(g.strong!.off, true); a.w.kit.setStrong('k1', 'auto'); assert.deepEqual(a.w.kit.strongIds(), ['k2', 'k1']); a.w.kit.moveStrong('k1'); assert.deepEqual(a.w.kit.strongIds(), ['k1', 'k2']);
+  assert.equal(a.w.kit.setStrong('k2', 'claude-sonnet-5-6:low').strong!.name, 'Sonnet 5.6, low thinking'); assert.throws(() => a.w.kit.setStrong('k2', 'gpt-6-luna:medium'), /no longer available/);
   const old = world(); old.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, model: 'grok-4.7:low' }]); old.kit.migrateModels(); old.kit.migrateModels();
-  assert.deepEqual(old.kit.keyViews().map((k) => [k.modelName, k.strong!.name]), [['Grok 4.20', 'Grok 4.7, short thinking']]);
+  assert.deepEqual(old.kit.keyViews().map((k) => [k.modelName, k.strong!.name]), [['Grok 4.20', 'Grok 4.7, low thinking']]);
   const o = old.kit.addKey.bind(old.kit); assert.throws(() => parseCustom({ url: 'https://api.x.com/v1', model: 'm', strong: 'a b' }), /stronger model/); assert.equal(parseCustom({ url: 'https://api.x.com/v1', model: 'm', strong: 'big' }).strong, 'big'); assert.ok(o);
+});
+
+const or = (id: string, i: number, o: number) => ({ id, pricing: { prompt: String(i / 1e6), completion: String(o / 1e6) } });
+const DAYS = 864e5, iso = (n: number) => new Date(Date.parse('2027-01-04T00:00:00Z') + n * DAYS).toISOString();
+/** Claude with a model list and a public price list. `wrong` names a model that misjudges, `dead` one that is refused. */
+const shop = (list: object[], prices: object[], wrong = '', dead = '') => {
+  const used: string[] = [], w = world({ feed: (r) => (/anthropic.*models/.test(r.url) ? { status: list.length ? 200 : 500, body: JSON.stringify({ data: list }) } : /openrouter.*models/.test(r.url) ? { status: 200, body: JSON.stringify({ data: prices }) } : undefined),
+    model: (r) => { const m = JSON.parse(r.body!).model; used.push(m); return m === dead ? { status: 404, body: 'not_found_error' } : asClaude(m === wrong || /Northwind Pay builds|Own checkout/.test(r.body!) ? 90 : 20); } });
+  w.env.set('keys', [{ id: 'k1', p: 'claude', key: CK, at: 1, ok: w.t }]); w.env.set('roles', 1); return { w, used, names: () => { const k = w.kit.keyViews()[0]; return [k.modelName, k.strong!.name]; } };
+};
+const OLD = [{ id: 'claude-haiku-5-5', display_name: 'Haiku 5.5', created_at: iso(-90) }, { id: 'claude-opus-5-6', display_name: 'Opus 5.6', created_at: iso(-60) }], HAIKU6 = { id: 'claude-haiku-6', display_name: 'Haiku 6', created_at: iso(-3), capabilities: { effort: { supported: true, low: { supported: true }, medium: { supported: true } } } };
+
+test('models stay current: a newer one of the family takes over after a test, and can be undone', () => {
+  const a = shop([...OLD, HAIKU6], [or('anthropic/claude-haiku-6', 0.12, 0.6)]); assert.match(a.w.kit.findModels('k1'), /Haiku 6 replaced Haiku 5\.5\. It passed/);
+  assert.deepEqual(a.names(), ['Haiku 6, medium thinking', 'Opus 5.6, low thinking']); assert.deepEqual(a.w.kit.modelView().map((x) => x.kind), ['swap']); assert.equal(a.used.filter((m) => m === 'claude-haiku-6').length, 3);
+  assert.equal(JSON.parse(PROVIDERS.claude.find!.request('k', J()).body!).model, 'claude-haiku-6'); // the web search moves along
+  const n = a.used.length; a.w.kit.findModels('k1'); assert.equal(a.used.length, n); // once a week
+  a.w.kit.tick(); assert.ok(a.w.sent.some((m) => /Haiku 6 replaced/.test(m.text))); assert.ok(a.w.jobs().filter((j) => j.state === 'scored').every((j) => j.model === 'claude-haiku-6' || j.first?.model === 'claude-haiku-6'));
+  a.w.kit.undoModel('claude', 'cheap'); assert.equal(a.names()[0], 'Haiku 5.5, medium thinking'); a.w.kit.findModels('k1', true); assert.equal(a.names()[0], 'Haiku 5.5, medium thinking');
+  assert.equal(shopRun([...OLD, HAIKU6], [or('anthropic/claude-haiku-6', 0.12, 0.6)], 'claude-haiku-6')[0], 'Haiku 5.5, medium thinking'); // misjudged a sample
+  assert.equal(shopRun([...OLD, HAIKU6], [])[0], 'Haiku 5.5, medium thinking'); // no price known
+  assert.equal(shopRun([], [])[0], 'Haiku 5.5, medium thinking'); // the list did not load
+  // A dearer one waits for a yes.
+  const b = shop([...OLD, HAIKU6], [or('anthropic/claude-haiku-6', 1, 5)]); b.w.kit.findModels('k1'); assert.equal(b.names()[0], 'Haiku 5.5, medium thinking'); assert.match(b.w.kit.modelView()[0].text, /newer model, Haiku 6\. It costs about 10 times/);
+  b.w.kit.takeOffer('claude', 'cheap'); assert.equal(b.names()[0], 'Haiku 6, medium thinking'); assert.deepEqual(b.w.kit.modelView().map((x) => x.kind), ['swap']);
+  const off = shop([...OLD, HAIKU6], [or('anthropic/claude-haiku-6', 0.12, 0.6)]); off.w.env.set('autoModels', false); assert.equal(off.w.kit.findModels('k1', true), ''); assert.equal(off.names()[0], 'Haiku 5.5, medium thinking');
+  useCatalog(null);
+});
+const shopRun = (...a: Parameters<typeof shop>) => { const s = shop(...a); s.w.kit.findModels('k1'); return s.names(); };
+
+test('models stay current: retired ones are replaced, and a model the user picked is left alone until then', () => {
+  const bye = [{ ...OLD[0], lifecycle: 'deprecated', retires_at: iso(10) }, OLD[1], { id: 'claude-mini-1', display_name: 'Mini 1', created_at: iso(-5) }, { id: 'claude-sonnet-5-6', display_name: 'Sonnet 5.6', created_at: iso(-50) }];
+  assert.equal(shopRun(bye, [or('anthropic/claude-mini-1', 0.1, 0.5), or('anthropic/claude-sonnet-5.6', 2, 10)])[0], 'Mini 1, medium thinking');
+  // Missing from the list proves nothing while the model still answers.
+  const miss = [OLD[1], bye[2]], p = [or('anthropic/claude-mini-1', 0.1, 0.5)]; assert.equal(shopRun(miss, p)[0], 'Haiku 5.5, medium thinking'); assert.equal(shopRun(miss, p, '', 'claude-haiku-5-5')[0], 'Mini 1, medium thinking');
+  const own = shop([...OLD, HAIKU6], [or('anthropic/claude-haiku-6', 0.12, 0.6)]); assert.equal(own.w.kit.setModel('k1', 'claude-haiku-5-5:high').modelName, 'Haiku 5.5, high thinking'); own.w.kit.findModels('k1'); assert.equal(own.names()[0], 'Haiku 5.5, high thinking'); assert.equal(own.w.kit.keyViews()[0].choice, 'claude-haiku-5-5:high');
+  assert.equal(own.w.kit.setModel('k1', 'auto').modelName, 'Haiku 6, medium thinking'); assert.equal(own.w.kit.setModel('k1', 'claude-haiku-6:low').modelName, 'Haiku 6, low thinking');
+  const gone = shop([{ ...OLD[0], lifecycle: 'active' }, OLD[1]], [], '', ''); gone.w.env.set('keys', [{ id: 'k1', p: 'claude', key: CK, at: 1, ok: 1, model: 'claude-old-1:low', fix: { id: 'claude-old-1:low', name: 'Old 1', model: 'claude-old-1', effort: 'low', inPrice: 1, outPrice: 5, hint: '' } }]);
+  assert.equal(gone.w.kit.keyViews()[0].modelName, 'Old 1, low thinking'); const g2 = shop(OLD, [], '', 'claude-old-1'); g2.w.env.set('keys', gone.w.kit.keys()); assert.match(g2.w.kit.findModels('k1'), /Old 1, which you had picked, is no longer offered/); assert.equal(g2.names()[0], 'Haiku 5.5, medium thinking');
+  useCatalog(null);
+});
+
+test('model lists and prices of each company', () => {
+  const l = (p: string, o: object) => parseList(p, JSON.stringify(o))[0];
+  const g = l('grok', { models: [{ id: 'grok-4.7', created: 1790000000, aliases: ['grok-4'], prompt_text_token_price: 20000, completion_text_token_price: 60000, capabilities: { reasoning_effort: ['low', 'high'] } }] }); assert.deepEqual([g.inPrice, g.outPrice, g.efforts], [2, 6, ['low', 'high']]);
+  assert.equal(l('openai', { data: [{ id: 'gpt-6-luna', created: 1790000000, shutdown_date: '2027-02-01' }] }).retires, Date.parse('2027-02-01')); assert.deepEqual(l('deepseek', { data: [{ id: 'deepseek-v4-pro', effort: { supported_levels: ['low', 'max'] } }] }).efforts, ['low', 'max']);
+  assert.deepEqual(parseList('gemini', JSON.stringify({ models: [{ name: 'models/gemini-4-neon', displayName: 'Gemini 4 Neon', thinking: true, supportedGenerationMethods: ['generateContent'] }, { name: 'models/embedding-9', supportedGenerationMethods: ['embedContent'] }] })).map((m) => m.id), ['gemini-4-neon']);
+  assert.deepEqual(parsePrices('claude', JSON.stringify({ data: [or('anthropic/claude-opus-5.6', 4, 20), or('anthropic/claude-opus-5.6:batch', 2, 10), or('openai/gpt-7', 1, 1)] })), { 'claude-opus-5-6': [4, 20] });
+  assert.deepEqual(['claude-haiku-5-5', 'gpt-6.1-terra', 'deepseek-v4.1-flash-1214', 'gemini-3.5-flash-lite', 'grok-4.20-0309-non-reasoning', 'claude-opus-4-5-20251101'].map(family), ['claude-haiku', 'gpt-terra', 'deepseek-flash', 'gemini-flash-lite', 'grok-non-reasoning', 'claude-opus']);
+});
+
+test('do not use: a key can be kept for double-checks only, but one must score every job', () => {
+  const a = team(() => asClaude(85)); assert.equal(a.w.kit.setModel('k2', 'off').choice, 'off'); assert.throws(() => a.w.kit.setModel('k1', 'off'), /One AI has to score every job/);
+  a.w.kit.tick(); assert.ok(!a.used.includes('claude-haiku-5-5')); assert.ok(a.done().length && a.done().every((j) => j.model === OPUS && j.first!.by === 'grok'));
+});
+
+test('OpenRouter picks the model: the kit sends a cost tier and a price limit, and logs which model answered', () => {
+  const bodies: any[] = [], w = world({ model: (r) => { const b = JSON.parse(r.body!); bodies.push(b); const d = JSON.parse(asChat(b.plugins[0].cost_tier === 'high' ? 85 : 20).body); if (b.plugins[0].cost_tier === 'low') d.choices[0].message.content = JSON.parse(reply(62, { domainFit: 3 }).body).output[0].content[0].text; return { status: 200, body: JSON.stringify({ ...d, model: b.plugins[0].cost_tier === 'high' ? 'big/one' : 'tiny/one', usage: { ...d.usage, cost: 0.002 } }) }; } });
+  w.env.set('keys', [{ id: 'k1', p: 'openrouter', key: 'sk-or-v1-' + 'e'.repeat(40), at: 1, ok: w.t }]); w.env.set('roles', 1); assert.equal(w.kit.findModels('k1'), '');
+  w.kit.tick(); const s = bodies.find((b) => !b.tools); assert.equal(s.model, 'openrouter/auto'); assert.deepEqual(s.provider, { max_price: { prompt: 1, completion: 5 }, data_collection: 'deny' });
+  const j = w.jobs().find((x) => x.state === 'scored' && !x.miss)!; assert.equal(j.model, 'big/one'); assert.equal(j.first!.model, 'tiny/one'); assert.match(j.reason!, /Double-checked with big\/one/); assert.equal(w.kit.keyViews()[0].estimated, false);
+  assert.deepEqual(PROVIDERS.openrouter.find!.links(JSON.stringify({ choices: [{ message: { content: 'Found it. {"urls": ["https://jobs.acme.com/1"]}' } }], usage: { cost: 0.01 } }), J()), { urls: ['https://jobs.acme.com/1'], cost: 0.01 });
 });
 
 test('scoring test: old and new questions against the strong model, without touching results', () => {

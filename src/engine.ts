@@ -3,14 +3,15 @@ import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, 
 import { applySwitches, clearRescore, nameOf, parsePaste, putCells, showInfo, syncTab, SWITCH_ROWS, wantsRescore, yes, type SettingsTab, type Switch, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
-import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, MODEL_CHOICES, choiceOf, grokModel, maxCost, otherModel, otherStrong, STRONG, parseCustom, parseScore, per100, providerFor, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Custom, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, autoChoice, choiceOf, choicesFor, MODEL_CHOICES, withLevel, type Choice, grokModel, maxCost, otherModel, otherStrong, STRONG, parseCustom, parseScore, per100, providerFor, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Custom, type Ledger, type Provider } from './model';
 import { nearMiss, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
 import { clean, clip, has, norm, payLabel, setRates, yearlyUsd } from './text';
 import { readColumns, readStatuses, showColumns, showStatuses, STATUSES, Tracker, type Grid } from './tracker';
 import { agreement, change, examples, learnRows, lesson, type Idea, type LearnTab, type Signal } from './learn';
-import { maskKey, SAMPLE_JOB, SAMPLE_LEAD, SAMPLE_RULES } from './start';
+import { maskKey, SAMPLE_JOB, SAMPLE_LEAD, SAMPLE_RULES, TRIAL } from './start';
+import { type Catalog, entry, listRequest, parseList, parsePrices, planModels, PRICES, type Role, type Swap, useCatalog } from './catalog';
 import type { TrackerMap } from './config';
 
 export interface Env {
@@ -91,10 +92,11 @@ interface Run {
 /** One row of the run log. */
 export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
 /** An AI key. Keys are used in order, and a later one only when the ones before it fail. */
-/** `model` is the id of a choice in MODEL_CHOICES. Without one, the company's default is used, or the older Grok setting. */
-export interface KeyRec { id: string; p: string; key: string; at: number; model?: string; custom?: Custom; ok?: number; web?: 'yes' | 'no'; strong?: string; strongOk?: 'yes' | 'no'; bad?: string; badAt?: number; cmp?: [number, number] }
+/** `model` scores every job, `strong` double-checks. Each is empty when the kit picks, 'off', or the model the user picked, whose details are in `fix` and `strongFix`. */
+export interface KeyRec { id: string; p: string; key: string; at: number; model?: string; custom?: Custom; ok?: number; web?: 'yes' | 'no'; strong?: string; fix?: Choice; strongFix?: Choice; strongOk?: 'yes' | 'no'; bad?: string; badAt?: number; cmp?: [number, number] }
 interface Call { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number; job: Job }
-export interface KeyView { id: string; p: string; label: string; mask: string; model: string; choice: string; modelName: string; per100: number; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number]; custom?: Custom; search: boolean; web?: 'yes' | 'no'; strong?: { choice: string; name: string; per100: number; ok?: 'yes' | 'no'; off?: boolean } }
+export interface KeyView { id: string; p: string; label: string; mask: string; model: string; choice: string; modelName: string; per100: number; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number]; custom?: Custom; search: boolean; web?: 'yes' | 'no'; auto?: AutoView; strong?: { choice: string; name: string; per100: number; ok?: 'yes' | 'no'; off?: boolean; auto?: AutoView } }
+interface AutoView { name: string; per100: number }
 /** How the models share the work. cheap: cheap ones score every job. balanced: strong ones also double-check close calls. strong: strong ones score every job. */
 export const MODES = ['cheap', 'balanced', 'strong'] as const;
 export type Mode = typeof MODES[number];
@@ -243,18 +245,28 @@ export class Kit {
 
   // ---- AI keys ----
   keys(): KeyRec[] {
+    useCatalog(this.catalog());
     const old = this.env.get<string>('apiKey');
     return this.env.get<KeyRec[]>('keys') || (old ? [{ id: 'k1', p: 'grok', key: old, at: this.env.get<number>('keyAt') || 0 }] : []);
   }
+  private cat?: Catalog;
+  private catalog(): Catalog { return this.cat || (this.cat = this.env.get<Catalog>('models') || {}); }
+  private saveCatalog(c: Catalog) { this.cat = c; this.env.set('models', c); useCatalog(c); }
   private saveKeys(l: KeyRec[]) { this.env.set('keys', l); if (this.env.get('apiKey')) this.env.set('apiKey', null); }
   private mark(id: string, patch: Partial<KeyRec>) { this.env.mutex(() => this.saveKeys(this.keys().map((k) => (k.id === id ? { ...k, ...patch } : k)))); }
   /** The AI behind a key. */
   private ai(k: KeyRec): Provider {
-    const s = this.settings(), c = choiceOf(k.p, k.model);
     if (k.custom) return otherModel(k.custom);
-    if (c) return providerFor(k.p, c);
-    if (k.p !== 'grok') return PROVIDERS[k.p];
-    return s.model && s.model !== this.env.provider.model ? grokModel(s.model, s.reasoningEffort) : this.env.provider;
+    const own = this.picked(k, 'cheap'), s = this.settings();
+    if (own) return providerFor(k.p, own);
+    if (k.p === 'grok' && !k.model && s.model && s.model !== this.env.provider.model) return grokModel(s.model, s.reasoningEffort); // the setting of an older kit
+    return k.p === 'grok' && !entry('grok')?.swap.cheap ? this.env.provider : providerFor(k.p, autoChoice(k.p, 'cheap')!);
+  }
+  /** The model the user picked for a role, or undefined when the kit picks. An older kit saved its default as a pick, which counts as the kit's. */
+  private picked(k: KeyRec, role: Role): Choice | undefined {
+    const v = role === 'cheap' ? k.model : k.strong, f = role === 'cheap' ? k.fix : k.strongFix;
+    if (!v || v === 'off') return undefined;
+    return f?.id === v ? f : v === (role === 'cheap' ? MODEL_CHOICES[k.p]?.[0].id : STRONG[k.p]) ? undefined : choiceOf(k.p, v);
   }
   mode(): Mode { return this.env.get<Mode>('mode') || 'balanced'; }
   setMode(m: string) { if (MODES.indexOf(m as Mode) < 0) throw new Error('Choose one of the three modes'); this.env.set('mode', m); }
@@ -262,18 +274,19 @@ export class Kit {
   private strongOf(k: KeyRec): Provider | null {
     if (k.strong === 'off') return null;
     if (k.custom) return k.custom.strong ? otherStrong(k.custom) : null;
-    const c = choiceOf(k.p, k.strong) || choiceOf(k.p, STRONG[k.p]);
+    const c = this.picked(k, 'strong') || autoChoice(k.p, 'strong');
     return c ? providerFor(k.p, c) : null;
   }
   /** Keys whose strong model can be used, in the user's order, else the most capable (dearest) first. A key that was refused the model is left out. */
   private strongKeys(): KeyRec[] {
     const own = this.env.get<string[]>('strongOrder') || [], at = (k: KeyRec) => (own.indexOf(k.id) < 0 ? 99 : own.indexOf(k.id));
-    return this.keys().filter((k) => k.strongOk !== 'no' && this.strongOf(k)).sort((a, b) => at(a) - at(b) || per100(this.strongOf(b)!) - per100(this.strongOf(a)!));
+    const worth = (k: KeyRec) => per100(this.strongOf(k)!) * (k.p === 'openrouter' ? 0.3 : 1); // its price is a limit, not what it charges
+    return this.keys().filter((k) => k.strongOk !== 'no' && this.strongOf(k)).sort((a, b) => at(a) - at(b) || worth(b) - worth(a));
   }
   strongIds() { return this.strongKeys().map((k) => k.id); }
   moveStrong(id: string, to = 0) { const l = this.strongIds(), rest = l.filter((x) => x !== id); if (l.indexOf(id) < 0) return; rest.splice(Math.max(0, to), 0, id); this.env.set('strongOrder', rest); }
   /** Keys in the order they score jobs. In strong mode the strong models go first and cheap ones are the last resort. */
-  private order(): KeyRec[] { const l = this.keys(); if (this.mode() !== 'strong') return l; const s = this.strongKeys(); return s.concat(l.filter((k) => !s.some((x) => x.id === k.id))); }
+  private order(): KeyRec[] { const all = this.keys(), on = all.filter((k) => k.model !== 'off'), l = on.length ? on : all; if (this.mode() !== 'strong') return l; const s = this.strongKeys(); return s.concat(l.filter((k) => !s.some((x) => x.id === k.id))); }
   /** The model that scores every job with this key. */
   private scorer(k: KeyRec): Provider { return (this.mode() === 'strong' && k.strongOk !== 'no' && this.strongOf(k)) || this.ai(k); }
   /** Records a refusal. In strong mode a refused strong model says nothing about the key, whose cheap model may still work. */
@@ -283,20 +296,22 @@ export class Kit {
   /** Once, when the two roles arrive: a key already set to its company's strong model keeps it for double-checks and scores with the cheap one. */
   migrateModels() {
     if (this.env.get('roles')) return;
-    this.env.mutex(() => { const l = this.keys(); if (l.length) this.saveKeys(l.map((k) => (!k.custom && this.keyView(k).choice === STRONG[k.p] ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: STRONG[k.p] } : k))); this.env.set('roles', 1); });
+    this.env.mutex(() => { const l = this.keys(); if (l.length) this.saveKeys(l.map((k) => (!k.custom && k.p !== 'openrouter' && this.ai(k).model === autoChoice(k.p, 'strong')!.model ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: undefined } : k))); this.env.set('roles', 1); });
   }
   /** The first key that works. When none does, the first one, so a retry starts there. */
   private current(): KeyRec | undefined { const l = this.order(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
   keyViews(): KeyView[] { return this.keys().map((k) => this.keyView(k)); }
   private keyView(k: KeyRec): KeyView {
-    const p = this.ai(k), c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
-    return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: c?.id || '', modelName: c?.name || p.model + (p.effort ? `, ${p.effort} thinking` : ''), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
+    const p = this.ai(k), c = this.choiceFor(k, p);
+    return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: k.custom ? '' : k.model === 'off' ? 'off' : this.picked(k, 'cheap')?.id || 'auto', modelName: withLevel({ name: c?.name || p.model, effort: p.effort }), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, auto: k.custom ? undefined : this.autoView(k.p, 'cheap'), cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
   }
+  private autoView(p: string, role: Role) { const c = autoChoice(p, role)!; return { name: withLevel(c), per100: per100(c) }; }
+  private choiceFor(k: KeyRec, p: Provider) { return [k.fix, k.strongFix, autoChoice(k.p, 'cheap'), autoChoice(k.p, 'strong'), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model && x.effort === p.effort); }
   private strongView(k: KeyRec): KeyView['strong'] {
     const p = this.strongOf({ ...k, strong: k.strong === 'off' ? undefined : k.strong });
     if (!p) return undefined;
-    const c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
-    return { choice: c?.id || '', name: c?.name || p.model, per100: per100(p), ok: k.strongOk, off: k.strong === 'off' };
+    const c = this.choiceFor(k, p);
+    return { choice: k.custom ? '' : k.strong === 'off' ? 'off' : this.picked(k, 'strong')?.id || 'auto', name: withLevel({ name: c?.name || p.model, effort: p.effort }), per100: per100(p), ok: k.strongOk, off: k.strong === 'off', auto: k.custom ? undefined : this.autoView(k.p, 'strong') };
   }
   keyProblem(): string { const l = this.keys(), k = l[0]; return k?.bad && k.bad !== 'unchecked' && !l.some((x) => !x.bad) ? `${LABEL(k.p)}: ${KEY_FIX[k.bad] || KEY_FIX.fatal}` : ''; }
   private keyLine() { return this.keyViews().map((k, i, l) => `${l.length > 1 ? ROLES[i] + ': ' : ''}${k.label} ${k.mask}, ${k.modelName} ${k.problem ? '- ' + k.problem : k.ok ? `- works. Last used or checked ${this.clock(k.ok)}` : '- saved'}`).join('. ') || 'Missing'; }
@@ -351,13 +366,13 @@ export class Kit {
   /** Changes the model a key uses for double-checks, or switches it off. */
   setStrong(id: string, choice: string): KeyView {
     const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice);
-    if (!k || (!c && choice !== 'off' && choice !== 'on')) throw new Error('That key or model is no longer available. Reload the page');
-    if (!c) this.mark(id, { strong: choice === 'off' ? 'off' : undefined, strongOk: undefined });
+    if (!k || (!c && choice !== 'off' && choice !== 'auto')) throw new Error('That key or model is no longer available. Reload the page');
+    if (!c) this.mark(id, { strong: choice === 'off' ? 'off' : undefined, strongFix: undefined, strongOk: undefined });
     else {
       const bad = this.tryKey(k, providerFor(k.p, c));
       if (bad === 'cap') throw new Error('Your spending limit is reached, so the model cannot be tested now. Nothing was changed');
       if (bad && bad !== 'credit') throw new Error(`${c.name} did not work with this key, so nothing was changed. Your account may not include it`);
-      this.mark(id, { strong: c.id, strongOk: bad ? undefined : 'yes' });
+      this.mark(id, { strong: c.id, strongFix: c, strongOk: bad ? undefined : 'yes' });
     }
     return this.keyViews().find((x) => x.id === id)!;
   }
@@ -380,8 +395,7 @@ export class Kit {
     const list = this.keys();
     if (list.some((x) => x.key === k && x.id !== replace)) throw new Error('This key is already saved');
     if (!replace && list.length >= 4) throw new Error('You can save up to 4 keys. Remove one first');
-    const was = before?.model;
-    const rec: KeyRec = { model: choiceOf(p, model)?.id || was, strong: before?.strong, custom, id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
+    const rec: KeyRec = { model: choiceOf(p, model)?.id || before?.model, fix: choiceOf(p, model) || before?.fix, strong: before?.strong, strongFix: before?.strongFix, custom, id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
     const bad = this.tryKey(rec);
     if (custom && (bad === 'fatal' || bad === 'unchecked')) throw new Error('No usable answer came back, so nothing was saved. Check the address and the model name. The kit can only use AIs that accept the OpenAI chat format');
     if (bad === 'auth' || bad === 'fatal') throw new Error(bad === 'auth' ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${this.ai(rec).model}`);
@@ -393,11 +407,16 @@ export class Kit {
   /** Changes the model behind a key, after the key has scored a sample job with it. On a refusal nothing changes. */
   setModel(id: string, choice: string): KeyView {
     const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice);
-    if (!k || !c) throw new Error('That key or model is no longer available. Reload the page');
-    const bad = this.tryKey({ ...k, model: c.id }), now = this.env.now();
+    if (k && !k.custom && choice === 'off') {
+      if (!this.keys().some((x) => x.id !== id && x.model !== 'off')) throw new Error('One AI has to score every job, so this key stays in use. Add another key first');
+      this.mark(id, { model: 'off', fix: undefined, cmp: undefined }); return this.keyViews().find((x) => x.id === id)!;
+    }
+    if (!k || k.custom || (!c && choice !== 'auto')) throw new Error('That key or model is no longer available. Reload the page');
+    const set = { model: c?.id || MODEL_CHOICES[k.p][0].id, fix: c }, name = c ? withLevel(c) : 'The model the kit picks';
+    const bad = this.tryKey({ ...k, ...set }), now = this.env.now();
     if (bad === 'cap') throw new Error('Your spending limit is reached, so the model cannot be tested now. Nothing was changed');
-    if (bad === 'fatal' || (bad && bad !== 'credit' && !k.bad)) throw new Error(`${c.name} did not work with this key, so nothing was changed. Try again, or choose another model`);
-    this.env.mutex(() => { const l = this.keys(), main = l[0]?.id === id; this.saveKeys(l.map((x) => (x.id === id ? { ...x, model: c.id, cmp: undefined, ...(bad ? { bad, badAt: now } : { bad: undefined, badAt: undefined, ok: now }) } : main ? { ...x, cmp: undefined } : x))); });
+    if (bad === 'fatal' || (bad && bad !== 'credit' && !k.bad)) throw new Error(`${name} did not work with this key, so nothing was changed. Try again, or choose another model`);
+    this.env.mutex(() => { const l = this.keys(), main = l[0]?.id === id; this.saveKeys(l.map((x) => (x.id === id ? { ...x, ...set, cmp: undefined, ...(bad ? { bad, badAt: now } : { bad: undefined, badAt: undefined, ok: now }) } : main ? { ...x, cmp: undefined } : x))); });
     if (!bad) this.works(id);
     return this.keyViews().find((x) => x.id === id)!;
   }
@@ -409,20 +428,96 @@ export class Kit {
     this.env.mutex(() => { const l = this.keys(), k = l.find((x) => x.id === id); if (!k) return; const rest = l.filter((x) => x !== k); rest.splice(Math.max(0, Math.min(to, rest.length)), 0, k); this.saveKeys(this.ranked(l, rest)); });
     return this.keyViews();
   }
+  // ---- keeping models current ----
+  autoModels() { return this.env.get<boolean>('autoModels') ?? true; }
+  /** Asks the company which models it has now, once a week. A newer model of the same family takes over after it passes a small scoring test. */
+  findModels(id: string, force = false): string {
+    const k = this.keys().find((x) => x.id === id), now = this.env.now(), req = k && listRequest(k.p, k.key);
+    if (!k || !req || !this.autoModels()) return '';
+    const old = this.catalog()[k.p] || { at: 0, swap: {}, extra: [], no: {}, offers: [], gone: [], levels: {} };
+    if (!force && now - old.at < 6.5 * DAY) return '';
+    const [res, cost] = this.env.http([req, PRICES]), listed = res?.status === 200 ? parseList(k.p, res.body) : [];
+    if (!listed.length) return ''; // tried again the next day
+    let prices = {}; if (cost?.status === 200) try { prices = parsePrices(k.p, cost.body); } catch { /* only the company's own prices count */ }
+    const roles: Role[] = ['cheap', 'strong'], places = roles.map((role) => ({ ...autoChoice(k.p, role)!, id: role, was: this.seed(k.p, role).model }));
+    const plan = planModels(places, listed, prices, old.no, now, MODEL_CHOICES[k.p].map((c) => c.model)), e = { ...old, at: now, swap: { ...old.swap }, no: { ...old.no }, extra: plan.extra, offers: plan.offers, gone: plan.gone, levels: plan.levels }, news: string[] = [];
+    for (const s of plan.swaps) {
+      const from = places.find((c) => c.id === s.slot)!, busy = this.inUse(k.p, s.slot);
+      // A missing name can be an old alias that still works, so the old model is asked before it is replaced.
+      if (s.gone && !s.sure && this.tryKey(k, providerFor(k.p, from)) !== 'fatal') continue;
+      if (busy) { const r = this.trial(k, { ...from, ...s.to, id: '', hint: '' }); if (r === 'cap') { e.at = old.at; break; } if (r) { if (r === 'no') e.no[s.to.model] = now + 30 * DAY; continue; } news.push(`${LABEL(k.p)}: ${s.to.name} replaced ${from.name}${s.gone ? ', which is being retired' : ''}. It passed a scoring test. You can undo this on the Job kit page.`); }
+      e.swap[s.slot] = { ...s.to, was: from.was, prev: old.swap[s.slot] && { ...old.swap[s.slot], prev: undefined }, at: now };
+    }
+    // A model the user picked is left alone until the company ends it. Then the kit picks.
+    for (const x of this.keys().filter((y) => y.p === k.p)) for (const role of roles) {
+      const own = this.picked(x, role), there = own && listed.find((m) => m.id === own.model || m.aliases?.indexOf(own.model)! >= 0);
+      if (!own || (there && !(there.retires && there.retires < now)) || this.tryKey(x, providerFor(k.p, own)) !== 'fatal') continue;
+      this.mark(x.id, role === 'cheap' ? { model: undefined, fix: undefined } : { strong: undefined, strongFix: undefined, strongOk: undefined });
+      news.push(`${LABEL(k.p)}: ${own.name}, which you had picked, is no longer offered. The kit picks the model now.`);
+    }
+    this.env.mutex(() => { this.saveCatalog({ ...this.catalog(), [k.p]: e }); if (news.length) this.env.set('modelNews', (this.env.get<string[]>('modelNews') || []).concat(news).slice(-6)); });
+    return news.join(' ');
+  }
+  /** Three made-up jobs with a known verdict. '' when all are right, 'no' when the model fails, 'later' when it gave no answer. */
+  private trial(k: KeyRec, c: Choice): '' | 'no' | 'later' | 'cap' {
+    const p = providerFor(k.p, c), qs = TRIAL.map((t) => buildPrompt(t.job, SAMPLE_RULES)), costs = qs.map((q) => maxCost(p, q)), all = costs.reduce((a, b) => a + b, 0);
+    const cap = this.env.mutex(() => { const l = this.ledger(), was = l.tripped; l.tripped = ''; const x = reserve(l, this.caps(), all, 0, false); l.tripped = was; if (!x) this.env.set('ledger', l); return x; });
+    if (cap) return 'cap';
+    let back = 0, out: '' | 'no' | 'later' = '';
+    this.env.http(qs.map((q) => p.request(k.key, q.system, q.user))).forEach((res, i) => {
+      let actual = res.status >= 400 && res.status < 500 ? 0 : costs[i];
+      if (res.status === 200) try {
+        const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost;
+        const f = applyFindings(parseScore(u.text), SAMPLE_RULES, TRIAL[i].job);
+        if ((!f.out && f.score >= SAMPLE_RULES.okayScore) !== TRIAL[i].fits) out = 'no';
+      } catch { out = 'no'; }
+      else out = p.classify(res) === 'fatal' ? 'no' : out || 'later';
+      back += actual - costs[i];
+    });
+    this.env.mutex(() => { const l = this.ledger(); settle(l, all, all + back); this.env.set('ledger', l); });
+    return out;
+  }
+  /** What changed by itself, and what waits for a yes, for the page. */
+  modelView() {
+    const c = this.catalog(), out: { p: string; slot: Role; text: string; kind: 'swap' | 'offer' }[] = [];
+    for (const p in c) {
+      for (const s of Object.keys(c[p].swap) as Role[]) { const x: Swap = c[p].swap[s]; if (this.inUse(p, s) && this.env.now() - x.at < 30 * DAY) out.push({ p, slot: s, kind: 'swap', text: `${LABEL(p)} now uses ${x.name} instead of ${x.prev?.name || this.seed(p, s).name}.` }); }
+      for (const o of c[p].offers) if (this.inUse(p, o.slot)) out.push({ p, slot: o.slot, kind: 'offer', text: `${LABEL(p)} has a newer model, ${o.name}. It costs about ${o.times} times as much as ${o.from}.` });
+    }
+    return out;
+  }
+  private inUse(p: string, role: Role) { return this.keys().some((k) => k.p === p && (role === 'cheap' ? k.model : k.strong) !== 'off' && !this.picked(k, role)); }
+  private seed(p: string, role: Role) { return MODEL_CHOICES[p].find((c) => c.id === (role === 'cheap' ? MODEL_CHOICES[p][0].id : STRONG[p]))!; }
+  /** Goes back to the model before the last change, and does not offer the newer one again. */
+  undoModel(p: string, slot: Role) {
+    const c = this.catalog(), e = c[p], x = e?.swap[slot];
+    if (!x) throw new Error('That change is no longer there. Reload the page');
+    const swap = { ...e.swap }; if (x.prev) swap[slot] = x.prev; else delete swap[slot];
+    this.env.mutex(() => this.saveCatalog({ ...c, [p]: { ...e, swap, no: { ...e.no, [x.model]: 9e15 } } }));
+  }
+  /** Uses a dearer model the user said yes to, once it passes the test. */
+  takeOffer(p: string, slot: Role) {
+    const c = this.catalog(), e = c[p], o = e?.offers.find((x) => x.slot === slot), k = this.keys().find((x) => x.p === p && !x.bad), from = autoChoice(p, slot);
+    if (!o || !k || !from) throw new Error('That model is no longer offered. Reload the page');
+    const { model, name, effort, inPrice, outPrice } = o, r = this.trial(k, { ...from, model, name, effort, inPrice, outPrice });
+    if (r) throw new Error(r === 'cap' ? 'Your spending limit is reached, so the model cannot be tested now. Nothing was changed' : `${name} did not pass the scoring test, so nothing was changed`);
+    this.env.mutex(() => this.saveCatalog({ ...c, [p]: { ...e, offers: e.offers.filter((x) => x !== o), swap: { ...e.swap, [slot]: { model, name, effort, inPrice, outPrice, was: this.seed(p, slot).model, prev: e.swap[slot] && { ...e.swap[slot], prev: undefined }, at: this.env.now() } } } }));
+  }
   /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
   private dailyKeys() {
     const l = this.keys();
     for (const k of l) if (k.strongOk === 'no' && !k.bad) try { this.testStrong(k.id); } catch { /* spending limit */ } // the account may have been upgraded
     for (const k of l) if (k.web === 'no' && !k.bad) try { this.testSearch(k.id); } catch { /* spending limit */ }
+    for (const k of l) if ((!k.bad || k.bad === 'fatal') && l.findIndex((x) => x.p === k.p) === l.indexOf(k)) try { this.findModels(k.id, k.bad === 'fatal'); if (k.bad) this.checkKey(k.id); } catch { /* the models in use stay */ }
     if (l.length > 1) for (const [i, k] of l.entries()) if (k.bad || (i && this.env.now() - (k.ok || 0) > 20 * 60 * MIN)) try { this.checkKey(k.id); } catch { /* spending limit */ }
   }
   /** A key that never answered is tried again every hour. */
   private recheckKeys() { for (const k of this.keys()) if (k.bad === 'unchecked' && this.env.now() - (k.badAt || 0) >= 60 * MIN) try { this.checkKey(k.id); } catch { /* spending limit */ } }
   /** Records a failure and returns the key that takes over, or null when none is left. */
   private switchKey(run: Run, l: Ledger, k: KeyRec, jobs: Rec[]): KeyRec | null {
-    const model = this.scorer(k).model;
+    const same = (p: Provider) => p.model + p.effort, model = same(this.scorer(k));
     if (!k.bad) this.refused(k, l.tripped);
-    const next = this.order().find((x) => !x.bad && (x.id !== k.id || this.scorer(x).model !== model));
+    const next = this.order().find((x) => !x.bad && (x.id !== k.id || same(this.scorer(x)) !== model));
     if (!next) return null;
     const why = PAUSED[l.tripped] || 'not working';
     l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
@@ -1333,7 +1428,7 @@ export class Kit {
           try {
             const u = p.parse(res.body);
             if (isFinite(u.cost)) actual = u.cost;
-            this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0); okCount++;
+            this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model); okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
         } else {
           const kind = p.classify(res);
@@ -1355,8 +1450,8 @@ export class Kit {
     if ((run.cap || run.modelError || !queue().length || run.stats.scored >= limit) && this.doubleCheck(run, rules, jobs, past, save, timeLeft)) run.phase = 'done';
   }
 
-  private apply(run: Run, r: Rec, k: KeyRec, p: Provider, sc: ReturnType<typeof parseScore>, rules: Rules, learned: boolean, second = false) {
-    const full = !!r.job.description, { model } = p;
+  private apply(run: Run, r: Rec, k: KeyRec, p: Provider, sc: ReturnType<typeof parseScore>, rules: Rules, learned: boolean, second = false, real = p.model) {
+    const full = !!r.job.description, model = real;
     const { out, near, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, learned);
     Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(), dirty: true,
       about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${model}`, by: k.p, model });
@@ -1373,7 +1468,7 @@ export class Kit {
   }
   /** Close calls get a second, independent score from a strong model, and that one counts. False when time ran out. */
   private doubleCheck(run: Run, rules: Rules, jobs: Rec[], past: object[], save: () => void, timeLeft: () => boolean): boolean {
-    const failed: Record<string, string[]> = {}, nameOf = (k: KeyRec, p: Provider) => (MODEL_CHOICES[k.p] || []).find((c) => c.model === p.model && c.effort === p.effort)?.name || p.model;
+    const failed: Record<string, string[]> = {}, nameOf = (k: KeyRec, p: Provider) => this.choiceFor(k, p)?.name || p.model;
     const leave = (r: Rec, how: 'none' | 'limit') => { r.checked = how; r.reason += how === 'limit' ? ' Close call, not double-checked: a spending or call limit was reached.' : ' Close call, not double-checked.'; this.settled(run, r); };
     for (;;) {
       const todo = jobs.filter((r) => r.recheck && r.state === 'scored');
@@ -1400,8 +1495,8 @@ export class Kit {
         if (res.status === 200) try {
           const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost;
           const sc = parseScore(u.text), first = { by: r.by!, model: r.model!, score: r.score! };
-          this.apply(run, r, k, p, sc, rules, past.length > 0, true);
-          Object.assign(r, { first, checked: 'yes', reason: `${r.reason} Double-checked with ${nameOf(k, p)}. The first score was ${first.score}.` });
+          this.apply(run, r, k, p, sc, rules, past.length > 0, true, u.model);
+          Object.assign(r, { first, checked: 'yes', reason: `${r.reason} Double-checked with ${u.model || nameOf(k, p)}. The first score was ${first.score}.` });
           run.stats.checked = (run.stats.checked || 0) + 1; this.settled(run, r); done = true;
         } catch { /* the next strong model tries */ }
         else { const bad = p.classify(res); if (bad === 'fatal') this.mark(k.id, { strongOk: 'no' }); else if (bad !== 'retry') this.mark(k.id, { bad, badAt: this.env.now() }); }
@@ -1421,7 +1516,7 @@ export class Kit {
       run.calls++; this.env.set('ledger', l);
       const res = this.env.http([p.request(k.key, c.q.system, c.q.user)])[0] || { status: 0, body: '' };
       let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
-      if (res.status === 200) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0); } catch { /* the next key tries */ }
+      if (res.status === 200) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0, false, u.model); } catch { /* the next key tries */ }
       else { const bad = p.classify(res); if (bad !== 'retry') this.refused(k, bad); }
       settle(l, cost, actual); run.stats.usd += actual;
       if (c.r.state === 'scored') return true;
@@ -1431,7 +1526,7 @@ export class Kit {
 
   /** Once per backup: it scores up to 10 jobs the main AI just scored, so the user can see how often the two agree. Never changes a result. */
   private compare(run: Run, main: KeyRec, done: Call[], rules: Rules, past: object[]) {
-    const b = this.mode() === 'strong' ? undefined : this.keys().find((x) => x.id !== main.id && x.p !== main.p && !x.bad && (x.cmp?.[1] || 0) < MAX_COMPARE);
+    const b = this.mode() === 'strong' ? undefined : this.keys().find((x) => x.model !== 'off' && x.id !== main.id && x.p !== main.p && !x.bad && (x.cmp?.[1] || 0) < MAX_COMPARE);
     if (!b) return;
     const p = this.scorer(b), caps = this.caps(), l = this.ledger(), list: { c: Call; cost: number }[] = [];
     for (const c of done.slice(0, MAX_COMPARE - (b.cmp?.[1] || 0))) {
@@ -1503,7 +1598,7 @@ export class Kit {
     const shadow = this.settings().shadow !== false;
     for (const i of b.close || []) { const r = jobs.find((x) => x.ref === i.ref)!; r.close = run.day; r.dirty = true; }
     this.trackerSignals(jobs); this.learn(); this.lessons();
-    b.notes = this.notes(run);
+    b.notes = this.notes(run); this.env.set('modelNews', null);
     try { this.syncReview(jobs); if (b.review?.length || b.waiting || b.close?.length) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('Manual review tab: ' + clean((e as Error).message, 150)); }
     const dec = this.decisions(), seen = refs.concat(jobs.filter((r) => r.state === 'review' && !r.shown && !dec[r.ref]).map((r) => r.ref), (b.review || []).map((i) => i.ref));
     for (const r of jobs) if (seen.indexOf(r.ref) >= 0) { r.shown = run.day; r.shadowShown = shadow; r.dirty = true; }
@@ -1545,7 +1640,7 @@ export class Kit {
   private notes(run: Run): string[] {
     const last = this.env.get<number>('lastAlert'), quiet = last ? Math.floor((this.env.now() - last) / DAY) : 0, ask = this.ideas().filter((i) => i.state === 'ask').length;
     const main = this.order()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
-    return [run.switched ? `Another AI key stepped in. ${run.switched}${back}`
+    return [...(this.env.get<string[]>('modelNews') || []), run.switched ? `Another AI key stepped in. ${run.switched}${back}`
       : main && cur && cur.id !== main.id ? `The ${ROLES[this.order().findIndex((x) => x.id === cur.id)]?.toLowerCase() || 'next'} AI key is in use. ${LABEL(main.p)}: still ${PAUSED[main.bad!] || 'not working'}, so ${LABEL(cur.p)} does the scoring.${back}` : '',
       quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : '',
       ask ? `The kit learned something from your answers. ${ask} suggestion${ask === 1 ? ' waits' : 's wait'} for your yes or no in the Learning tab.` : ''].filter(Boolean);
@@ -1569,7 +1664,7 @@ export class Kit {
   /** What a scoring test would cost at most. */
   testPrice(): number { const k = this.current(), s = k && this.judge(k); return k ? Math.ceil((2 * per100(this.ai(k)) + (s ? per100(this.strongOf(s)!) : 0)) * MAX_TEST) / 100 : 0; }
   /** The strong model that checks another model's work: never that same model. */
-  private judge(k: KeyRec) { const own = this.ai(k).model; return this.strongKeys().find((x) => !x.bad && !(x.p === k.p && this.strongOf(x)!.model === own)); }
+  private judge(k: KeyRec) { const own = this.ai(k).model + this.ai(k).effort; return this.strongKeys().find((x) => !x.bad && !(x.p === k.p && this.strongOf(x)!.model + this.strongOf(x)!.effort === own)); }
   /** Scores recent jobs three ways, a few per call: the first-pass model with the old and the new questions, and the strong model. Changes no result. */
   scoringTest(start = false): ScoreTest {
     const { rules, v } = this.rules(), old = this.env.get<ScoreTest>('scoreTest'), k = this.current(), now = this.env.now();
