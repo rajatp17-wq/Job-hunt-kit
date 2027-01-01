@@ -709,7 +709,7 @@ test('settings tab', () => {
   const before = w.calls; edit('_rescore', 'TRUE');
   assert.equal(w.kit.tick(), 'done'); assert.ok(w.calls > before); assert.equal(val('_rescore'), 'FALSE');
   assert.equal(w.kit.tick(), 'idle');
-  assert.equal(val('_run'), 'Live. Last check-in: 2027-01-04 08:00 UTC');
+  assert.equal(val('_run'), 'Live. Last check-in: 2027-01-04 08:00 UTC. Next run: tomorrow, 2027-01-05 08:00 UTC.');
   edit('_rescore', 'TRUE'); assert.equal(w.kit.rescore(), 'done'); assert.equal(val('_rescore'), 'FALSE');
   rows.pop(); rows.pop(); edit('keywords', 'cards'); w.t += 15 * 60e3; w.kit.checkIn(true);
   assert.equal(val('keywords'), 'cards'); assert.match(val('_run'), /^Live/);
@@ -1004,4 +1004,47 @@ test('application emails: settings switch', () => {
   assert.equal(rows[42][1], 'yes'); assert.equal(w.env.get('trackSince'), w.t - 60e3);
   rows[42][1] = 'maybe'; assert.match(w.kit.syncSettings(), /yes or no/); assert.equal(rows[42][1], 'yes');
   rows[42][1] = 'no'; w.kit.syncSettings(); assert.ok(!w.kit.tracking());
+});
+
+test('run visibility: an early rescore or manual run keeps the scheduled run', () => {
+  const w = world(); w.kit.tick();
+  w.t = Date.parse('2027-01-05T04:35:00Z'); assert.equal(w.kit.rescore(), 'done');
+  assert.match(w.kit.nextRun(), /^today, 2027-01-05 08:00 UTC/);
+  w.t += 60e3; assert.equal(w.kit.runNow(), 'done'); assert.match(w.kit.nextRun(), /^today/);
+  w.t = Date.parse('2027-01-05T08:05:00Z'); w.sent.length = 0;
+  assert.equal(w.kit.tick(), 'done'); assert.match(w.kit.nextRun(), /^tomorrow, 2027-01-06/);
+  assert.match(w.sent[0].subject, /no new roles for 2027-01-05/); assert.match(w.sent[0].text, /Next run: tomorrow/);
+  assert.equal(w.kit.tick(), 'idle');
+  w.t += 36e5; assert.equal(w.kit.rescore(), 'done'); assert.equal(w.kit.tick(), 'idle'); // a later rescore does not repeat it
+  assert.deepEqual(w.kit.report().log.map((l) => l.kind), ['Rescore', 'Daily run', 'Run now', 'Rescore', 'Daily run']);
+  const day = w.env.get<any[]>('history')!.find((h) => h.day === '2027-01-05'); assert.equal(day.scored, 6);
+  w.env.set('killed', true); assert.match(w.kit.nextRun(), /Resume/);
+});
+
+test('run visibility: paused scoring is explained and retries by itself', () => {
+  let broke = true;
+  const w = world({ model: () => (broke ? { status: 429, body: 'used all available credits' } : reply()) }); w.kit.tick();
+  let r = w.kit.report();
+  assert.match(w.sent[0].subject, /out of API credit/); assert.match(w.sent[0].text, /do not need a new key/);
+  assert.match(r.log[0].result, /out of API credit/); assert.match(r.problem, /3 job\(s\) are waiting/); assert.match(r.problem, /hourly/); assert.equal(r.log[0].waiting, 3);
+  const calls = w.calls; assert.equal(w.kit.tick(), 'idle');
+  w.t += 36e5; assert.equal(w.kit.tick(), 'done'); assert.equal(w.calls, calls + 1); assert.equal(w.sent.length, 1); // one free probe, no repeat email
+  broke = false; w.t += 36e5; assert.equal(w.kit.tick(), 'done');
+  r = w.kit.report(); assert.equal(r.problem, ''); assert.equal(r.log.length, 1); assert.deepEqual([r.log[0].result, r.log[0].scored, r.log[0].shown], ['Finished', 3, 3]);
+  assert.match(w.sent[1].subject, /3 role/); assert.equal((w.kit.sync({ action: 'briefing' }) as any).picked.length, 3); assert.equal(w.kit.tick(), 'idle');
+
+  broke = true; const v = world({ model: () => (broke ? { status: 401, body: '' } : reply()) }); v.kit.tick();
+  broke = false; v.kit.retrySoon(); assert.equal(v.kit.tick(), 'done'); assert.equal(v.kit.report().log[0].scored, 3);
+});
+
+test('run visibility: progress, crashes and the Run log tab', () => {
+  const w = world({ feed: (q) => { if (/greenhouse|lever|ashby/.test(q.url)) w.t += 5 * 60e3; return undefined; } });
+  let tab: string[][] = [];
+  w.env.settingsTab = () => ({ read: () => [], write() {}, set() {}, add() {} }); w.env.runLog = (rows) => { tab = rows; };
+  assert.equal(w.kit.tick(), 'checkpoint');
+  assert.match(tab[0][1], /^Running: /); assert.equal(tab[6][2], 'Running'); assert.match(w.kit.nextRun(), /^tomorrow/);
+  w.kit.tick(); assert.equal(tab[6][2], 'Finished'); assert.match(tab[1][1], /^tomorrow/);
+  const c = world(), load = c.env.loadJobs; c.env.loadJobs = () => { throw new Error('boom'); };
+  assert.throws(() => c.kit.tick()); assert.match(c.kit.report().problem, /boom/); assert.match(c.kit.report().log[0].result, /retry/);
+  c.env.loadJobs = load; assert.equal(c.kit.tick(), 'done'); assert.equal(c.kit.report().problem, '');
 });

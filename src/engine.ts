@@ -25,6 +25,7 @@ export interface Env {
   sleep(ms: number): void;
   provider: Provider;
   settingsTab?: () => SettingsTab;
+  runLog?(rows: string[][]): void; // replaces the Run log tab
 }
 
 export interface Rec {
@@ -38,7 +39,7 @@ interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
   day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; filtered?: Record<string, number>;
   stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number };
-  errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[];
+  errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[]; next?: string;
 }
 /** One line about an application found in email. */
 export interface AppNote { result: 'added' | 'updated' | 'would add' | 'would update' | 'check'; company: string; title: string; day: string; via: string; why?: string; subject?: string }
@@ -48,7 +49,15 @@ interface Run {
   day: string; started: number; phase: 'alerts' | 'scan' | 'lookup' | 'score' | 'done'; boards: Board[]; cursor: number; calls: number; v: number;
   stats: Briefing['stats']; errors: string[]; cap?: string; modelError?: string; preview?: boolean; notified?: boolean; doneAt?: number; crashes?: number;
   filtered?: Record<string, number>; lookups?: number; rescore?: boolean;
+  daily?: boolean;     // today's scheduled run has started, this one or an earlier one
+  manual?: boolean;
+  retry?: number; probe?: boolean; nextTry?: number;
+  shown?: number; crash?: string;
+  base?: { scored: number; picked: number; usd: number }; // earlier runs on the same day
 }
+/** One row of the run log. */
+export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
+export interface Report { state: 'Live' | 'Stopped' | 'Not live'; now: string; next: string; last: string; problem: string; running: boolean; log: LogRow[] }
 
 const MIN = 60e3, DAY = 864e5;
 const MAX_APPS = 25;
@@ -58,10 +67,16 @@ const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filte
 const age = (r: Rec, now: number) => now - (r.redo || r.seen);
 const FIX: Record<string, string> = {
   auth: 'The model API rejected the key. Create a new key and save it on the settings page.',
-  credit: 'The model API account is out of credit or hit its limit. Add credit in the provider console.',
+  credit: 'The model API account is out of credit or hit its spending limit. Add credit or raise the limit in the provider console. You do not need a new key.',
   fatal: 'The model API refused the request. The pinned model may have changed; check for a kit update.',
-  outage: 'The model API failed on three attempts in a row. Scoring resumes tomorrow.',
+  outage: 'The model API failed on three attempts in a row.',
 };
+
+const PAUSED: Record<string, string> = { auth: 'API key rejected', credit: 'out of API credit', fatal: 'model request refused', outage: 'model API not responding' };
+/** Hourly same-day retries after a failure that can clear up. Other failures wait for the next run. */
+const RETRIES: Record<string, number> = { credit: 16, auth: 16, outage: 3 };
+const isDaily = (r: Run) => r.daily ?? !(r.rescore || r.manual);
+const active = (r: Run | null, day: string) => !!r && r.day === day && r.phase !== 'done';
 
 export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, score: r.score, chance: r.chance, title: r.job.title, company: r.job.company,
   location: r.job.location, url: r.job.url, pay: r.job.payText || undefined, unverified: r.job.verified ? undefined : true,
@@ -117,11 +132,59 @@ export class Kit {
     if (!tab || !this.rules().v) return;
     try {
       if (tick) this.env.set('checkIn', this.env.now());
-      const at = this.env.get<number>('checkIn'), tz = this.settings().timeZone, two = (n: number) => (n < 10 ? '0' : '') + n;
-      const t = at ? this.env.local(at, tz) : null;
-      const state = this.stopped() ? 'Stopped' : this.env.get('live') ? 'Live' : 'Not live';
-      showRun(tab(), `${state}. Last check-in: ${t ? `${t.day} ${two(t.hour)}:${two(t.min || 0)} ${tz}` : 'never'}`);
+      const at = this.env.get<number>('checkIn'), r = this.report();
+      showRun(tab(), `${r.state}. Last check-in: ${at ? `${this.clock(at)} ${this.settings().timeZone}` : 'never'}. Next run: ${r.next}${r.problem ? ` Needs attention: ${r.problem}` : ''}`);
+      this.env.runLog?.([['Now', r.now], ['Next run', r.next], ['Last run', r.last], ['Needs attention', r.problem || 'Nothing'], [],
+        ['Started', 'Type', 'Result', 'Matching titles', 'New jobs', 'Scored', 'Shown to you', 'Waiting', 'Cost (USD)', 'Finished', 'Problem'],
+        ...r.log.map((l) => [l.start, l.kind, l.result, String(l.found), String(l.fresh), String(l.scored), String(l.shown), String(l.waiting), l.usd.toFixed(3), l.end, l.problem])]);
     } catch { /* status is best effort */ }
+  }
+
+  // ---- visibility ----
+  private clock(ms: number) {
+    const t = this.env.local(ms, this.settings().timeZone), two = (n: number) => (n < 10 ? '0' : '') + n;
+    return `${t.day} ${two(t.hour)}:${two(t.min || 0)}`;
+  }
+  /** When the next scheduled run starts, in words. */
+  nextRun(): string {
+    if (this.stopped()) return 'none while the kit is stopped. Press Resume on the settings page.';
+    if (!this.env.get('live')) return 'none until you press Go live on the settings page.';
+    const run = this.env.get<Run>('run'), { day, hour } = this.today(), s = this.settings();
+    const at = (d: string) => `${d} ${s.hour < 10 ? '0' : ''}${s.hour}:00 ${s.timeZone}`;
+    if (run && run.day === day && isDaily(run)) return `tomorrow, ${at(this.env.local(this.env.now() + DAY, s.timeZone).day)}.`;
+    return hour < s.hour ? `today, ${at(day)}.` : 'within 15 minutes.';
+  }
+  private problem(run: Run | null): string {
+    if (!run) return '';
+    if (run.crash) return `The last run hit an error: ${run.crash}`;
+    if (run.phase !== 'done') return '';
+    if (run.modelError) {
+      const again = run.nextTry && run.day === this.today().day && this.env.get('live') && !this.stopped();
+      return `${FIX[run.modelError] || 'Scoring failed.'} ${run.stats.queued} job(s) are waiting to be scored.${again ? ` The kit tries again by itself at about ${this.clock(run.nextTry!).slice(11)}, then hourly.` : ''}`;
+    }
+    if (run.cap) return `Spending or volume cap reached (${run.cap}). ${run.stats.queued} job(s) wait for the next run.`;
+    return run.errors.length ? run.errors.slice(0, 3).join('; ') : '';
+  }
+  report(): Report {
+    const run = this.env.get<Run>('run'), state = this.stopped() ? 'Stopped' : this.env.get('live') ? 'Live' : 'Not live';
+    const log = this.env.get<LogRow[]>('log') || [], l = log[0], running = active(run, this.today().day);
+    const step = run && { alerts: 'reading LinkedIn alert emails', scan: `checking company boards (${run.cursor} of ${run.boards.length})`, lookup: 'finding full postings', score: `scoring jobs (${run.stats.scored} done)`, done: '' }[run.phase];
+    return { state, running, next: this.nextRun(), problem: this.problem(run),
+      now: running ? `Running: ${step}. Long runs continue at each 15-minute check.` : state === 'Live' ? 'Live and waiting for the next run.' : state === 'Stopped' ? 'Stopped.' : 'Not live yet.',
+      last: l ? `${l.start}, ${l.kind}: ${l.result}. ${l.fresh} new, ${l.scored} scored, ${l.shown} shown, $${l.usd.toFixed(2)}.` : run ? `${this.clock(run.started)}: ${run.phase === 'done' ? 'finished' : 'started'}, ${run.stats.scored} scored.` : 'none yet.', log };
+  }
+  /** Adds or updates the log row for a run. */
+  private log(run: Run) {
+    const s = run.stats, done = run.phase === 'done', problem = this.problem(run);
+    const result = run.crash ? (done ? 'Failed' : 'Error, will retry') : !done ? 'Running' : run.modelError ? `Scoring paused: ${PAUSED[run.modelError] || 'model error'}` : run.cap ? 'Stopped at cap' : run.errors.length ? 'Finished with problems' : 'Finished';
+    const row: LogRow = { id: run.started, day: run.day, kind: run.rescore ? 'Rescore' : run.manual ? 'Run now' : 'Daily run', start: this.clock(run.started), end: done ? this.clock(run.doneAt || this.env.now()) : '', result,
+      found: s.found, fresh: s.fresh, scored: s.scored, shown: run.shown || 0, waiting: s.queued, usd: s.usd, problem: clean(problem, 400) };
+    const rest = (this.env.get<LogRow[]>('log') || []).filter((l) => l.id !== run.started);
+    this.env.set('log', [row, ...rest].sort((a, b) => b.id - a.id).slice(0, 30));
+  }
+  /** Makes a paused run try again at the next check, for example after a new key is saved. */
+  retrySoon() {
+    this.env.mutex(() => { const run = this.env.get<Run>('run'); if (run && run.nextTry) { run.nextTry = this.env.now(); this.env.set('run', run); } });
   }
   private sheetRescore(): string | null {
     const tab = this.env.settingsTab;
@@ -256,19 +319,24 @@ export class Kit {
   tick(): string {
     if (this.stopped() || !this.env.get('live')) return 'off';
     this.checkIn(true);
+    try { return this.step(); } finally { this.checkIn(); }
+  }
+  private step(): string {
     const run = this.env.get<Run>('run'), { day, hour } = this.today();
-    if (run && run.day === day && run.phase !== 'done') return this.guarded(day);
+    if (active(run, day)) return this.guarded(day);
     const asked = this.sheetRescore();
     if (asked) return asked;
-    if (run && run.day === day) return this.watchdog(run);
-    if (hour < this.settings().hour) return 'idle';
-    return this.guarded(day);
+    // A rescore or manual run earlier in the day must not use up the scheduled run.
+    if (hour >= this.settings().hour && !(run && run.day === day && isDaily(run))) return this.guarded(day, 'daily');
+    if (!run || run.day !== day) return 'idle';
+    if (run.nextTry && this.env.now() >= run.nextTry) return this.guarded(day, 'retry');
+    return this.watchdog(run);
   }
-  private guarded(day: string) {
+  private guarded(day: string, how?: 'daily' | 'retry') {
     return String(this.leased(() => {
-      try { return this.advance(); } catch (e) {
+      try { return this.advance(how); } catch (e) {
         const r = this.env.get<Run>('run');
-        if (r && r.day === day) { r.crashes = (r.crashes || 0) + 1; if (r.crashes >= 3) { r.phase = 'done'; r.notified = true; } this.env.set('run', r); }
+        if (r && r.day === day) { r.crashes = (r.crashes || 0) + 1; r.crash = clean((e as Error).message, 200); if (r.crashes >= 3) { r.phase = 'done'; r.notified = true; r.nextTry = undefined; } this.env.set('run', r); this.log(r); }
         this.alert('crash', 'daily run failed', ['The run hit an error: ' + clean((e as Error).message, 300), 'It retries on the next 15-minute check, up to three times.']);
         throw e;
       }
@@ -297,23 +365,39 @@ export class Kit {
     const off = rest.length ? (Math.floor(this.env.now() / DAY) * Math.max(1, rules.boardsPerDay)) % rest.length : 0;
     const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b) => fit(b) - fit(a)).slice(0, rules.boardsPerDay);
     const boards = rules.boards.concat(hot, rot).filter((b) => !rules.excludeCompanies.some((c) => has(b.company, c)));
-    return { day: this.today().day, started: this.env.now(), phase: 'alerts', boards: preview ? boards.slice(0, 6) : boards, cursor: 0, calls: 0, v,
+    const day = this.today().day, prev = this.env.get<Run>('run'), h = (this.env.get<any[]>('history') || []).find((x) => x.day === day);
+    return { daily: !!prev && prev.day === day && isDaily(prev), base: h && { scored: h.scored, picked: h.picked, usd: h.usd },
+      day, started: this.env.now(), phase: 'alerts', boards: preview ? boards.slice(0, 6) : boards, cursor: 0, calls: 0, v,
       stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 }, errors: bad ? ['Settings tab edits not applied: ' + bad] : [], preview, filtered: {} };
   }
 
-  private advance(): string {
+  private advance(how?: 'daily' | 'retry' | 'manual'): string {
     const t0 = this.env.now(), s = this.settings(), day = this.today().day;
     let run = this.env.get<Run>('run');
-    if (run && run.day === day && run.phase === 'done') return 'idle';
-    if (!run || run.day !== day) { run = this.newRun(); this.env.set('run', run); }
+    const fresh = !run || run.day !== day || how === 'manual' || (how === 'daily' && !isDaily(run));
+    if (fresh) {
+      run = this.newRun();
+      if (how === 'manual') run.manual = true;
+      // A manual run counts as the scheduled one only once the scheduled hour has come.
+      if (how !== 'manual' || this.today().hour >= s.hour) run.daily = true;
+      this.env.set('run', run);
+    } else if (how === 'retry') {
+      const l = this.ledger(); l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
+      Object.assign(run!, { phase: 'score', retry: (run!.retry || 0) + 1, probe: true, modelError: undefined, cap: undefined, nextTry: undefined, doneAt: undefined });
+      this.env.set('run', run);
+    } else if (run!.phase === 'done') return 'idle';
+    if (!run) return 'idle';
+    this.log(run); this.checkIn();
     const rules = (this.rulesLog().find((r) => r.v === run!.v) || this.rules()).rules;
     this.prepare(rules);
     const jobs = this.env.loadJobs();
+    if (how === 'retry') for (const r of jobs) if (r.parked === day) { delete r.parked; r.dirty = true; }
+    delete run.crash;
     const save = () => { this.env.saveJobs(jobs.filter((j) => j.dirty).map((j) => { delete j.dirty; return j; })); this.env.set('run', run); };
     const timeLeft = () => this.env.now() - t0 < SLICE && !this.stopped();
     this.work(run, rules, s, jobs, save, timeLeft);
     if (this.stopped()) { save(); return 'stopped'; }
-    if (run.phase !== 'done') { save(); return 'checkpoint'; }
+    if (run.phase !== 'done') { save(); this.log(run); return 'checkpoint'; }
     this.finish(run, s, jobs, save, rules);
     return 'done';
   }
@@ -479,7 +563,7 @@ export class Kit {
     while (timeLeft()) {
       const l = this.ledger();
       if (run.stats.scored >= limit) break;
-      let batch = queue().slice(0, Math.min(BATCH, limit - run.stats.scored));
+      let batch = queue().slice(0, Math.min(run.probe ? 1 : BATCH, limit - run.stats.scored));
       if (!batch.length) break;
       if (l.tripped) { run.modelError = l.tripped; break; }
       // Fetch full descriptions only for jobs about to be scored, then recheck hard rules.
@@ -531,6 +615,7 @@ export class Kit {
         if (r.state === 'queued' && (r.tries || 0) > 2) { r.tries = 0; r.parked = run.day; } // 1 try + 2 retries
         settle(l, c.cost, actual); run.stats.usd += actual;
       });
+      if (okCount) run.probe = false;
       record(l, okCount > 0, trip); // one strike per parallel batch
       this.env.set('ledger', l); save();
       if (l.tripped) { run.modelError = l.tripped; break; }
@@ -563,6 +648,7 @@ export class Kit {
   private finish(run: Run, s: Settings, jobs: Rec[], save: () => void, rules: Rules) {
     const b = this.brief(run, s, jobs, rules);
     const st = this.env.get<AppState>('apps'), prev = run.rescore ? this.env.get<Briefing>('briefing') : null;
+    const news = st?.notes || [];
     const notes = (prev && prev.day === run.day ? prev.applications || [] : []).concat(st?.notes || []);
     if (notes.length) b.applications = notes;
     const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
@@ -578,7 +664,8 @@ export class Kit {
     for (const r of picked) { const bd = this.dir.find((x) => x.company === r.job.company && x.kind === r.job.source); if (bd && watch.indexOf(bd.kind + ':' + bd.slug) < 0) watch.push(bd.kind + ':' + bd.slug); }
     this.env.set('watch', watch);
 
-    const hist = (this.env.get<any[]>('history') || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: b.stats.scored, picked: b.picked.length, usd: b.stats.usd, cap: b.cap, queued: b.stats.queued }).slice(-30);
+    run.shown = (run.shown || 0) + b.picked.length;
+    const hist = (this.env.get<any[]>('history') || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: (run.base?.scored || 0) + b.stats.scored, picked: (run.base?.picked || 0) + run.shown, usd: +((run.base?.usd || 0) + b.stats.usd).toFixed(4), cap: b.cap, queued: b.stats.queued }).slice(-30);
     this.env.set('history', hist);
     if (hist.length % 7 === 0) {
       const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY && (r.state === 'expired' || (r.state === 'scored' && !r.tier)));
@@ -586,15 +673,23 @@ export class Kit {
         capDays: wk.filter((h) => h.cap).length, unscoredOnCapDays: wk.reduce((a, h) => a + (h.cap ? h.queued : 0), 0),
         sample: sample.filter((_, i) => i % Math.max(1, Math.floor(sample.length / 5)) === 0).slice(0, 5).map(item) };
     }
-    this.env.set('briefing', b);
-    if (st && st.notes.length) this.env.set('apps', { ...st, notes: [] });
+    run.nextTry = run.modelError && b.stats.queued && (run.retry || 0) < (RETRIES[run.modelError] || 0) ? this.env.now() + 60 * MIN : undefined;
     run.doneAt = this.env.now();
+    this.env.set('run', run);
+    b.next = this.nextRun();
+    if (run.modelError) b.modelError = this.problem(run);
+    // A later run on the same day adds to the briefing an agent may not have read yet.
+    const before = run.rescore && !run.retry ? null : this.env.get<Briefing>('briefing');
+    this.env.set('briefing', before && before.day === run.day ? { ...b, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b.picked), applications: (before.applications || []).concat(news) } : b);
+    if (st && st.notes.length) this.env.set('apps', { ...st, notes: [] });
     const wait = s.agentSync && s.notify === 'email' && b.picked.length > 0;
     run.notified = !wait;
-    save();
-    if (b.modelError) this.alert('model', 'scoring stopped', [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [] });
+    save(); this.log(run);
+    if (b.modelError) this.alert('model', `scoring paused, ${PAUSED[run.modelError!] || 'model error'}`, [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [] });
     if (b.errors.length) this.alert('source', 'some sources failed', b.errors.concat('Results below are partial.'), wait || s.notify === 'none' ? b : undefined);
-    if (!wait && s.notify === 'email' && (b.picked.length || b.applications || (b.cap && b.unscored.length))) this.env.send(renderBriefing(b));
+    // Every run reports back, even when it finds nothing. Repeated retries stay quiet.
+    const quiet = run.retry ? !b.picked.length : !!(b.modelError || b.errors.length) && !b.picked.length && !b.applications && !(b.cap && b.unscored.length);
+    if (!wait && s.notify === 'email' && !quiet) this.env.send(renderBriefing(b));
   }
 
   /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
@@ -610,6 +705,18 @@ export class Kit {
       return b;
     });
     if (out === 'busy') throw new Error('A run is in progress. Try again in a few minutes.');
+    return out;
+  }
+  /** Starts a full run now, continues one in progress, or retries one whose scoring paused. */
+  runNow(): string {
+    if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
+    if (!this.rules().v) throw new Error('Save your preferences first');
+    if (!this.env.get('apiKey')) throw new Error('Save an API key first');
+    const day = this.today().day, run = this.env.get<Run>('run');
+    const paused = !!run && run.day === day && run.phase === 'done' && !!run.modelError && run.stats.queued > 0;
+    const out = this.leased(() => this.advance(active(run, day) ? undefined : paused ? 'retry' : 'manual'));
+    if (out === 'busy') throw new Error('A run is in progress. Watch its progress under Status.');
+    this.checkIn();
     return out;
   }
   /** Requeues recent jobs that were never shown, or shown only in shadow mode, and runs again within caps. */
@@ -667,7 +774,7 @@ export class Kit {
         const seen = this.env.get<number>('checkIn');
         return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, trackApplications: this.tracking(), hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
           lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
-          spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps() };
+          spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps(), next: this.nextRun(), problem: this.problem(run) || undefined };
       }
       case 'briefing': {
         const b = this.env.get<Briefing>('briefing');

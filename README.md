@@ -4,10 +4,14 @@ Daily job discovery and scoring in your own Google account. See `INSTALL.md`.
 
 - `src/` shared TypeScript core, Apps Script adapter (`gas.ts`, `page.ts`) and CLI
 - `dist/` prebuilt Apps Script bundle and CLI
+- `src/start.ts` first-run form, CV draft and key check; `src/push.ts` `update-script` and `make-template`
 - `skills/`, `AGENTS.md` agent instructions
 
 Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`.
 Add a model provider by implementing `Provider` in `src/model.ts`.
+
+## Releasing
+Bump `version` in `package.json`, run `npm test`, merge, then run `make-template` so new copies get it. `update-script` refuses to replace a newer version with an older one. Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
 
 ## Privacy
 This repo holds code only. The CLI keeps personal files outside the checkout: `/cursor/stores/self/job-kit-data` in Grok Build, `~/.job-kit` elsewhere, or `JOBKIT_DATA`. `node dist/jobkit.mjs data` prints the path. `.gitignore` is only a backup, so never commit personal data or put it in PRs or issues.
@@ -19,6 +23,12 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Users: `strongScore`, `okayScore`, `scoringNotes`, `maxStrong`, `minBriefing`, `maxWorthALook`, `maxPerCompany`, `languages`, `locationAliases` (`alias=place`) and `seniorityWords` (`word=level`) in their rules.
 - Maintainers: edit `defaults.json` on `main`. Installs read it once a day as data. `boards` replaces the built-in directory; the other lists add to built-in ones. Invalid files are ignored. Users opt out with `"sharedDefaults": false` in settings.
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
+
+## Run status
+- The **Status** section of the settings page, the **Run log** tab and the `_run` row show what is happening now, the next run, the last run and anything that needs attention. The log keeps the last 30 runs.
+- The daily run starts within 15 minutes of the scheduled hour. A rescore or **Run now** before that hour does not replace it. **Run now** after that hour counts as the day's run.
+- Each run sends an email, even when it finds nothing, with the time of the next run.
+- If scoring pauses because of missing credit, a rejected key or an API outage, the kit tries one job an hour later and carries on if that works. Credit and key problems are retried up to 16 times a day, outages up to 3. Jobs keep waiting for the next daily run after that.
 
 ## Scoring
 In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.

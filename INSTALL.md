@@ -1,11 +1,52 @@
-# Install Job kit on a Mac
+# Install Job kit
 
-You need a Gmail account and a Grok API key. Nothing is installed on your Mac.
+You need a Gmail account, ideally the one that receives your LinkedIn job alerts, and a Grok API key. Nothing is installed on your computer.
 
 ## 1. Get a Grok key
 In the [Grok console](https://console.x.ai), create a separate team, add a small prepaid balance (about $10), leave auto top-up off and keep invoiced billing at $0. Create an API key there.
 
-## 2. Create the script
+## 2. Copy the spreadsheet
+1. Open the copy link you were given and click **Make a copy**. It includes the script, which runs only in your account. No link yet? See [Maintainers](#maintainers-make-the-copy-link), or install by hand below.
+2. In your copy, wait a few seconds for the **Job kit** menu, then choose **Job kit > Open Job kit**.
+3. Approve access. If Google warns the app is unverified, choose **Advanced**, then continue. Open the menu again.
+
+Signed in to several Google accounts? Use a private window with only this one, or permissions may fail.
+
+## 3. Fill in the form
+1. Paste your key. The kit checks it with Grok before saving.
+2. Paste your CV and click **Draft from my CV**, or type your preferences. Check every field. The CV goes to Grok once and is not kept in the spreadsheet.
+3. Pick the hour, click **Save and preview**, then **Start daily runs**.
+
+Shadow mode starts on. The kit writes nothing to a tracker until you turn it off under all settings. Keep the spreadsheet private: it holds your profile and job history.
+
+## Everyday use
+Open the settings page from the **Job kit** menu, or from your web app bookmark if you installed by hand.
+- **See what is happening:** **Status** at the top shows the last run, any problem and the next run. **Run now** starts one straight away. The spreadsheet's **Run log** tab keeps the history.
+- **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. In a copied install, that is the tab in your copy. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
+- **Track applications from email:** set **Track applications from email** near the bottom of the Settings tab to `yes`. From then on, each daily run reads new application confirmation emails in the kit's Gmail and marks those roles Applied in your tracker. Unclear ones appear in your briefing. Try it in shadow mode first, where it only reports. Anyone who can edit that spreadsheet can flip this switch, but tracker writes still need shadow mode off on the settings page.
+- **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
+- **Stop and resume:** click **Stop everything** on the settings page. **Resume** restarts the schedule. The **Kit status** row at the bottom of the Settings tab shows whether the kit is live and when it last checked in.
+- **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.
+- **Upgrade:** see below. Your data stays.
+- **Remove:** stop the kit, then delete its spreadsheet (and the script project, if you installed it by hand).
+
+## Upgrade
+- **With Node 20+ (Mac or Linux):** in an up-to-date checkout of this repo, run `node dist/jobkit.mjs update-script <script link>` to see the plan, then again with `--confirmed`. The link is the address of the script editor. The first time, turn on the [Apps Script API](https://script.google.com/home/usersettings) and sign in when the browser opens. It saves a backup, replaces the code and updates your web app if you have exactly one. It uses Google's `clasp`, which keeps a Google sign-in in `~/.clasprc.json`. Run `npx @google/clasp@3.4.1 logout` to remove it.
+- **By hand:** replace `Code.gs` in the script editor with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save. If you use a web app, also choose **Deploy > Manage deployments > Edit > New version** for each.
+
+Get `Code.gs` and `appsscript.json` from the same place. A copied spreadsheet uses `appsscript.sheet.json`, which has one extra permission for showing the settings window.
+
+## Connect your agent (optional)
+Without this step the briefing arrives by email.
+1. Add a second deployment: **Deploy > New deployment > Web app**, **Execute as: Me**, **Who has access: Anyone**. It only answers requests carrying your secret token.
+2. Click **Create sync token** on the settings page.
+3. In your agent's secret settings, save that token as `JOBKIT_TOKEN` and the second URL as `JOBKIT_URL`. Never paste either into chat.
+4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your scheduled hour.
+
+
+## Install by hand
+Use this if you don't have a copy link, or want the settings page as a web app.
+
 1. Sign in to the Gmail account that receives your LinkedIn job alerts. A private browser window avoids Google's multi-account errors.
 2. Open [script.google.com](https://script.google.com) and click **New project**. Name it `Job kit`.
 3. Replace everything in `Code.gs` with the kit's code. Copy it by running this in Terminal, then paste with Cmd+V:
@@ -15,31 +56,11 @@ In the [Grok console](https://console.x.ai), create a separate team, add a small
 
 Prefer the browser? Open [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) or [appsscript.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.json), press Cmd+A, then Cmd+C.
 
-## 3. Open your settings page
-Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Only myself**, then **Deploy** and approve access. If Google warns the app is unverified, choose **Advanced**, then **Go to Job kit**. This is your own private script. Open the web app URL and bookmark it.
+
+Then open your settings page. Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Only myself**, then **Deploy** and approve access. If Google warns the app is unverified, choose **Advanced**, then **Go to Job kit**. This is your own private script. Open the web app URL and bookmark it.
 
 If the page reports a missing permission, go back to the editor, choose `setup`, click **Run**, approve, and reload the page.
 
-## 4. Try it
-On the settings page, save your key, paste the config your agent prepared (or a copy of `config.example.json` kept outside this folder), check the schedule and save it, then click **Preview**, then **Send test email**, then **Go live**.
 
-Shadow mode starts on. The kit reads your tracker to hide known roles and writes nothing to it. Turn shadow mode off on the settings page when you trust the results.
-
-## 5. Connect your agent (optional)
-Without this step the briefing arrives by email.
-1. Add a second deployment: **Deploy > New deployment > Web app**, **Execute as: Me**, **Who has access: Anyone**. It only answers requests carrying your secret token.
-2. Click **Create sync token** on the settings page.
-3. In your agent's secret settings, save that token as `JOBKIT_TOKEN` and the second URL as `JOBKIT_URL`. Never paste either into chat.
-4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your scheduled hour.
-
-## Everyday use
-- **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
-- **Track applications from email:** set **Track applications from email** near the bottom of the Settings tab to `yes`. From then on, each daily run reads new application confirmation emails in the kit's Gmail and marks those roles Applied in your tracker. Unclear ones appear in your briefing. Try it in shadow mode first, where it only reports. Anyone who can edit that spreadsheet can flip this switch, but tracker writes still need shadow mode off on the settings page.
-- **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
-- **Stop and resume:** click **Stop everything** on the settings page. **Resume** restarts the schedule. The **Kit status** row at the bottom of the Settings tab shows whether the kit is live and when it last checked in.
-- **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.
-- **Upgrade:** paste the new `Code.gs` (step 2.3), then **Deploy > Manage deployments > Edit > New version** for each deployment. Your data stays.
-- **Remove:** stop the kit, delete the script project and the `Job kit (private settings)` sheet.
-
-## Why there is no installer
-The plan called for a local OAuth installer. That needs Node, a Google Cloud project and an OAuth client, and the Apps Script API cannot create triggers anyway. Pasting two files and using the settings page avoids all of that and leaves no Google credentials on your Mac.
+## Maintainers: make the copy link
+Run `node dist/jobkit.mjs make-template` once. It creates a clean spreadsheet with the script inside and prints a copy link. Open the template once so it writes its **Start here** page, then share it as **Anyone with the link, Viewer**. Never run the kit in the template or share your own kit's spreadsheet: copies carry everything in them. Run the command again after a release so new copies get the latest code. Existing copies update as above.
