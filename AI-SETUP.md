@@ -21,11 +21,13 @@ The script reads only the Gmail of the account that owns the sheet, so check thi
   - No alerts yet: ask them to open https://www.linkedin.com/jobs/jam/ and add a daily email alert for each job title and place. Carry on meanwhile. The kit also checks company job pages.
 
 ## STEP 2. MAKE THE FILE (skip this if you are reading this inside the user's own Job kit sheet)
-- The file starts as an Excel file: https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/template/Job%20kit.xlsx . With your Google Drive tools, put it in the user's Drive as a Google Sheet (converted, not kept as .xlsx) and name it "Job kit, " and their first name.
-- If you cannot do that, ask the user to download that file, open https://sheets.new , choose File > Import > Upload, pick the file, choose Replace spreadsheet, and send you the link.
+The file starts as an Excel file: https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/template/Job%20kit.xlsx . You make the Google Sheet from it. Do not hand this to the user unless both ways below fail.
+- You can create files in Drive and edit cells in a Google Sheet: upload the Excel file now as a Google Sheet, and fill it in at step 5.
+- You can create files in Drive but not edit cells: keep the Excel file, and do steps 3 and 4 first. At step 5, fill in column B of the Settings tab in the Excel file itself, change nothing else, and upload it as a Google Sheet already filled in.
+- Either way, the file must be converted to a Google Sheet, not kept as .xlsx. Name it "Job kit, " and their first name. Open it again to check that the tabs Settings, Applications, Manual review and Learning are there, and give the user the link.
+- You can do neither: ask the user to download that file, open https://sheets.new , choose File > Import > Upload, pick the file, choose Replace spreadsheet, and send you the link.
 - If they cannot download it, a blank Google Sheet works too: do step 6a and 6b first, and the script adds the tabs itself. Then carry on with step 3.
 - Do not share the sheet with anyone. It will hold their profile and job history.
-- Check that it has the tabs Settings, Applications, Manual review and Learning.
 
 ## STEP 3. DRAFT EVERYTHING, THEN CONFIRM ONCE
 Ask for their CV or LinkedIn summary, or find the CV in their Drive and ask if it is the right one. From it, draft:
@@ -46,7 +48,7 @@ Ask: "Do you already track your applications in a sheet?"
 - They want the kit's format, or theirs is an Excel file: put the link in Copy an old tracker and leave Tracker link blank. Every row and column is copied, and the old sheet stays as it is. Turn an Excel file into a Google Sheet first (File > Save as Google Sheets).
 
 ## STEP 5. WRITE THE SETTINGS
-Open the Settings tab. Column A is the setting, B the value, C the help, D a fixed key. Write column B only, as plain text, and find rows by name or key, because rows can move. Write Job titles last, because the kit starts using the sheet once they are there. Leave the ADVANCED rows alone unless asked.
+Open the Settings tab, in the Google Sheet or in the Excel file you have not uploaded yet. Column A is the setting, B the value, C the help, D a fixed key. Write column B only, as plain text, and find rows by name or key, because rows can move. Write Job titles last, because the kit starts using the sheet once they are there. Leave the ADVANCED rows alone unless asked.
 
 ## STEP 6. THE THREE THINGS ONLY THE USER CAN DO
 This takes about five minutes on a computer, once. Send the link to the sheet, then these, one at a time and in your own words:
@@ -75,7 +77,7 @@ When the key, the email and the timer pass, daily runs start by themselves and t
 - "Is it running?": read Kit status and Next step in Settings, and the Run log tab. Why a job was dropped is in the Jobs tab, under reason.
 - Adding or replacing an AI key, the AI mode (Save money, Balanced or Best quality), the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.
 
-## IF YOU CANNOT EDIT THE SHEET
+## IF YOU CANNOT EDIT THE SHEET OR THE EXCEL FILE
 Do steps 1, 3 and 4 in the chat, then print one block like this, with a line for each setting you have. The user pastes it on the Job kit page under "Use an AI chat to fill in or change settings".
 ```
 JOB KIT SETTINGS

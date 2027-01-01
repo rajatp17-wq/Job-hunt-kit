@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build 1743658
+// Job kit 0.3.0, build 3c0d8df
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -6276,7 +6276,7 @@ setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
   var chatPrompt = (url) => `Help me set up Job kit. Open this Google Sheet: ${url}
 Read the setup guide at ${RAW} and follow it step by step. If you cannot open the guide, ask me to paste it. If you cannot edit the sheet, give me the block to paste.`;
   var GUIDE = [
-    "Guide for AI (version 4)",
+    "Guide for AI (version 5)",
     "You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user's own account. Do everything you can yourself and ask the user only for what you cannot find or do.",
     "",
     "RULES",
@@ -6296,11 +6296,13 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
     "  - No alerts yet: ask them to open https://www.linkedin.com/jobs/jam/ and add a daily email alert for each job title and place. Carry on meanwhile. The kit also checks company job pages.",
     "",
     "STEP 2. MAKE THE FILE (skip this if you are reading this inside the user's own Job kit sheet)",
-    `- The file starts as an Excel file: ${XLSX} . With your Google Drive tools, put it in the user's Drive as a Google Sheet (converted, not kept as .xlsx) and name it "Job kit, " and their first name.`,
-    "- If you cannot do that, ask the user to download that file, open https://sheets.new , choose File > Import > Upload, pick the file, choose Replace spreadsheet, and send you the link.",
+    `The file starts as an Excel file: ${XLSX} . You make the Google Sheet from it. Do not hand this to the user unless both ways below fail.`,
+    "- You can create files in Drive and edit cells in a Google Sheet: upload the Excel file now as a Google Sheet, and fill it in at step 5.",
+    "- You can create files in Drive but not edit cells: keep the Excel file, and do steps 3 and 4 first. At step 5, fill in column B of the Settings tab in the Excel file itself, change nothing else, and upload it as a Google Sheet already filled in.",
+    '- Either way, the file must be converted to a Google Sheet, not kept as .xlsx. Name it "Job kit, " and their first name. Open it again to check that the tabs Settings, Applications, Manual review and Learning are there, and give the user the link.',
+    "- You can do neither: ask the user to download that file, open https://sheets.new , choose File > Import > Upload, pick the file, choose Replace spreadsheet, and send you the link.",
     "- If they cannot download it, a blank Google Sheet works too: do step 6a and 6b first, and the script adds the tabs itself. Then carry on with step 3.",
     "- Do not share the sheet with anyone. It will hold their profile and job history.",
-    "- Check that it has the tabs Settings, Applications, Manual review and Learning.",
     "",
     "STEP 3. DRAFT EVERYTHING, THEN CONFIRM ONCE",
     "Ask for their CV or LinkedIn summary, or find the CV in their Drive and ask if it is the right one. From it, draft:",
@@ -6321,7 +6323,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
     "- They want the kit's format, or theirs is an Excel file: put the link in Copy an old tracker and leave Tracker link blank. Every row and column is copied, and the old sheet stays as it is. Turn an Excel file into a Google Sheet first (File > Save as Google Sheets).",
     "",
     "STEP 5. WRITE THE SETTINGS",
-    "Open the Settings tab. Column A is the setting, B the value, C the help, D a fixed key. Write column B only, as plain text, and find rows by name or key, because rows can move. Write Job titles last, because the kit starts using the sheet once they are there. Leave the ADVANCED rows alone unless asked.",
+    "Open the Settings tab, in the Google Sheet or in the Excel file you have not uploaded yet. Column A is the setting, B the value, C the help, D a fixed key. Write column B only, as plain text, and find rows by name or key, because rows can move. Write Job titles last, because the kit starts using the sheet once they are there. Leave the ADVANCED rows alone unless asked.",
     "",
     "STEP 6. THE THREE THINGS ONLY THE USER CAN DO",
     "This takes about five minutes on a computer, once. Send the link to the sheet, then these, one at a time and in your own words:",
@@ -6350,7 +6352,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
     '- "Is it running?": read Kit status and Next step in Settings, and the Run log tab. Why a job was dropped is in the Jobs tab, under reason.',
     "- Adding or replacing an AI key, the AI mode (Save money, Balanced or Best quality), the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.",
     "",
-    "IF YOU CANNOT EDIT THE SHEET",
+    "IF YOU CANNOT EDIT THE SHEET OR THE EXCEL FILE",
     'Do steps 1, 3 and 4 in the chat, then print one block like this, with a line for each setting you have. The user pastes it on the Job kit page under "Use an AI chat to fill in or change settings".',
     "JOB KIT SETTINGS",
     "Job titles: product manager, product lead",
@@ -6828,7 +6830,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "1743658");
+    env.set("timerFor", "3c0d8df");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6906,7 +6908,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "1743658") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "3c0d8df") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
@@ -6929,7 +6931,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "1743658",
+        build: "3c0d8df",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),
