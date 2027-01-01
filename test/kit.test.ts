@@ -22,6 +22,8 @@ import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
 import { COLUMNS, guessMap, Tracker } from '../src/tracker';
 import feeds from './fixtures/feeds.json';
 import apps from './fixtures/applications.json';
+import { draftRequest, formToRules, keyVerdict, parseDraft } from '../src/start';
+import { kitVersion, scriptId, template, updateScript } from '../src/push';
 import { appliedQuery, parseApplied, plan, verified, type Applied, type Row } from '../src/applied';
 
 const fx = (f: string) => readFileSync('test/fixtures/' + f, 'utf8');
@@ -275,6 +277,94 @@ test('apps script bundle against stubbed services', () => {
   assert.equal(post({ action: 'briefing', token }).ok.applications[0].result, 'added');
   assert.equal(trk.d.length, before + 1);
   const copy = books.book1.getSheets()[1]; assert.match(copy.getName(), /^Backup before email tracking/); assert.equal(copy.d.length, before);
+});
+
+test('apps script inside a copied spreadsheet: menu, first-run form, no second sheet', () => {
+  const store: Record<string, string> = {}, menus: string[] = [], triggers: any[] = [], urls: string[] = [];
+  let status = 200, dialog = '', grok = '{}';
+  const mk = (name: string) => {
+    const d: any[][] = [];
+    const range = (r: any, c = 1, nr = 1, nc = 1): any => { const o: any = { setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues: (v: any[][]) => { v.forEach((row, i) => { d[r - 1 + i] = [...row]; }); return o; },
+      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => d[r - 1 + i]?.[c - 1 + j] ?? '')) }; o.getDisplayValues = o.getValues;
+      for (const k of ['setWrap', 'setFontWeight', 'setFontSize', 'setFontColor', 'setNumberFormat', 'insertCheckboxes']) o[k] = () => o; return o; };
+    const s: any = { d, hidden: false, getName: () => name, setName: (n: string) => { name = n; return s; }, hideSheet: () => { s.hidden = true; }, getLastRow: () => d.length, getLastColumn: () => Math.max(0, ...d.map((r) => r.length)),
+      getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {}, setColumnWidth: () => s, getSheetId: () => 7, getRange: range, getDataRange: () => range(1, 1, d.length, s.getLastColumn()) };
+    return s;
+  };
+  const sheets = [mk('Sheet1')], tab = (n: string) => sheets.find((s) => s.getName() === n);
+  const ss = { getId: () => 'copy', getSheets: () => sheets, getSheetByName: tab, insertSheet: (n: string) => { const s = mk(n); sheets.push(s); return s; } };
+  const menu: any = { addItem: (_: string, f: string) => { menus.push(f); return menu; }, addToUi() {} };
+  const html: any = (h: string) => { const o: any = { h, setTitle: () => o, setWidth: () => o, setHeight: () => o }; return o; };
+  const ctx: any = {
+    PropertiesService: { getUserProperties: () => ({ getProperty: (k: string) => store[k] ?? null, setProperty: (k: string, v: string) => { store[k] = v; }, deleteProperty: (k: string) => { delete store[k]; } }) },
+    LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    SpreadsheetApp: { flush() {}, getActiveSpreadsheet: () => ss, openById: () => ss, create: () => assert.fail('must not create a second spreadsheet'), getUi: () => ({ createMenu: () => menu, showModalDialog: (o: any) => { dialog = o.h; } }) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'new@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'new@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
+    Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 16).replace(/[T:]/g, ' '), sleep() {} },
+    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({}) }) }) }) },
+    UrlFetchApp: { fetchAll: (r: any[]) => r.map((q) => { urls.push(q.url); return { getResponseCode: () => status, getContentText: () => grok }; }) },
+    HtmlService: { createHtmlOutput: html },
+  };
+  vm.createContext(ctx); vm.runInContext(fx('../../dist/Code.gs'), ctx);
+  ctx.onOpen();
+  assert.deepEqual(menus, ['openKit']); assert.equal(sheets[0].getName(), 'Start here'); assert.equal(Object.keys(store).length, 0);
+  const welcome = JSON.stringify(sheets[0].d); ctx.onOpen(); assert.equal(JSON.stringify(sheets[0].d), welcome);
+  ctx.openKit(); assert.match(dialog, /Get started/);
+  let st = ctx.api('state'); assert.equal(st.started, false); assert.equal(store.settingsSheet, 'copy'); assert.equal(tab('State')!.hidden, true);
+  status = 401; grok = '{"error":"bad"}';
+  assert.throws(() => ctx.api('saveKey', { key: 'k'.repeat(30) }), /rejected this key/); assert.equal(store.apiKey, undefined);
+  status = 200; grok = '{"api_key_blocked":false,"api_key_disabled":false,"team_blocked":false}';
+  assert.equal(ctx.api('saveKey', { key: 'k'.repeat(30) }), 'Key checked and saved'); assert.match(urls[urls.length - 1], /\/v1\/api-key$/);
+  grok = reply(0).body.replace(/"text":"(?:[^"\\]|\\.)*"/, '"text":' + JSON.stringify(JSON.stringify({ profile: 'PM, 9 years.', titles: ['product manager'], seniority: ['senior'], locations: ['Lisbon'], languages: [], guidance: '' })));
+  const d = ctx.api('draft', { cv: 'Product manager. '.repeat(30) }); assert.equal(d.titles, 'product manager');
+  const spent = JSON.parse(store.ledger); assert.equal(spent.calls, 1); assert.ok(spent.usd > 0 && spent.usd < 0.01);
+  assert.throws(() => ctx.api('saveForm', { form: { titles: '' }, hour: 8, timeZone: 'Europe/Lisbon' }), /Add at least one job title/);
+  assert.throws(() => ctx.api('saveForm', { form: { ...d, seniority: 'wizard' }, hour: 8, timeZone: 'Europe/Lisbon' }), /Levels must be one of/);
+  ctx.api('saveForm', { form: { ...d, workAuth: 'Portugal', minPay: '90000 EUR per year' }, hour: 7, timeZone: 'Europe/Lisbon' });
+  st = ctx.api('state'); assert.equal(st.settings.hour, 7); assert.equal(st.form.minPay, '90000 EUR per year'); assert.equal(st.rules.workAuth[0], 'Portugal');
+  assert.ok(tab('Settings')); ctx.api('goLive'); assert.equal(triggers.length, 1); assert.equal(ctx.api('state').started, true);
+});
+
+test('first-run form, draft and key check', () => {
+  assert.deepEqual(formToRules({ titles: 'a, b', workAuth: '', languages: '' }), { titles: ['a', 'b'], workAuth: null, languages: [] });
+  assert.throws(() => formToRules({ titles: 'a', minPay: 'lots' }), /Minimum pay: use a format/);
+  assert.throws(() => draftRequest('k', 'short'), /Paste more/); assert.throws(() => draftRequest('k', 'x'.repeat(20001)), /too long/);
+  const { req, cost } = draftRequest('k', 'x'.repeat(20000)); assert.ok(cost < 0.03); assert.equal(JSON.parse(req.body!).store, false);
+  assert.equal(parseDraft('{"titles":["a, b"],"profile":1}').titles, 'a b');
+  assert.match(keyVerdict({ status: 0, body: '' }), /could not be reached/); assert.match(keyVerdict({ status: 200, body: '{"team_blocked":true}' }), /blocked its team/);
+  assert.throws(() => keyVerdict({ status: 200, body: '{"api_key_disabled":true}' }), /turned off/);
+});
+
+test('update-script and make-template', () => {
+  const t = mkdtempSync(join(tmpdir(), 'jk-')), dist = join(process.cwd(), 'dist'), id = 'A'.repeat(57), calls: string[][] = [];
+  let code = 'var Kit = 1;', apps: any[] = [{ deploymentId: 'head' }, { deploymentId: 'd1', versionNumber: 3 }], access = 'MYSELF', signed = true, pushed: any = null;
+  const run = (args: string[], cwd: string) => {
+    calls.push(args);
+    if (args[0] === 'show-authorized-user') return JSON.stringify({ loggedIn: signed });
+    if (args[0] === 'pull') { writeFileSync(join(cwd, 'Code.js'), code); const m = JSON.parse(readFileSync(join(dist, 'appsscript.json'), 'utf8')); m.webapp.access = access; writeFileSync(join(cwd, 'appsscript.json'), JSON.stringify(m)); }
+    if (args[0] === 'push') pushed = { code: readFileSync(join(cwd, 'Code.js'), 'utf8'), m: JSON.parse(readFileSync(join(cwd, 'appsscript.json'), 'utf8')), id: JSON.parse(readFileSync(join(cwd, '.clasp.json'), 'utf8')).scriptId };
+    if (args[0] === 'list-deployments') return JSON.stringify(apps);
+    if (args[0] === 'create-version') return '{"versionNumber":4}';
+    if (args[0] === 'create-script') return JSON.stringify({ scriptId: id, parentId: 'sheet1' });
+    return '';
+  };
+  const did = (c: string) => calls.filter((a) => a[0] === c).length;
+  let n = 0; const o = (confirmed = true) => ({ confirmed, data: t, dist, run, stamp: 's' + n++ });
+  try {
+    assert.equal(scriptId(`https://script.google.com/d/${id}/edit?usp=sharing`), id); assert.throws(() => scriptId('https://example.com'), /script link/);
+    assert.throws(() => updateScript(undefined, o()), /first time/);
+    assert.equal(updateScript(id, o(false)).changed, false); assert.equal(did('push'), 0);
+    code = 'function other() {}'; assert.throws(() => updateScript(id, o()), /not a Job kit/);
+    code = '// Job kit 99.0.0\nvar Kit = 1;'; assert.throws(() => updateScript(id, o()), /newer than this copy/); assert.equal(did('push'), 0);
+    code = 'var Kit = 1;';
+    const r = updateScript(id, o()); assert.equal(r.changed, true); assert.equal(pushed.id, id); assert.ok(kitVersion(pushed.code)); assert.equal(r.newPermissions, undefined);
+    assert.deepEqual(calls.find((a) => a[0] === 'update-deployment')!.slice(1, 3), ['-V', '4']); assert.ok(existsSync(join(r.backup, 'Code.js')));
+    apps.push({ deploymentId: 'd2', versionNumber: 3 }); access = 'ANYONE_ANONYMOUS';
+    assert.match((updateScript(undefined, o()).next as string[])[0], /several web apps/); assert.equal(did('update-deployment'), 1); assert.equal(pushed.m.webapp.access, 'ANYONE_ANONYMOUS');
+    signed = false; const m = template({ data: t, dist, run }); assert.equal(did('login'), 1);
+    assert.match(m.copyLink, /sheet1\/copy$/); assert.ok(pushed.m.oauthScopes.some((s: string) => s.endsWith('container.ui')));
+    template({ data: t, dist, run }); assert.equal(did('create-script'), 1);
+  } finally { rmSync(t, { recursive: true }); }
 });
 
 test('data dir stays outside the repo', () => {

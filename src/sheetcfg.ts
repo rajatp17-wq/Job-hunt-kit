@@ -67,7 +67,7 @@ export function show(k: K, r: Rules): string {
   return String(v);
 }
 
-function read(k: K, s: string): unknown {
+export function readField(k: K, s: string): unknown {
   const d = DEFAULT_RULES[k], low = s.toLowerCase();
   if (TEXT.indexOf(k) >= 0) return s;
   if (k === 'remote' || k === 'specialistGap' || k === 'languagePreference') return low;
@@ -105,9 +105,9 @@ function readSetting(k: SK, v: string): unknown {
   if (['low', 'medium', 'high', 'xhigh'].indexOf(low) < 0) throw new Error('use low, medium, high, xhigh or blank');
   return low;
 }
-const label = (k: K) => FIELDS.find((f) => f[0] === k)![1];
+export const label = (k: K) => FIELDS.find((f) => f[0] === k)![1];
 const settingLabel = (k: SK) => SETTING_FIELDS.find((f) => f[0] === k)![1];
-const named = (msg: string) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, 'g'), n), msg.replace(/^Invalid config: /, ''));
+export const named = (msg: string) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, 'g'), n), msg.replace(/^Invalid config: /, ''));
 const cells = (rows: string[][]) => { const o: Record<string, { i: number; v: string }> = {}; rows.forEach((r, i) => { if (r[3]) o[r[3]] = { i, v: tidy(r[1]) }; }); return o; };
 export const wantsRescore = (rows: string[][]) => /^(true|yes)$/i.test(cells(rows)._rescore?.v || '');
 export function clearRescore(tab: SettingsTab, note = '') {
@@ -156,7 +156,7 @@ export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: 
         const now = tidy(show(k, cur.rules));
         if (c[k].v === now) continue;
         if (st.base && st.base[k] !== undefined && st.base[k] !== now) throw new Error(`${label(k)} was also changed elsewhere to "${clean(now, 80)}". Enter that value to accept it`);
-        try { patch[k] = read(k, c[k].v); } catch (e) { throw new Error(`${label(k)}: ${(e as Error).message}`); }
+        try { patch[k] = readField(k, c[k].v); } catch (e) { throw new Error(`${label(k)}: ${(e as Error).message}`); }
       }
       const sp: any = {};
       for (const [k] of SETTING_FIELDS) {

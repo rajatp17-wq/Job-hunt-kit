@@ -1,11 +1,13 @@
 import { parseRules, parseSettings, type Settings } from './config';
 import { Kit, type Env, type Rec } from './engine';
-import { parseCaps, PROVIDERS } from './model';
+import { parseCaps, PROVIDERS, reserve, settle } from './model';
 import { renderMail } from './render';
 import type { Email, Res } from './sources';
 import { escCell, safeUrl } from './text';
 import { COLUMNS, guessMap, STATUSES, type Grid } from './tracker';
 import { PAGE } from './page';
+import { show } from './sheetcfg';
+import { draftRequest, formToRules, keyRequest, keyVerdict, parseDraft, plainError, START } from './start';
 
 declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, UrlFetchApp: any, Gmail: any, MailApp: any,
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
@@ -15,11 +17,16 @@ const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history',
 const CHUNK = 40000;
 
 let book: any;
+/** The spreadsheet this script lives in, or null for a standalone script. */
+function host() { try { return SpreadsheetApp.getActiveSpreadsheet() || null; } catch { return null; } }
 function sheet(name: string, head: string[]) {
   if (!book) {
     const id = props().getProperty('settingsSheet');
     if (id) book = SpreadsheetApp.openById(id);
-    else { book = SpreadsheetApp.create('Job kit (private settings)'); props().setProperty('settingsSheet', book.getId()); book.getSheets()[0].setName('State'); }
+    else if (host()) {
+      book = host(); props().setProperty('settingsSheet', book.getId());
+      if (!book.getSheetByName('State')) book.insertSheet('State').hideSheet();
+    } else { book = SpreadsheetApp.create('Job kit (private settings)'); props().setProperty('settingsSheet', book.getId()); book.getSheets()[0].setName('State'); }
   }
   let sh = book.getSheetByName(name);
   if (!sh) sh = book.insertSheet(name);
@@ -82,7 +89,8 @@ function body(part: any, out: { text: string; html: string }) {
   if (k) out[k] += Utilities.newBlob(Array.isArray(data) ? data : Utilities.base64DecodeWebSafe(data + '==='.slice((data.length + 3) % 4))).getDataAsString() + '\n';
 }
 
-const toReq = (r: any) => (r.method ? { url: r.url, method: r.method, headers: r.headers, payload: r.body, contentType: 'application/json', muteHttpExceptions: true, followRedirects: false } : { url: r.url, muteHttpExceptions: true });
+const toReq = (r: any) => (r.method ? { url: r.url, method: r.method, headers: r.headers, payload: r.body, contentType: 'application/json', muteHttpExceptions: true, followRedirects: false }
+  : r.headers ? { url: r.url, headers: r.headers, muteHttpExceptions: true, followRedirects: false } : { url: r.url, muteHttpExceptions: true });
 const toRes = (r: any): Res => ({ status: r.getResponseCode(), body: r.getContentText() });
 
 const env: Env = {
@@ -181,6 +189,26 @@ export function doGet() {
   return HtmlService.createHtmlOutput(PAGE).setTitle('Job kit settings');
 }
 
+const WELCOME = ['Job kit', 'Finds jobs daily, scores them against your profile and emails you the best ones.', '',
+  'To start, open the Job kit menu (right of Help) and choose Open Job kit.',
+  'Google asks for permission the first time. This copy of the script is yours and runs only in your account. If Google says it is not verified, choose Advanced, then continue. Then open the menu again.',
+  'You need a Grok API key with a little prepaid credit, from console.x.ai.', '', 'Keep this spreadsheet private. It will hold your profile and job history.'];
+/** Adds the menu when the script lives in a spreadsheet. Runs without permissions. */
+export function onOpen() {
+  const ss = host();
+  if (!ss) return;
+  SpreadsheetApp.getUi().createMenu('Job kit').addItem('Open Job kit', 'openKit').addToUi();
+  const all = ss.getSheets();
+  if (all.length !== 1 || all[0].getLastRow()) return;
+  all[0].setName('Start here').setColumnWidth(1, 640);
+  all[0].getRange(1, 1, WELCOME.length, 1).setValues(WELCOME.map((x) => [x])).setWrap(true);
+  all[0].getRange('A1').setFontWeight('bold').setFontSize(16);
+}
+export function openKit() {
+  guard();
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(PAGE).setWidth(780).setHeight(640), 'Job kit');
+}
+
 const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < b.length; i++) d |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i); return d === 0; };
 export function doPost(e: any) {
   let out: unknown;
@@ -213,15 +241,39 @@ const actions: Record<string, (a: any) => unknown> = {
     if (fresh) setup();
     kit.syncSettings(); kit.checkIn();
     const id = props().getProperty('settingsSheet'), tab = book && book.getSheetByName('Settings');
-    return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh,
+    return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh, started: !!env.get('liveAt'),
+      form: START.reduce((o: Record<string, string>, k) => { o[k] = kit.rules().v ? show(k, kit.rules().rules) : ''; return o; }, {}),
       dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '', settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : '' };
   },
   saveKey: (a) => {
     const k = String(a.key || '').trim();
     if (!/^[\x21-\x7e]{20,300}$/.test(k)) throw new Error('That does not look like an API key');
+    const verdict = keyVerdict(env.http([keyRequest(k)])[0]);
     env.set('apiKey', k);
     const l = kit.ledger(); l.tripped = ''; l.fails = 0; env.set('ledger', l);
-    return 'Key saved';
+    return verdict;
+  },
+  draft: (a) => {
+    const key = env.get<string>('apiKey'), p = PROVIDERS.grok;
+    if (!key) throw new Error('Save your Grok key first');
+    const { req, cost } = draftRequest(key, String(a.cv || ''));
+    const cap = mutex(() => { const l = kit.ledger(), c = reserve(l, kit.caps(), cost, 0, false); if (!c) env.set('ledger', l); return c; });
+    if (cap) throw new Error(`Spending cap reached (${cap}). Fill in the form yourself or raise the cap`);
+    const res = env.http([req])[0];
+    if (res.status !== 200) {
+      const why = p.classify(res);
+      throw new Error(why === 'auth' ? 'Grok rejected your key' : why === 'credit' ? 'Your Grok account is out of credit' : 'Grok did not answer. Try again, or fill in the form yourself');
+    }
+    const u = p.parse(res.body);
+    mutex(() => { const l = kit.ledger(); settle(l, cost, u.cost); env.set('ledger', l); });
+    try { return parseDraft(u.text); } catch { throw new Error('Could not read the draft. Try again, or fill in the form yourself'); }
+  },
+  saveForm: (a) => {
+    const s = parseSettings({ hour: a.hour, timeZone: a.timeZone }, kit.settings());
+    try { kit.setRules(formToRules(a.form)); } catch (e) { throw plainError(e); }
+    saveSettings(s);
+    kit.checkIn();
+    return 'Saved';
   },
   saveConfig: (a) => {
     const c = JSON.parse(a.json);

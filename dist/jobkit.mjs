@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // src/cli.ts
-import { execFileSync } from "node:child_process";
-import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { resolve as resolve2 } from "node:path";
 
@@ -1500,6 +1500,97 @@ var passes = (c, got, score, above) => !(score != null && above != null && score
 var filtered = (c, r) => !evaluate(c.job, r).ok;
 var evalRules = (s) => parseRules(s.rules);
 
+// src/push.ts
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+var CLASP = "@google/clasp@3.4.1";
+var clasp = (args, cwd, interactive) => {
+  try {
+    return execFileSync("npx", ["-y", CLASP, ...args], { cwd, encoding: "utf8", stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"] }) || "";
+  } catch (e) {
+    const out = `${e.stderr || ""}${e.stdout || ""}`;
+    if (/usersettings|Apps Script API/i.test(out)) throw new Error("Turn on the Apps Script API at https://script.google.com/home/usersettings, wait a minute and run this again");
+    throw new Error(`clasp ${args[0]} failed. ${out.replace(/^npm .*$/gm, "").trim().slice(0, 400) || e.message}`);
+  }
+};
+var json = (s) => {
+  const i = s.search(/[[{]/);
+  if (i < 0) throw new Error("Unexpected reply from clasp");
+  return JSON.parse(s.slice(i));
+};
+function scriptId(link) {
+  const m = link.match(/\/(?:d|projects)\/([-\w]{40,})/) || link.match(/^([-\w]{40,})$/);
+  if (!m) throw new Error("Pass the script link, like https://script.google.com/d/.../edit");
+  return m[1];
+}
+var kitVersion = (code) => code.match(/^\/\/ Job kit (\d+\.\d+\.\d+)/m)?.[1] || "";
+var newer = (a, b2) => {
+  const x = a.split(".").map(Number), y = b2.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+function login(run, cwd) {
+  if (!json(run(["show-authorized-user", "--json"], cwd)).loggedIn) run(["login"], cwd, true);
+}
+function stage(dir, dist, manifest, id) {
+  mkdirSync3(dir, { recursive: true });
+  copyFileSync(join3(dist, "Code.gs"), join3(dir, "Code.js"));
+  writeFileSync3(join3(dir, "appsscript.json"), JSON.stringify(manifest, null, 2));
+  writeFileSync3(join3(dir, ".clasp.json"), JSON.stringify({ scriptId: id, rootDir: "." }));
+}
+var manifestOf = (dist, sheet) => JSON.parse(readFileSync3(join3(dist, sheet ? "appsscript.sheet.json" : "appsscript.json"), "utf8"));
+function updateScript(link, o) {
+  const run = o.run || clasp, saved = join3(o.data, "script.json");
+  const id = link ? scriptId(link) : existsSync2(saved) ? JSON.parse(readFileSync3(saved, "utf8")).scriptId : "";
+  if (!id) throw new Error("Pass the script link the first time");
+  const backup = join3(o.data, "script-backups", o.stamp || (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
+  mkdirSync3(backup, { recursive: true });
+  writeFileSync3(join3(backup, ".clasp.json"), JSON.stringify({ scriptId: id, rootDir: "." }));
+  login(run, backup);
+  run(["pull"], backup);
+  const code = readdirSync(backup).filter((f) => /\.(js|gs)$/.test(f)).map((f) => readFileSync3(join3(backup, f), "utf8")).join("\n");
+  if (!/\bvar Kit = /.test(code)) throw new Error("That script is not a Job kit, so nothing was changed");
+  const from = kitVersion(code), to = kitVersion(readFileSync3(join3(o.dist, "Code.gs"), "utf8"));
+  if (from && newer(from, to)) throw new Error(`The script runs ${from}, which is newer than this copy (${to}). Get the latest code first`);
+  const live = JSON.parse(readFileSync3(join3(backup, "appsscript.json"), "utf8"));
+  const sheet = (live.oauthScopes || []).some((s) => s.endsWith("/script.container.ui"));
+  const manifest = { ...manifestOf(o.dist, sheet), timeZone: live.timeZone, ...live.webapp ? { webapp: live.webapp } : {} };
+  const scopes = manifest.oauthScopes.filter((s) => (live.oauthScopes || []).indexOf(s) < 0);
+  const apps = json(run(["list-deployments", "--json"], backup)).filter((d) => d.versionNumber);
+  const info = { from: from || "before 0.2.0", to, backup, webApps: apps.length, newPermissions: scopes.length ? scopes : void 0 };
+  if (!o.confirmed) return { ...info, changed: false, next: "Run again with --confirmed to update." };
+  const dir = join3(o.data, "script-stage");
+  stage(dir, o.dist, manifest, id);
+  run(["push", "--force"], dir);
+  writeFileSync3(saved, JSON.stringify({ scriptId: id }));
+  const next = [];
+  if (apps.length === 1) {
+    const v = json(run(["create-version", `Job kit ${to}`, "--json"], dir)).versionNumber;
+    run(["update-deployment", "-V", String(v), "-d", `Job kit ${to}`, apps[0].deploymentId], dir);
+  } else if (apps.length > 1) {
+    next.push("You have several web apps with different access. In the script, use Deploy > Manage deployments > Edit > New version for each.");
+  }
+  next.push(scopes.length ? "Open the kit and approve the new permissions, then press Go live. The schedule is paused until you do." : "Open the kit to check it loads. If it was live, press Go live once to refresh the schedule.");
+  next.push(`To undo: cd "${backup}" && npx ${CLASP} push --force`);
+  return { ...info, changed: true, next };
+}
+function template(o) {
+  const run = o.run || clasp, dir = join3(o.data, "template"), saved = join3(dir, "template.json");
+  mkdirSync3(dir, { recursive: true });
+  login(run, dir);
+  if (!existsSync2(saved)) {
+    const r = json(run(["create-script", "--type", "sheets", "--title", "Job kit", "--json"], dir));
+    if (!r.scriptId || !r.parentId) throw new Error("Google did not return the new spreadsheet");
+    writeFileSync3(saved, JSON.stringify({ scriptId: r.scriptId, sheetId: r.parentId }));
+  }
+  const t = JSON.parse(readFileSync3(saved, "utf8")), src = join3(dir, "src");
+  stage(src, o.dist, manifestOf(o.dist, true), t.scriptId);
+  run(["push", "--force"], src);
+  const url = `https://docs.google.com/spreadsheets/d/${t.sheetId}`;
+  return { template: url + "/edit", copyLink: url + "/copy", next: ["Open the template once so it writes its Start here page. Do not run Job kit in it.", "Share it as Anyone with the link, Viewer.", "Give people the copyLink."] };
+}
+
 // src/sources.ts
 var MAX_DESC = 9e3;
 var desc = (s) => s.replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n+/g, "\n").trim().slice(0, MAX_DESC);
@@ -1587,11 +1678,14 @@ var HELP = `jobkit <command>
   set-rules <version> <patch.json> --confirmed
   revert-rules --confirmed
   smoke [slug]               fetch one public board
+  update-script [link] [--confirmed]
+                             put this version's code into your Apps Script (shows the plan first)
+  make-template              maintainers: create or refresh the spreadsheet people copy
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
   compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
                              dry-run estimates cost; --run scores labeled postings and writes results beside the private data
-Needs JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
+Agent commands need JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
 async function sync(body) {
   const url = process.env.JOBKIT_URL || "", token = process.env.JOBKIT_TOKEN || "";
   if (!/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(url)) throw new Error("Set JOBKIT_URL to the Apps Script /exec URL");
@@ -1606,9 +1700,9 @@ async function sync(body) {
   if (d.error) throw new Error(d.error);
   return d.ok;
 }
-var json = (f) => {
+var json2 = (f) => {
   if (!f) throw new Error("Missing file");
-  return JSON.parse(readFileSync3(resolve2(dataDir(), f), "utf8"));
+  return JSON.parse(readFileSync4(resolve2(dataDir(), f), "utf8"));
 };
 async function runEval(a) {
   let offline = false, cfg = "", file = "";
@@ -1620,13 +1714,13 @@ async function runEval(a) {
   }
   const custom = !!file;
   file = file || fileURLToPath2(new URL("../eval/cases.json", import.meta.url));
-  if (!existsSync2(file)) throw new Error("Eval file not found: " + file);
+  if (!existsSync3(file)) throw new Error("Eval file not found: " + file);
   const key2 = (process.env.XAI_API_KEY || "").trim();
   if (!offline && !key2) throw new Error("Set XAI_API_KEY to run the eval live, or pass --offline to use the canned replies");
-  const set = JSON.parse(readFileSync3(file, "utf8"));
+  const set = JSON.parse(readFileSync4(file, "utf8"));
   let r;
   if (cfg) {
-    const f = privateFile(cfg), text = readFileSync3(f, "utf8");
+    const f = privateFile(cfg), text = readFileSync4(f, "utf8");
     if (/\.md$/i.test(f)) r = fromMarkdown(text);
     else {
       let c;
@@ -1682,13 +1776,14 @@ async function runEval(a) {
   return lines.join("\n") + `
 ${sum} (${PROMPT_VERSION}, ${offline ? "offline" : `${grok.model}, $${usd.toFixed(3)}`})`;
 }
+var DIST = fileURLToPath2(new URL(".", import.meta.url));
 async function main([cmd, ...a]) {
   const confirmed = a.includes("--confirmed");
   switch (cmd) {
     case "data":
       return dataDir();
     case "check": {
-      const c = json(a[0] || "config.json");
+      const c = json2(a[0] || "config.json");
       parseRules(c.rules || c);
       parseSettings(c.settings || {}, DEFAULT_SETTINGS);
       return { valid: true };
@@ -1716,9 +1811,13 @@ async function main([cmd, ...a]) {
     case "push-prefs":
       return prefs(dataDir(), sync).push(confirmed);
     case "set-rules":
-      return sync({ action: "set_rules", version: Number(a[0]), patch: json(a[1]), confirmed });
+      return sync({ action: "set_rules", version: Number(a[0]), patch: json2(a[1]), confirmed });
     case "revert-rules":
       return sync({ action: "revert_rules", confirmed });
+    case "update-script":
+      return updateScript(a.find((x) => !x.startsWith("--")), { confirmed, data: dataDir(), dist: DIST });
+    case "make-template":
+      return template({ data: dataDir(), dist: DIST });
     case "eval":
       return runEval(a);
     case "compare":
@@ -1726,7 +1825,7 @@ async function main([cmd, ...a]) {
     case "smoke": {
       const b2 = DIRECTORY.find((x) => x.slug === (a[0] || "xendit"));
       if (!b2) throw new Error("Unknown board");
-      const jobs = parseFeed(b2, execFileSync("curl", ["-fsSL", "-m", "30", feedUrl(b2)], { encoding: "utf8", maxBuffer: 64e6 }));
+      const jobs = parseFeed(b2, execFileSync2("curl", ["-fsSL", "-m", "30", feedUrl(b2)], { encoding: "utf8", maxBuffer: 64e6 }));
       if (!jobs.length) throw new Error("Board returned no jobs");
       return { board: b2.company, jobs: jobs.length, sample: { title: jobs[0].title, location: jobs[0].location, url: jobs[0].url } };
     }
