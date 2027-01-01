@@ -51,7 +51,7 @@ Open the Settings tab. Column A is the setting, B the value, C the help, D a fix
 Send the link to the file and this, in your own words:
 - In the sheet, choose Job kit > Open Job kit (right of Help) and approve access. If Google says the app is not verified, choose Advanced, then continue: the copy of the script is theirs and runs only in their account. Then open the menu again.
 - Get a Grok API key at https://console.x.ai: add about 10 US dollars of credit, leave auto top-up off, create a key. Paste it on the Job kit page, not in this chat. The page tests it by scoring a sample job.
-- A Claude, OpenAI or Gemini key works too, and a second key can be added later as a backup. Suggest Grok first: only Grok can search the web for the full posting behind a LinkedIn alert.
+- A Claude, OpenAI, Gemini or DeepSeek key works too, and so does any AI that accepts the OpenAI chat format (choose Other AI), and a second key can be added later as a backup. Suggest Grok first: only Grok can search the web for the full posting behind a LinkedIn alert.
 
 ## STEP 7. CHECK THAT IT WORKS
 The kit then tests six things by itself: the AI key, LinkedIn alerts, company pages, the tracker, a test email and the timer. This takes up to 10 minutes. Read these rows in the Settings tab:

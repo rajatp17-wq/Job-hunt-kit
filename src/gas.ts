@@ -1,7 +1,7 @@
 import { parseSettings, type Settings } from './config';
 import { CHECKS, Kit, type CheckId, type Env, type Rec, type ReviewTab } from './engine';
 import { LEARN_HEAD, learnRows, NOTHING_YET, REASONS, type LearnTab } from './learn';
-import { parseCaps, PROVIDERS } from './model';
+import { MODEL_CHOICES, parseCaps, per100, PROVIDERS } from './model';
 import { num, type TrackerMap } from './config';
 import type { Email, Res } from './sources';
 import { escCell, norm, safeUrl } from './text';
@@ -423,17 +423,18 @@ const actions: Record<string, (a: any) => unknown> = {
     kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
-      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), now: Date.now(),
+      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })) })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
       waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
   },
   paste: (a) => kit.paste(a.text),
   addKey: (a) => {
-    const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''));
+    const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''), String(a.model || ''), a.custom);
     kit.syncSettings(); kit.recheck(); kit.checkIn();
     return k;
   },
   checkKey: (a) => { const k = kit.checkKey(String(a.id)); kit.recheck(); kit.checkIn(); return k; },
+  setModel: (a) => { const k = kit.setModel(String(a.id), String(a.model)); kit.recheck(); kit.checkIn(); return k; },
   removeKey: (a) => { kit.removeKey(String(a.id)); kit.checkIn(); return 'Key removed'; },
   firstKey: (a) => { kit.firstKey(String(a.id)); kit.checkIn(); return 'This key is now used first'; },
   startCheck: () => { if (!ScriptApp.getProjectTriggers().length) timer(); kit.startCheck(); return 'Check started'; },

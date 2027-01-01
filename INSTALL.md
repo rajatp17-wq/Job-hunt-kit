@@ -23,12 +23,16 @@ Signed in to several Google accounts? Use a private window with only this one, o
 ## Getting an AI key
 The page links to the right place for each company. Put in about $10 and leave automatic top-up off.
 
-| Company | Model used | Good to know |
+| Company | Default model | Good to know |
 |---|---|---|
 | Grok | `grok-4.20-0309-non-reasoning` | The best first choice. Only Grok can search the web for the full posting behind a LinkedIn alert. |
 | Claude | `claude-haiku-5-5` | Costs are estimates. |
 | OpenAI | `gpt-6-luna` | Costs are estimates. A ChatGPT plan does not include API use. |
 | Gemini | `gemini-3.5-flash-lite` | Costs are estimates. Turn on billing: on the free plan Google uses what you send, including your profile, to improve its products. |
+| DeepSeek | `deepseek-flash` | Costs are estimates at the peak price. A company in China, and your profile is sent to it with each job. |
+| Other AI | You type it | Any AI that accepts the OpenAI chat format, such as OpenRouter. You need its web address, the model name and, if you know them, its prices. |
+
+**Choosing a model.** Each key has its own model list with a rough price per 100 jobs. The default is the cheapest. A new model first scores a sample job, and if it fails, nothing changes. Changing the model does not rescore old jobs, and Grok's web searches cost extra.
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
 

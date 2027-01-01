@@ -1,5 +1,5 @@
 import { evalRules, outcome, passes } from '../src/eval';
-import { FIELDS, show } from '../src/sheetcfg';
+import { blankTab, FIELDS, show, syncTab } from '../src/sheetcfg';
 import { applyFindings, parseScore } from '../src/model';
 import { parseRates, parseShared, refresh, DEFAULTS_URL } from '../src/defaults';
 import { levelOf, tune } from '../src/match';
@@ -16,7 +16,7 @@ import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } 
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
 import { findRequest, parseLinks, readPosting } from '../src/find';
-import { blurb, buildPrompt, CAPS_EARLY, claude, gemini, openai, PROVIDERS, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
+import { blurb, buildPrompt, CAPS_EARLY, MODEL_CHOICES, parseCustom, per100, providerFor, PROVIDERS, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
@@ -223,7 +223,7 @@ test('apps script bundle against stubbed services', () => {
   let st = ctx.api('state'); assert.equal(st.started, false); assert.match(st.nextStep, /Job titles/); assert.equal(triggers[0].m, 5);
   const added = ctx.api('addKey', { p: 'grok', key }); assert.equal(added.mask, 'kk••••••••kk'); assert.equal(added.problem, '');
   assert.match(ctx.api('paste', { text: 'JOB KIT SETTINGS\nJob titles: product manager, product lead\nLocations: Europe\nProfile summary: Synthetic PM with payments experience.\nDaily run time: 0:00\nAdd matches to my tracker: no\nEND' }), /Saved 5/);
-  st = ctx.api('state'); assert.ok(!JSON.stringify(st).includes(key)); assert.ok(!JSON.stringify(tab('Settings')).includes(key)); assert.match(g.cellOf(main, '_key').v, /^Grok kk•+kk works/);
+  st = ctx.api('state'); assert.ok(!JSON.stringify(st).includes(key)); assert.ok(!JSON.stringify(tab('Settings')).includes(key)); assert.match(g.cellOf(main, '_key').v, /^Grok kk•+kk, Grok 4.20 - works/);
   ctx.api('startCheck'); for (const id of ['key', 'alerts', 'pages', 'tracker', 'email']) ctx.api('checkStep', { id });
   assert.throws(() => ctx.api('checkStep', { id: 'timer' }));
   const token = ctx.api('newToken');
@@ -1189,6 +1189,7 @@ test('first check: reports each part, and only the key and the email can hold th
   const v = world({ model: () => ({ status: 401, body: '' }) }); v.env.set('live', null); v.env.control = { ...w.env.control!, daily: () => assert.fail('must not start') }; v.kit.startCheck(); v.kit.tick(); assert.match(v.kit.nextStep(), /rejected/);
 });
 
+const { claude, openai, gemini, deepseek } = PROVIDERS;
 /** The same answer in the shape each company uses. */
 const said = (n = 85) => JSON.parse(reply(n).body).output[0].content[0].text as string;
 const asClaude = (n?: number): Res => ({ status: 200, body: JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: said(n) }], usage: { input_tokens: 2000, output_tokens: 1000 } }) });
@@ -1197,7 +1198,7 @@ const CK = 'sk-ant-' + 'a'.repeat(30), OK = 'sk-proj-' + 'b'.repeat(30), GK = 'A
 const isClaude = (r: Req) => /anthropic/.test(r.url);
 
 test('AI companies: request, answer, cost and errors', () => {
-  for (const p of [claude, openai, gemini]) {
+  for (const p of [claude, openai, gemini, deepseek]) {
     const r = p.request('secret-key', 'rules', 'job'), b = JSON.parse(r.body!);
     assert.ok(!r.url.includes('secret-key') && !r.body!.includes('secret-key'), 'the key goes only in a header');
     assert.ok(Object.values(r.headers!).some((v) => v.includes('secret-key'))); assert.ok(!('temperature' in b) && !('top_p' in b));
@@ -1217,7 +1218,7 @@ test('AI companies: request, answer, cost and errors', () => {
   assert.equal(parseScore(openai.parse(reply().body).text).domain, 3);
   const g = gemini.parse(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hm', thought: true }, { text: said() }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 200 } }));
   assert.equal(parseScore(g.text).domain, 3); assert.ok(Math.abs(g.cost - 0.0013) < 1e-12);
-  for (const [k, id] of [[CK, 'claude'], [OK, 'openai'], [GK, 'gemini'], [XK, 'grok']]) assert.deepEqual(Object.keys(PROVIDERS).filter((p) => PROVIDERS[p].keyLike.test(k)), [id]);
+  for (const [k, id] of [[CK, 'claude'], [OK, 'openai'], [GK, 'gemini'], [XK, 'grok'], ['sk-' + 'a1'.repeat(16), 'deepseek']]) assert.deepEqual(Object.keys(PROVIDERS).filter((p) => PROVIDERS[p].keyLike.test(k)), [id]);
 });
 
 test('backup keys: takes over in the same run, says so, and hands back', () => {
@@ -1264,4 +1265,38 @@ test('after an upgrade: the kit looks for the latest alert and checks the tracke
   assert.equal(w.env.get('lastAlert'), w.t - 36e5); assert.doesNotMatch(w.kit.gmailLine(), /none|not looked/);
   w.kit.tick(); assert.equal(looked, 1);
   const none = world(); none.env.mail = () => []; none.env.set('run', w.env.get('run')); none.kit.tick(); assert.match(none.kit.gmailLine(), /none in the last 3 days/);
+});
+
+const asChat = (n?: number): Res => ({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: said(n) } }], usage: { prompt_tokens: 2000, completion_tokens: 500 } }) });
+const withKeys = (model: (r: Req) => Res) => { const w = world({ model }); w.env.set('keys', [{ id: 'k1', p: 'claude', key: CK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK + 'b', at: 1, ok: w.t, cmp: [1, 2] }]); return w; };
+
+test('models: each key has its own, the default is the cheapest, and a refusal changes nothing', () => {
+  for (const p in MODEL_CHOICES) { const c = MODEL_CHOICES[p]; assert.equal(c[0].model, PROVIDERS[p].model); assert.ok(c.every((x) => per100(x) >= per100(c[0]))); for (const x of c) assert.ok(providerFor(p, x).request('k', 's', 'u').body!.includes(x.model) || p === 'gemini'); }
+  let refuse = false; const used: string[] = [], w = withKeys((r) => { const m = JSON.parse(r.body!).model; used.push(m); return refuse ? { status: 404, body: 'not_found_error' } : asClaude(); });
+  const v = w.kit.setModel('k1', 'claude-sonnet-5-6:low'); assert.equal(v.modelName, 'Sonnet 5.6'); assert.equal(v.problem, '');
+  assert.deepEqual(w.kit.keyViews().map((k) => [k.model, k.cmp]), [['claude-sonnet-5-6', undefined], ['claude-haiku-5-5', undefined]]);
+  used.length = 0; w.kit.tick(); assert.ok(used.length && used.every((m) => m === 'claude-sonnet-5-6')); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.model === 'claude-sonnet-5-6'));
+  refuse = true; assert.throws(() => w.kit.setModel('k1', 'claude-opus-5-6:low'), /nothing was changed/); assert.equal(w.kit.keyViews()[0].model, 'claude-sonnet-5-6'); assert.equal(w.kit.keyViews()[0].problem, '');
+  assert.throws(() => w.kit.setModel('k1', 'gpt-6-luna:medium'), /no longer available/);
+  // An older kit kept the Grok model in the settings. It stays in use until another one is picked, also without credit.
+  const old = world({ model: () => NO_CREDIT }); old.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, bad: 'credit' }]); old.env.set('settings', { ...old.kit.settings(), model: 'grok-4.6', reasoningEffort: 'high' });
+  assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.6, long thinking'); assert.equal(old.kit.setModel('k1', 'grok-4.20-0309-non-reasoning').bad, 'credit'); assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.20');
+});
+
+test('another AI: DeepSeek and any address in the OpenAI chat format', () => {
+  for (const bad of ['http://api.x.com/v1', 'https://localhost/v1', 'https://10.0.0.1/v1', 'https://a@b.com/v1', 'https://api.x.com/v1?k=1']) assert.throws(() => parseCustom({ url: bad, model: 'm' }), /address/);
+  assert.throws(() => parseCustom({ url: 'https://api.x.com/v1', model: 'm', inPrice: '1' }), /both prices/);
+  const urls: string[] = []; let junk = false; const w = world({ model: (r) => { urls.push(r.url); return junk ? { status: 200, body: '<html>' } : asChat(); } }); w.env.reviewTab = undefined;
+  assert.equal(w.kit.addKey('deepseek', 'sk-' + 'a1'.repeat(16)).problem, ''); assert.equal(urls.pop(), 'https://api.deepseek.com/chat/completions');
+  const k = w.kit.addKey('other', 'sk-or-v1-' + 'e'.repeat(40), '', '', { url: 'https://openrouter.ai/api/v1/chat/completions/', model: 'mistral/large' });
+  assert.equal(urls.pop(), 'https://openrouter.ai/api/v1/chat/completions'); assert.equal(k.label, 'Other AI (openrouter.ai)'); assert.ok(k.custom!.guess && !JSON.stringify(k).includes('eeee'));
+  const e = w.kit.addKey('other', '', k.id, '', { url: 'https://openrouter.ai/api/v1', model: 'mistral/small', inPrice: '0.1', outPrice: '0.3' }); assert.equal(e.model, 'mistral/small'); assert.equal(w.kit.keys().length, 3);
+  assert.throws(() => w.kit.addKey('other', '', k.id, '', { url: 'https://evil.example.com/v1', model: 'm' }), /different company/);
+  junk = true; assert.throws(() => w.kit.addKey('other', 'f'.repeat(30), '', '', { url: 'https://api.example.com/v1', model: 'm' }), /nothing was saved/); assert.equal(w.kit.keys().length, 3);
+});
+
+test('settings tab: the AI model rows moved to the Job kit page and disappear from an older tab', () => {
+  let rows = blankTab().concat([['Scoring model', 'grok-4.6', '', 'model']]); const tab = { read: () => rows, write: (r: string[][]) => { rows = r; }, set: (i: number, v: string) => { rows[i][1] = v; } } as any;
+  const rules = parseRules({ profile: 'x', titles: ['pm'] }), st = syncTab(tab, null, { v: 1, rules }, () => ({ v: 1, rules }));
+  assert.ok(st && !rows.some((r: string[]) => r[3] === 'model'));
 });

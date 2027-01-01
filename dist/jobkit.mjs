@@ -1116,99 +1116,170 @@ var ROOM = 4e3;
 var TRIES = (status) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
 var sorter = (credit, auth) => ({ status, body }) => status >= 400 && status < 500 && (status === 402 || credit.test(body)) ? "credit" : auth(status, body) ? "auth" : TRIES(status) ? "retry" : "fatal";
 var spent = (p, i, o) => typeof i === "number" && typeof o === "number" ? price(p, i, o) : NaN;
-var claude = {
-  name: "claude",
-  label: "Claude",
-  keyLike: /^sk-ant-/,
-  keyUrl: "https://platform.claude.com/settings/keys",
-  pay: "Under billing, buy about $10 of credit. Leave auto-reload off.",
-  model: "claude-haiku-5-5",
-  effort: "medium",
-  inPrice: 0.1,
-  outPrice: 0.5,
-  estimated: true,
-  maxOut: ROOM,
-  request: (key2, system, user) => ({
-    url: "https://api.anthropic.com/v1/messages",
-    method: "post",
-    headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" },
-    body: JSON.stringify({
-      model: claude.model,
-      max_tokens: ROOM,
-      system,
-      messages: [{ role: "user", content: user }],
-      output_config: { effort: claude.effort, format: { type: "json_schema", schema: SCHEMA } }
-    })
-  }),
-  parse(body) {
-    const d = JSON.parse(body), u = d.usage || {};
-    const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") : "";
-    return { text, cost: spent(claude, u.input_tokens, u.output_tokens) };
-  },
-  classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
+var claudeModel = (c) => {
+  const p = {
+    name: "claude",
+    label: "Claude",
+    keyLike: /^sk-ant-/,
+    keyUrl: "https://platform.claude.com/settings/keys",
+    pay: "Under billing, buy about $10 of credit. Leave auto-reload off.",
+    model: c.model,
+    effort: c.effort,
+    inPrice: c.inPrice,
+    outPrice: c.outPrice,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "post",
+      headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" },
+      body: JSON.stringify({
+        model: p.model,
+        max_tokens: ROOM,
+        system,
+        messages: [{ role: "user", content: user }],
+        output_config: { effort: p.effort, format: { type: "json_schema", schema: SCHEMA } }
+      })
+    }),
+    parse(body) {
+      const d = JSON.parse(body), u = d.usage || {};
+      const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c2) => c2.type === "text").map((c2) => c2.text).join("") : "";
+      return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+    },
+    classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
+  };
+  return p;
 };
-var openai = {
-  name: "openai",
-  label: "OpenAI",
-  keyLike: /^sk-(?!ant-)/,
-  keyUrl: "https://platform.openai.com/api-keys",
-  pay: "Under billing, add about $10 of credit. Leave auto recharge off. A ChatGPT plan does not include this.",
-  model: "gpt-6-luna",
-  effort: "medium",
-  inPrice: 0.1,
-  outPrice: 0.5,
-  estimated: true,
-  maxOut: ROOM,
-  request: (key2, system, user) => ({
-    url: "https://api.openai.com/v1/responses",
-    method: "post",
-    headers: { Authorization: "Bearer " + key2 },
-    body: JSON.stringify({
-      model: openai.model,
-      store: false,
-      max_output_tokens: ROOM,
-      reasoning: { effort: openai.effort },
-      input: [{ role: "system", content: system }, { role: "user", content: user }],
-      text: { format: { type: "json_schema", name: "job_fit", strict: true, schema: SCHEMA } }
-    })
-  }),
-  parse(body) {
-    const d = JSON.parse(body), u = d.usage || {};
-    const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join(""), "");
-    return { text, cost: spent(openai, u.input_tokens, u.output_tokens) };
-  },
-  // A plain rate limit also mentions billing in its text, so only the codes count.
-  classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401)
+var openaiModel = (c) => {
+  const p = {
+    name: "openai",
+    label: "OpenAI",
+    keyLike: /^sk-((proj|svcacct|admin)-|[A-Za-z0-9]{40,}$)/,
+    keyUrl: "https://platform.openai.com/api-keys",
+    pay: "Under billing, add about $10 of credit. Leave auto recharge off. A ChatGPT plan does not include this.",
+    model: c.model,
+    effort: c.effort,
+    inPrice: c.inPrice,
+    outPrice: c.outPrice,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: "https://api.openai.com/v1/responses",
+      method: "post",
+      headers: { Authorization: "Bearer " + key2 },
+      body: JSON.stringify({
+        model: p.model,
+        store: false,
+        max_output_tokens: ROOM,
+        reasoning: { effort: p.effort },
+        input: [{ role: "system", content: system }, { role: "user", content: user }],
+        text: { format: { type: "json_schema", name: "job_fit", strict: true, schema: SCHEMA } }
+      })
+    }),
+    parse(body) {
+      const d = JSON.parse(body), u = d.usage || {};
+      const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c2) => c2.type === "output_text").map((c2) => c2.text).join(""), "");
+      return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
+    },
+    // A plain rate limit also mentions billing in its text, so only the codes count.
+    classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401)
+  };
+  return p;
 };
-var gemini = {
-  name: "gemini",
-  label: "Gemini",
-  keyLike: /^(AIza|AQ\.)/,
-  keyUrl: "https://aistudio.google.com/apikey",
-  pay: "Turn on billing for the project. On the free plan, Google uses what you send, including your profile, to improve its products.",
-  model: "gemini-3.5-flash-lite",
-  effort: "low",
-  inPrice: 0.3,
-  outPrice: 2.5,
-  estimated: true,
-  maxOut: ROOM,
-  request: (key2, system, user) => ({
-    url: `https://generativelanguage.googleapis.com/v1beta/models/${gemini.model}:generateContent`,
-    method: "post",
-    headers: { "x-goog-api-key": key2 },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { maxOutputTokens: ROOM, thinkingConfig: { thinkingLevel: "LOW" }, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } }
-    })
-  }),
-  parse(body) {
-    const d = JSON.parse(body), u = d.usageMetadata || {};
-    const text = (d.candidates?.[0]?.content?.parts || []).filter((c) => !c.thought && typeof c.text === "string").map((c) => c.text).join("");
-    return { text, cost: spent(gemini, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
-  },
-  // A short burst limit clears by itself. A used-up day or balance does not.
-  classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b2) => s === 401 || s === 403 || s === 400 && /api.?key/i.test(b2))
+var geminiModel = (c) => {
+  const p = {
+    name: "gemini",
+    label: "Gemini",
+    keyLike: /^(AIza|AQ\.)/,
+    keyUrl: "https://aistudio.google.com/apikey",
+    pay: "Turn on billing for the project. On the free plan, Google uses what you send, including your profile, to improve its products.",
+    model: c.model,
+    effort: c.effort,
+    inPrice: c.inPrice,
+    outPrice: c.outPrice,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${p.model}:generateContent`,
+      method: "post",
+      headers: { "x-goog-api-key": key2 },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { maxOutputTokens: ROOM, thinkingConfig: { thinkingLevel: p.effort.toUpperCase() }, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } }
+      })
+    }),
+    parse(body) {
+      const d = JSON.parse(body), u = d.usageMetadata || {};
+      const text = (d.candidates?.[0]?.content?.parts || []).filter((c2) => !c2.thought && typeof c2.text === "string").map((c2) => c2.text).join("");
+      return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+    },
+    // A short burst limit clears by itself. A used-up day or balance does not.
+    classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b2) => s === 401 || s === 403 || s === 400 && /api.?key/i.test(b2))
+  };
+  return p;
+};
+var chatModel = (base, url, c, extra2 = {}) => {
+  const p = {
+    ...base,
+    model: c.model,
+    effort: c.effort,
+    inPrice: c.inPrice,
+    outPrice: c.outPrice,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: url + "/chat/completions",
+      method: "post",
+      headers: { Authorization: "Bearer " + key2 },
+      body: JSON.stringify({
+        model: p.model,
+        max_tokens: ROOM,
+        response_format: { type: "json_object" },
+        ...extra2,
+        messages: [{ role: "system", content: `${system}
+Answer with one JSON object that fits this JSON schema, with every key present:
+${JSON.stringify(SCHEMA)}` }, { role: "user", content: user }]
+      })
+    }),
+    parse(body) {
+      const d = JSON.parse(body), u = d.usage || {}, m = d.choices?.[0];
+      return { text: m && m.finish_reason !== "length" && typeof m.message?.content === "string" ? m.message.content : "", cost: spent(p, u.prompt_tokens, u.completion_tokens) };
+    },
+    classify: sorter(/insufficient.{0,3}(balance|quota|credit)/i, (s) => s === 401 || s === 403)
+  };
+  return p;
+};
+var deepseekModel = (c) => chatModel(
+  { name: "deepseek", label: "DeepSeek", keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: "https://platform.deepseek.com/api_keys", pay: "Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job." },
+  "https://api.deepseek.com",
+  c,
+  { reasoning_effort: c.effort }
+);
+var UNKNOWN_IN = 5;
+var UNKNOWN_OUT = 25;
+var otherModel = (c) => chatModel({ name: "other", label: "Other AI", keyLike: /^(?!)/, keyUrl: "", pay: "" }, c.url, { ...c, effort: "" });
+var pick = (name, model, effort, inPrice, outPrice, hint) => ({ id: effort ? `${model}:${effort}` : model, name, model, effort, inPrice, outPrice, hint });
+var MODEL_CHOICES = {
+  grok: [
+    pick("Grok 4.20", "grok-4.20-0309-non-reasoning", "", 1.25, 2.5, "cheapest"),
+    pick("Grok 4.7, short thinking", "grok-4.7", "low", 2, 6, "more careful"),
+    pick("Grok 4.6, long thinking", "grok-4.6", "high", 2, 6, "most careful, slower"),
+    pick("Grok 4.7, long thinking", "grok-4.7", "high", 2, 6, "most careful, slower")
+  ],
+  claude: [pick("Haiku 5.5", "claude-haiku-5-5", "medium", 0.1, 0.5, "cheapest"), pick("Sonnet 5.6", "claude-sonnet-5-6", "low", 2, 10, "more careful"), pick("Opus 5.6", "claude-opus-5-6", "low", 4, 20, "most careful")],
+  openai: [pick("GPT-6 Luna", "gpt-6-luna", "medium", 0.1, 0.5, "cheapest"), pick("GPT-6.1 Terra", "gpt-6.1-terra", "low", 1, 5, "more careful"), pick("GPT-6.2 Sol", "gpt-6.2-sol", "low", 2, 10, "most careful")],
+  deepseek: [pick("DeepSeek Flash", "deepseek-flash", "low", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "low", 1.32, 3.96, "more careful")],
+  // peak prices, twice the off-peak ones
+  gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")]
+};
+var PROVIDERS = {
+  grok,
+  claude: claudeModel(MODEL_CHOICES.claude[0]),
+  openai: openaiModel(MODEL_CHOICES.openai[0]),
+  gemini: geminiModel(MODEL_CHOICES.gemini[0]),
+  deepseek: deepseekModel(MODEL_CHOICES.deepseek[0]),
+  other: otherModel({ url: "", model: "", inPrice: UNKNOWN_IN, outPrice: UNKNOWN_OUT })
 };
 var promptTokens = (q) => estTokens(q.system + q.user);
 var PROMPT_VERSION = "p8";

@@ -1,4 +1,4 @@
-import { DEFAULT_RULES, DEFAULT_SETTINGS, MODELS, parseSettings, type Rules, type Settings } from './config';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, parseSettings, type Rules, type Settings } from './config';
 import { clean, escCell } from './text';
 
 /** The Settings tab: columns A Setting, B Value, C Help, D Key. */
@@ -46,13 +46,11 @@ export const FIELDS: [K, string, string][] = [
   ['relaxedMatchPlaces', 'Relaxed match places', 'Places where a close domain match is enough even if day-to-day work is only a partial overlap. Separate with commas. Elsewhere, outside home places, a close match on both domain and day-to-day work is required.'],
   ['adjust', 'Learned score changes', 'Set by the kit from your answers, see the Learning tab. Like "title:lending=+5". Kinds are title, company and place, with at most 5 points. Separate with semicolons.'],
 ];
-export type SK = 'hour' | 'timeZone' | 'notify' | 'model' | 'reasoningEffort' | 'forwarders';
+export type SK = 'hour' | 'timeZone' | 'notify' | 'forwarders';
 export const SETTING_FIELDS: [SK, string, string][] = [
   ['hour', 'Daily run time', 'A whole hour, like "8:00" or "6 pm".'],
   ['timeZone', 'Time zone', 'Like "Asia/Singapore" or "America/New_York".'],
   ['notify', 'Daily email', 'yes or no.'],
-  ['model', 'Scoring model', `One of: ${MODELS.join(', ')}. Changing this does not rescore until you tick Rescore now.`],
-  ['reasoningEffort', 'Reasoning effort', 'low, medium, high or xhigh. Blank uses the model default, which is high on grok-4.6 and grok-4.7.'],
   ['forwarders', 'Forwarding addresses', `Email addresses that forward job alerts to this inbox. ${L}`],
 ];
 /** Rows that act on the kit. The kit applies them, see `switches` in engine.ts. Value is what a new sheet shows. */
@@ -78,6 +76,8 @@ const LAYOUT = ['_status', '_next', '_run', '_key', '_gmail', '_check', '#WHAT I
   '#ABOUT ME', 'profile', 'guidance', '#DAILY RUN', 'hour', 'timeZone', 'notify',
   '#TRACKER', '_trackerLink', '_trackerCols', '_trackerStatus', '_trackerCheck', '_trackerCopy', '_tracker', '_track', '#ADVANCED (you can leave these alone)', '_rescore'];
 const REST = [...FIELDS, ...SETTING_FIELDS].map((f) => f[0] as string).filter((k) => LAYOUT.indexOf(k) < 0);
+/** Rows that moved to the Job kit page. A tab that still has them is written again without them. */
+const MOVED = ['model', 'reasoningEffort'];
 export const HEAD = ['Setting', 'Value', 'Help', 'Key'];
 const TEXT: K[] = ['guidance', 'scoringNotes', 'profile'];
 const join = (a: string[]) => a.join(a.some((x) => x.indexOf(',') >= 0) ? '; ' : ', ');
@@ -134,16 +134,7 @@ function readSetting(k: SK, v: string): unknown {
     try { new Intl.DateTimeFormat('en', { timeZone: v }); } catch { throw new Error('use a name like Asia/Singapore'); }
     return v;
   }
-  if (k === 'notify') return yes(v) ? 'email' : 'none';
-  if (k === 'forwarders') return split(v);
-  if (k === 'model') {
-    if (MODELS.indexOf(v) < 0) throw new Error('use ' + MODELS.join(', '));
-    return v;
-  }
-  const low = v.toLowerCase();
-  if (!low) return '';
-  if (['low', 'medium', 'high', 'xhigh'].indexOf(low) < 0) throw new Error('use low, medium, high, xhigh or blank');
-  return low;
+  return k === 'notify' ? (yes(v) ? 'email' : 'none') : split(v);
 }
 export const label = (k: K) => FIELDS.find((f) => f[0] === k)![1];
 export const named = (msg: string) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, 'g'), n), msg.replace(/^Invalid config: /, ''));
@@ -213,7 +204,7 @@ export const blankTab = () => layout({ ...shown(DEFAULT_RULES, DEFAULT_SETTINGS)
 /** Applies pending edits field by field, then rewrites the tab from the current rules. Before any rules exist, it waits for job titles. */
 export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur, setCur: SetCur = { settings: DEFAULT_SETTINGS }, applySettings?: (patch: Partial<Settings>) => Settings, sw: Record<string, string> = {}): TabState {
   const rows = tab.read(), c = cells(rows);
-  const present = FIELDS.some(([k]) => c[k]), whole = LAYOUT.concat(REST).every((k) => k[0] === '#' || c[k]);
+  const present = FIELDS.some(([k]) => c[k]), whole = LAYOUT.concat(REST).every((k) => k[0] === '#' || c[k]) && !MOVED.some((k) => c[k]);
   let next = cur, settings = setCur.settings;
   const old = st || (cur.v ? null : { v: 0, vals: shown(DEFAULT_RULES, DEFAULT_SETTINGS), base: shown(cur.rules, settings) });
   if (old && present) {

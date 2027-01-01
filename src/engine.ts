@@ -3,7 +3,7 @@ import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, 
 import { applySwitches, clearRescore, nameOf, parsePaste, putCells, showInfo, syncTab, SWITCH_ROWS, wantsRescore, yes, type SettingsTab, type Switch, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
-import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, maxCost, parseScore, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, MODEL_CHOICES, choiceOf, grokModel, maxCost, otherModel, parseCustom, parseScore, per100, providerFor, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Custom, type Ledger, type Provider } from './model';
 import { FIND_COST, nearMiss, parseLinks, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
@@ -88,9 +88,10 @@ interface Run {
 /** One row of the run log. */
 export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
 /** An AI key. Keys are used in order, and a later one only when the ones before it fail. */
-export interface KeyRec { id: string; p: string; key: string; at: number; ok?: number; bad?: string; badAt?: number; cmp?: [number, number] }
+/** `model` is the id of a choice in MODEL_CHOICES. Without one, the company's default is used, or the older Grok setting. */
+export interface KeyRec { id: string; p: string; key: string; at: number; model?: string; custom?: Custom; ok?: number; bad?: string; badAt?: number; cmp?: [number, number] }
 interface Call { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number; job: Job }
-export interface KeyView { id: string; p: string; label: string; mask: string; model: string; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number] }
+export interface KeyView { id: string; p: string; label: string; mask: string; model: string; choice: string; modelName: string; per100: number; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number]; custom?: Custom }
 /** The six tests of every part, run once before the first full run and whenever the user asks. */
 export const CHECKS = ['key', 'alerts', 'pages', 'tracker', 'email', 'timer'] as const;
 export type CheckId = typeof CHECKS[number];
@@ -227,15 +228,21 @@ export class Kit {
   private mark(id: string, patch: Partial<KeyRec>) { this.env.mutex(() => this.saveKeys(this.keys().map((k) => (k.id === id ? { ...k, ...patch } : k)))); }
   /** The AI behind a key. */
   private ai(k: KeyRec): Provider {
-    const s = this.settings();
+    const s = this.settings(), c = choiceOf(k.p, k.model);
+    if (k.custom) return otherModel(k.custom);
+    if (c) return providerFor(k.p, c);
     if (k.p !== 'grok') return PROVIDERS[k.p];
     return s.model && s.model !== this.env.provider.model ? grokModel(s.model, s.reasoningEffort) : this.env.provider;
   }
   /** The first key that works. When none does, the first one, so a retry starts there. */
   private current(): KeyRec | undefined { const l = this.keys(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
-  keyViews(): KeyView[] { return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: this.ai(k).estimated, cmp: k.cmp })); }
+  keyViews(): KeyView[] { return this.keys().map((k) => this.keyView(k)); }
+  private keyView(k: KeyRec): KeyView {
+    const p = this.ai(k), c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
+    return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: c?.id || '', modelName: c?.name || p.model + (p.effort ? `, ${p.effort} thinking` : ''), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, cmp: k.cmp };
+  }
   keyProblem(): string { const l = this.keys(), k = l[0]; return k?.bad && k.bad !== 'unchecked' && !l.some((x) => !x.bad) ? `${LABEL(k.p)}: ${KEY_FIX[k.bad] || KEY_FIX.fatal}` : ''; }
-  private keyLine() { return this.keyViews().map((k, i) => `${i ? 'Backup: ' : ''}${k.label} ${k.mask} ${k.problem ? '- ' + k.problem : k.ok ? `works. Last used or checked ${this.clock(k.ok)}` : 'saved'}`).join('. ') || 'Missing'; }
+  private keyLine() { return this.keyViews().map((k, i) => `${i ? 'Backup: ' : ''}${k.label} ${k.mask}, ${k.modelName} ${k.problem ? '- ' + k.problem : k.ok ? `- works. Last used or checked ${this.clock(k.ok)}` : '- saved'}`).join('. ') || 'Missing'; }
   /** Scores one made-up job with a key. Returns '' when it works, else a short code. */
   private tryKey(k: KeyRec): string {
     const p = this.ai(k), q = buildPrompt(SAMPLE_JOB, SAMPLE_RULES), cost = maxCost(p, q);
@@ -259,21 +266,37 @@ export class Kit {
   }
   private clearTrip() { this.env.mutex(() => { const l = this.ledger(); if (l.tripped || l.fails) { l.tripped = ''; l.fails = 0; this.env.set('ledger', l); } }); }
   /** Saves a key only after it has scored a sample job. A right key without credit is kept, because it needs no replacing. */
-  addKey(p: string, key: string, replace = ''): KeyView {
+  addKey(p: string, key: string, replace = '', model = '', extra?: unknown): KeyView {
     if (!PROVIDERS[p]) throw new Error('Choose the company the key is from');
-    const k = key.trim(), looks = Object.keys(PROVIDERS).find((x) => PROVIDERS[x].keyLike.test(k));
+    const before = this.keys().find((x) => x.id === replace && x.p === p), custom = p === 'other' ? parseCustom(extra) : undefined;
+    // The model and address of an unlisted AI can change while its key stays. A new address needs the key again.
+    if (custom && before?.custom && !key.trim() && custom.url.split('/')[2] !== before.custom.url.split('/')[2]) throw new Error('This is a different company, so paste its key too');
+    const k = key.trim() || (custom && before?.key) || '', looks = Object.keys(PROVIDERS).find((x) => PROVIDERS[x].keyLike.test(k));
     if (!/^[\x21-\x7e]{20,300}$/.test(k)) throw new Error('That does not look like an AI key. Copy the whole key and paste it again');
-    if (looks && looks !== p) throw new Error(`This looks like a key from ${LABEL(looks)}, not ${LABEL(p)}. Choose ${LABEL(looks)} and paste it again`);
+    if (looks && looks !== p && p !== 'other') throw new Error(`This looks like a key from ${LABEL(looks)}, not ${LABEL(p)}. Choose ${LABEL(looks)} and paste it again`);
     const list = this.keys();
     if (list.some((x) => x.key === k && x.id !== replace)) throw new Error('This key is already saved');
     if (!replace && list.length >= 4) throw new Error('You can save up to 4 keys. Remove one first');
-    const rec: KeyRec = { id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
+    const was = before?.model;
+    const rec: KeyRec = { model: choiceOf(p, model)?.id || was, custom, id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
     const bad = this.tryKey(rec);
-    if (bad === 'auth' || bad === 'fatal') throw new Error(bad === 'auth' ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${PROVIDERS[p].model}`);
+    if (custom && (bad === 'fatal' || bad === 'unchecked')) throw new Error('No usable answer came back, so nothing was saved. Check the address and the model name. The kit can only use AIs that accept the OpenAI chat format');
+    if (bad === 'auth' || bad === 'fatal') throw new Error(bad === 'auth' ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${this.ai(rec).model}`);
     if (bad) { rec.bad = bad; rec.badAt = rec.at; } else rec.ok = rec.at;
     this.env.mutex(() => { const l = this.keys(); this.saveKeys(l.some((x) => x.id === rec.id) ? l.map((x) => (x.id === rec.id ? rec : x)) : l.concat(rec)); });
     if (!bad) { this.clearTrip(); this.retrySoon(); }
     return this.keyViews().find((x) => x.id === rec.id)!;
+  }
+  /** Changes the model behind a key, after the key has scored a sample job with it. On a refusal nothing changes. */
+  setModel(id: string, choice: string): KeyView {
+    const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice);
+    if (!k || !c) throw new Error('That key or model is no longer available. Reload the page');
+    const bad = this.tryKey({ ...k, model: c.id }), now = this.env.now();
+    if (bad === 'cap') throw new Error('Your spending limit is reached, so the model cannot be tested now. Nothing was changed');
+    if (bad === 'fatal' || (bad && bad !== 'credit' && !k.bad)) throw new Error(`${c.name} did not work with this key, so nothing was changed. Try again, or choose another model`);
+    this.env.mutex(() => { const l = this.keys(), main = l[0]?.id === id; this.saveKeys(l.map((x) => (x.id === id ? { ...x, model: c.id, cmp: undefined, ...(bad ? { bad, badAt: now } : { bad: undefined, badAt: undefined, ok: now }) } : main ? { ...x, cmp: undefined } : x))); });
+    if (!bad) { this.clearTrip(); this.retrySoon(); }
+    return this.keyViews().find((x) => x.id === id)!;
   }
   removeKey(id: string) { this.env.mutex(() => { const l = this.keys(); this.saveKeys(this.ranked(l, l.filter((k) => k.id !== id))); }); }
   /** How often a backup agreed with the main AI says nothing once another key is the main one. */
