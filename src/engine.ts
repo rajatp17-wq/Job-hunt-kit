@@ -89,7 +89,8 @@ interface Run {
 export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
 /** An AI key. Keys are used in order, and a later one only when the ones before it fail. */
 export interface KeyRec { id: string; p: string; key: string; at: number; ok?: number; bad?: string; badAt?: number; cmp?: [number, number] }
-export interface KeyView { id: string; p: string; label: string; mask: string; model: string; ok?: number; bad?: string; problem: string; cmp?: [number, number] }
+interface Call { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number; job: Job }
+export interface KeyView { id: string; p: string; label: string; mask: string; model: string; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number] }
 /** The six tests of every part, run once before the first full run and whenever the user asks. */
 export const CHECKS = ['key', 'alerts', 'pages', 'tracker', 'email', 'timer'] as const;
 export type CheckId = typeof CHECKS[number];
@@ -108,6 +109,8 @@ const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if
 /** Results in the Manual review tab. Rows that start with CHECK or NOTED are looked at again. */
 const CHECK = 'Please check: ', NOTED = 'Noted: ', WAITING = 'Waiting to be scored', MIN_TEXT = 300;
 const MAX_REVIEW = 25, MAX_DROPPED = 25, MAX_CLOSE = 3, CLOSE_BY = 10;
+/** Jobs a backup AI scores next to the main one, to show how often they agree. */
+const MAX_COMPARE = 10;
 const CLOSE = 'Close call: ';
 /** Why a job was dropped before scoring, in the words of the email. */
 const PLAIN: Record<string, string> = { location: 'in the wrong place', seniority: 'at the wrong level', pay: 'paying too little', 'excluded company': 'at a company you exclude', 'excluded keyword': 'about a topic you exclude',
@@ -230,7 +233,7 @@ export class Kit {
   }
   /** The first key that works. When none does, the first one, so a retry starts there. */
   private current(): KeyRec | undefined { const l = this.keys(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
-  keyViews(): KeyView[] { return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', cmp: k.cmp })); }
+  keyViews(): KeyView[] { return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: this.ai(k).estimated, cmp: k.cmp })); }
   keyProblem(): string { const l = this.keys(), k = l[0]; return k?.bad && k.bad !== 'unchecked' && !l.some((x) => !x.bad) ? `${LABEL(k.p)}: ${KEY_FIX[k.bad] || KEY_FIX.fatal}` : ''; }
   private keyLine() { return this.keyViews().map((k, i) => `${i ? 'Backup: ' : ''}${k.label} ${k.mask} ${k.problem ? '- ' + k.problem : k.ok ? `works. Last used or checked ${this.clock(k.ok)}` : 'saved'}`).join('. ') || 'Missing'; }
   /** Scores one made-up job with a key. Returns '' when it works, else a short code. */
@@ -272,9 +275,11 @@ export class Kit {
     if (!bad) { this.clearTrip(); this.retrySoon(); }
     return this.keyViews().find((x) => x.id === rec.id)!;
   }
-  removeKey(id: string) { this.env.mutex(() => this.saveKeys(this.keys().filter((k) => k.id !== id))); }
+  removeKey(id: string) { this.env.mutex(() => { const l = this.keys(); this.saveKeys(this.ranked(l, l.filter((k) => k.id !== id))); }); }
+  /** How often a backup agreed with the main AI says nothing once another key is the main one. */
+  private ranked(was: KeyRec[], l: KeyRec[]) { return was[0]?.id === l[0]?.id ? l : l.map((k) => ({ ...k, cmp: undefined })); }
   /** Moves a key to the top, so it becomes the main one. */
-  firstKey(id: string) { this.env.mutex(() => { const l = this.keys(); this.saveKeys(l.filter((k) => k.id === id).concat(l.filter((k) => k.id !== id))); }); }
+  firstKey(id: string) { this.env.mutex(() => { const l = this.keys(); this.saveKeys(this.ranked(l, l.filter((k) => k.id === id).concat(l.filter((k) => k.id !== id)))); }); }
   /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
   private dailyKeys() {
     const l = this.keys();
@@ -970,7 +975,12 @@ export class Kit {
         for (const url of urls) got.push({ r, url });
       });
       if (ok) run.probe = false;
-      if (trip) { record(l, false, trip); this.mark(k.id, { bad: trip, badAt: now }); }
+      if (trip) {
+        const main = this.current()?.id === k.id;
+        this.mark(k.id, { bad: trip, badAt: now });
+        // Scoring goes on with another key when there is one. Only without one does the day stop.
+        if (this.keys().some((x) => !x.bad)) { if (main) this.switchKey(run, { ...l, tripped: trip }, { ...k, bad: trip }, jobs); } else record(l, false, trip);
+      }
       this.env.set('ledger', l);
       if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
         const { r, url } = got[i];
@@ -1064,7 +1074,7 @@ export class Kit {
       const s = this.settings(), d = this.decisions();
       d[r.ref] = { action: 'interested', at: this.env.now(), reason: text || undefined };
       this.env.set('decisions', d);
-      if (!s.tracker || s.shadow !== false) return NOTED + 'it goes to your tracker once tracker writes are on (shadow mode off)';
+      if (!s.tracker || s.shadow !== false) return NOTED + 'it goes to your tracker once Add matches to my tracker is on in Settings';
       const n = this.write((t) => t.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in manual review.', note: text }], inTracker));
       return n ? 'Added to your tracker as Shortlisted' : 'Already in your tracker';
     });
@@ -1143,12 +1153,12 @@ export class Kit {
         if (!v.ok) { count(run, v.why); drop(run, r); Object.assign(r, { state: 'rejected', reason: v.detail, pre: run.v, dirty: true }); r.job.description = undefined; return false; }
         r.miss = v.miss; return true;
       });
-      const calls: { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number }[] = [];
+      const calls: Call[] = [];
       for (const r of batch) {
         const q = buildPrompt(r.job, rules, r.miss, past), cost = maxCost(p, q);
         const cap = reserve(l, caps, cost, run.calls, !r.tries);
         if (cap) { run.cap = cap; break; }
-        run.calls++; calls.push({ r, q, cost });
+        run.calls++; calls.push({ r, q, cost, job: { ...r.job } });
       }
       if (!calls.length) { if (run.cap) break; continue; }
       this.env.set('ledger', l); // persisted before any call
@@ -1183,10 +1193,41 @@ export class Kit {
       record(l, okCount > 0, trip); // one strike per parallel batch
       this.env.set('ledger', l); save();
       if (l.tripped) { if (takeOver(l)) continue; run.modelError = l.tripped; break; }
+      if (okCount && k.id === main && !run.preview && !run.cap && timeLeft()) this.compare(run, k, calls.filter((c) => c.r.state === 'scored'), rules, past);
       if (run.cap) break;
       if (retry && !okCount) this.env.sleep(2000 * l.fails);
     }
     if (run.cap || run.modelError || !queue().length || run.stats.scored >= limit) run.phase = 'done';
+  }
+
+  /** Once per backup: it scores up to 10 jobs the main AI just scored, so the user can see how often the two agree. Never changes a result. */
+  private compare(run: Run, main: KeyRec, done: Call[], rules: Rules, past: object[]) {
+    const b = this.keys().find((x) => x.id !== main.id && x.p !== main.p && !x.bad && (x.cmp?.[1] || 0) < MAX_COMPARE);
+    if (!b) return;
+    const p = this.ai(b), caps = this.caps(), l = this.ledger(), list: { c: Call; cost: number }[] = [];
+    for (const c of done.slice(0, MAX_COMPARE - (b.cmp?.[1] || 0))) {
+      const cost = maxCost(p, c.q);
+      if (reserve(l, caps, cost, run.calls, false)) break;
+      run.calls++; list.push({ c, cost });
+    }
+    if (!list.length) return;
+    this.env.set('ledger', l); // persisted before any call
+    let [same, total] = b.cmp || [0, 0], bad = '';
+    const results = this.env.http(list.map(({ c }) => p.request(b.key, c.q.system, c.q.user)));
+    list.forEach(({ c, cost }, i) => {
+      const res = results[i] || { status: 0, body: '' };
+      let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
+      if (res.status === 200) try {
+        const u = p.parse(res.body);
+        if (isFinite(u.cost)) actual = u.cost;
+        const f = applyFindings(parseScore(u.text), rules, c.job, c.r.miss, past.length > 0);
+        total++; if ((!f.out && !!tierOf(f.score, c.r.miss, rules)) === !!c.r.tier) same++;
+      } catch { /* an unreadable answer counts for nothing */ }
+      else { const kind = p.classify(res); if (kind !== 'retry') bad = kind; }
+      settle(l, cost, actual); run.stats.usd += actual;
+    });
+    this.env.set('ledger', l);
+    this.mark(b.id, { cmp: total ? [same, total] : undefined, ...(bad ? { bad, badAt: this.env.now() } : {}) });
   }
 
   private decisions() { return this.env.get<Record<string, Decision>>('decisions') || {}; }
@@ -1274,7 +1315,9 @@ export class Kit {
   /** Things worth a line in the email that are not problems with this run. */
   private notes(run: Run): string[] {
     const last = this.env.get<number>('lastAlert'), quiet = last ? Math.floor((this.env.now() - last) / DAY) : 0, ask = this.ideas().filter((i) => i.state === 'ask').length;
-    return [run.switched ? `A backup AI key was used. ${run.switched}` : '',
+    const main = this.keys()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
+    return [run.switched ? `A backup AI key was used. ${run.switched}${back}`
+      : main && cur && cur.id !== main.id ? `A backup AI key was used. ${LABEL(main.p)}: still ${PAUSED[main.bad!] || 'not working'}, so ${LABEL(cur.p)} does the scoring.${back}` : '',
       quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : '',
       ask ? `The kit learned something from your answers. ${ask} suggestion${ask === 1 ? ' waits' : 's wait'} for your yes or no in the Learning tab.` : ''].filter(Boolean);
   }

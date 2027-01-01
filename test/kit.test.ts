@@ -16,7 +16,7 @@ import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } 
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
 import { findRequest, parseLinks, readPosting } from '../src/find';
-import { blurb, buildPrompt, CAPS_EARLY, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
+import { blurb, buildPrompt, CAPS_EARLY, claude, gemini, openai, PROVIDERS, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
@@ -1097,7 +1097,7 @@ test('manual review: the answer updates the sheet, tracker and score', () => {
   w.t += 9 * 864e5; w.kit.tick(); assert.ok(rows.length <= 1 || !rows.slice(1).some((r) => /^Added|^Closed/.test(r[9]))); // settled rows are cleared
 
   w = make(true); put(1, { 6: 'Interested' }); w.t += 9e5; w.kit.tick();
-  assert.match(rows[1][9], /^Noted: .*shadow/); assert.equal(w.g.rows.length, 1);
+  assert.match(rows[1][9], /^Noted: .*Add matches to my tracker/); assert.equal(w.g.rows.length, 1);
   w.env.set('settings', { ...w.kit.settings(), shadow: false }); w.t += 9e5; w.kit.tick();
   assert.match(rows[1][9], /^Added/); assert.equal(w.g.rows.length, 2); // written once tracker writes are on
 
@@ -1187,4 +1187,72 @@ test('first check: reports each part, and only the key and the email can hold th
   const c = w.kit.checkView()!; assert.deepEqual(c.rows.map((r) => r.ok), [true, false, true, true, true, true]); assert.match(c.rows[1].text!, /linkedin\.com\/jobs\/jam/); assert.match(w.kit.checkLine(), /^5 of 6 passed.*To fix: LinkedIn alerts/);
   assert.equal(w.kit.tick(), 'done'); assert.equal(w.jobs().filter((j) => j.by === 'grok' && j.model).length, 3);
   const v = world({ model: () => ({ status: 401, body: '' }) }); v.env.set('live', null); v.env.control = { ...w.env.control!, daily: () => assert.fail('must not start') }; v.kit.startCheck(); v.kit.tick(); assert.match(v.kit.nextStep(), /rejected/);
+});
+
+/** The same answer in the shape each company uses. */
+const said = (n = 85) => JSON.parse(reply(n).body).output[0].content[0].text as string;
+const asClaude = (n?: number): Res => ({ status: 200, body: JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: said(n) }], usage: { input_tokens: 2000, output_tokens: 1000 } }) });
+const NO_CREDIT: Res = { status: 403, body: '{"error":"Your team has used all available credits"}' };
+const CK = 'sk-ant-' + 'a'.repeat(30), OK = 'sk-proj-' + 'b'.repeat(30), GK = 'AIza' + 'c'.repeat(35), XK = 'xai-' + 'd'.repeat(30);
+const isClaude = (r: Req) => /anthropic/.test(r.url);
+
+test('AI companies: request, answer, cost and errors', () => {
+  for (const p of [claude, openai, gemini]) {
+    const r = p.request('secret-key', 'rules', 'job'), b = JSON.parse(r.body!);
+    assert.ok(!r.url.includes('secret-key') && !r.body!.includes('secret-key'), 'the key goes only in a header');
+    assert.ok(Object.values(r.headers!).some((v) => v.includes('secret-key'))); assert.ok(!('temperature' in b) && !('top_p' in b));
+    assert.match(r.body!, /missingMustHaves/); assert.ok(r.body!.includes('4000'));
+    assert.equal(p.classify({ status: 401, body: '' }), 'auth'); assert.equal(p.classify({ status: 404, body: 'model_not_found' }), 'fatal');
+    for (const status of [0, 429, 500, 503]) assert.equal(p.classify({ status, body: 'Rate limit reached. Add a payment method in billing to raise it' }), 'retry');
+    assert.ok(maxCost(p, { system: 'x'.repeat(9000), user: '' }) >= 4000 * p.outPrice / 1e6);
+  }
+  assert.equal(claude.classify({ status: 400, body: 'Your credit balance is too low to access the Anthropic API' }), 'credit');
+  assert.equal(claude.classify({ status: 429, body: '{"error":{"details":{"error_code":"enforced_spend_limit_reached"}}}' }), 'credit'); assert.equal(claude.classify({ status: 529, body: '' }), 'retry');
+  assert.equal(openai.classify({ status: 429, body: '{"error":{"code":"credit_balance_exhausted"}}' }), 'credit'); assert.equal(openai.classify({ status: 429, body: '{"error":{"code":"insufficient_quota"}}' }), 'credit');
+  assert.equal(gemini.classify({ status: 400, body: 'API key not valid. Please pass a valid API key.' }), 'auth');
+  assert.equal(gemini.classify({ status: 429, body: '{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}' }), 'credit');
+  assert.equal(gemini.classify({ status: 429, body: 'You exceeded your current quota, please check your plan and billing details. {"quotaId":"GenerateRequestsPerMinutePerProjectPerModel"}' }), 'retry');
+  const c = claude.parse(asClaude().body); assert.equal(parseScore(c.text).domain, 3); assert.ok(Math.abs(c.cost - 0.0007) < 1e-12);
+  assert.equal(claude.parse(JSON.stringify({ stop_reason: 'refusal', content: [], usage: { input_tokens: 1, output_tokens: 1 } })).text, '');
+  assert.equal(parseScore(openai.parse(reply().body).text).domain, 3);
+  const g = gemini.parse(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hm', thought: true }, { text: said() }] } }], usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 200 } }));
+  assert.equal(parseScore(g.text).domain, 3); assert.ok(Math.abs(g.cost - 0.0013) < 1e-12);
+  for (const [k, id] of [[CK, 'claude'], [OK, 'openai'], [GK, 'gemini'], [XK, 'grok']]) assert.deepEqual(Object.keys(PROVIDERS).filter((p) => PROVIDERS[p].keyLike.test(k)), [id]);
+});
+
+test('backup keys: takes over in the same run, says so, and hands back', () => {
+  let broke = false; const used: string[] = [];
+  const w = world({ model: (r) => { used.push(isClaude(r) ? 'claude' : 'grok'); return isClaude(r) ? asClaude() : broke ? NO_CREDIT : reply(); } });
+  w.env.reviewTab = undefined;
+  assert.throws(() => w.kit.addKey('openai', CK), /looks like a key from Claude, not OpenAI/);
+  assert.equal(w.kit.addKey('grok', XK, 'k1').problem, ''); assert.equal(w.kit.addKey('claude', CK).estimated, true);
+  broke = true; used.length = 0; w.kit.tick();
+  const scored = w.jobs().filter((j) => j.state === 'scored'), text = w.sent.map((m) => m.text).join('\n');
+  assert.equal(scored.length, 3); assert.ok(scored.every((j) => j.by === 'claude' && j.backup && j.model === 'claude-haiku-5-5')); assert.ok(!w.jobs().some((j) => j.parked));
+  assert.deepEqual(w.kit.reviewer()(scored[0]).slice(0, 2), ['Claude (backup)', 'claude-haiku-5-5']);
+  assert.match(text, /Grok: out of API credit\. Claude took over at .*Grok takes over again by itself/); assert.doesNotMatch(text, /scoring paused/);
+  assert.deepEqual(w.kit.keyViews().map((k) => k.bad), ['credit', undefined]); assert.equal(w.kit.keyProblem(), ''); assert.equal(w.kit.ledger().tripped, '');
+  // The next day Grok is still empty, and the email says who scores.
+  w.t += 864e5; w.kit.tick(); assert.match(w.sent[w.sent.length - 1].text, /Grok: still out of API credit, so Claude does the scoring/);
+  // Once it has credit, the daily check finds out and Grok scores again.
+  broke = false; w.t += 864e5; w.kit.rescore(); w.t += 864e5; w.kit.tick();
+  assert.deepEqual(w.kit.keyViews().map((k) => k.bad), [undefined, undefined]);
+});
+
+test('backup keys: both fail, and a failed web search does not blame the backup', () => {
+  const both = world({ model: (r) => (isClaude(r) ? { status: 400, body: 'Your credit balance is too low' } : NO_CREDIT) });
+  both.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1 }, { id: 'k2', p: 'claude', key: CK, at: 1 }]);
+  both.kit.tick(); assert.match(both.kit.keyProblem(), /^Grok: The key is right/); assert.match(both.sent.map((m) => m.subject).join(), /scoring paused/); assert.equal(both.jobs().filter((j) => j.state === 'scored').length, 0);
+  const w = world({ model: (r) => (isClaude(r) ? asClaude() : NO_CREDIT) }); w.g.rows.splice(1); // leaves an alert job without a posting
+  w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t }]);
+  w.kit.tick(); assert.deepEqual(w.kit.keyViews().map((k) => k.bad), ['credit', undefined]);
+  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'claude'));
+  const lead = w.jobs().find((j) => j.job.company === 'Contoso Travel')!; assert.equal(lead.state, 'review'); assert.match(lead.reason!, /needs a working Grok key/);
+});
+
+test('backup keys: shows how often it agrees with the main AI, without changing results', () => {
+  const w = world({ model: (r) => (isClaude(r) ? asClaude(JSON.stringify(r.body).includes('Globex') ? 20 : 85) : reply()) });
+  w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t }]);
+  w.kit.tick(); assert.deepEqual(w.kit.keyViews()[1].cmp, [2, 3]); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'grok' && j.tier && !j.backup));
+  w.kit.firstKey('k2'); assert.deepEqual(w.kit.keyViews().map((k) => [k.p, k.cmp]), [['claude', undefined], ['grok', undefined]]);
 });

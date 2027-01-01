@@ -12,9 +12,14 @@ export const MAX_IN = 4000, MAX_OUT = 800;
 export const REASONING_TOKENS: Record<string, number> = { low: 800, medium: 2500, high: 6000, xhigh: 12000 };
 export interface Usage { text: string; cost: number }
 
-/** Add Claude by implementing this interface and registering it in PROVIDERS. */
 export interface Provider {
   name: string; label: string; keyLike: RegExp; keyUrl: string; model: string; effort: string; inPrice: number; outPrice: number; // USD per million tokens
+  /** How to put money on the account, for the key form. */
+  pay: string;
+  /** Set when the company does not report the charge, so cost is worked out from tokens and list prices. */
+  estimated?: boolean;
+  /** Hard limit on reasoning plus answer tokens, for companies whose limit covers both. */
+  maxOut?: number;
   request(key: string, system: string, user: string): Req;
   parse(body: string): Usage;
   /** Optional web search for the full posting behind an alert. */
@@ -53,7 +58,7 @@ export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = ''): 
   const rate = RATES[model] || RATES['grok-4.20-0309-non-reasoning'];
   const used = rate.reasoning ? (effort || 'high') : '';
   const p: Provider = {
-    name: 'grok', label: 'Grok', keyLike: /^xai-/, keyUrl: 'https://console.x.ai', model: RATES[model] ? model : 'grok-4.20-0309-non-reasoning', effort: used, inPrice: rate.inPrice, outPrice: rate.outPrice,
+    name: 'grok', label: 'Grok', keyLike: /^xai-/, keyUrl: 'https://console.x.ai', pay: 'Under billing, add about $10. Leave auto top-up off.', model: RATES[model] ? model : 'grok-4.20-0309-non-reasoning', effort: used, inPrice: rate.inPrice, outPrice: rate.outPrice,
     request: (key, system, user) => ({
       url: 'https://api.grok.com/v1/responses', method: 'post', headers: { Authorization: 'Bearer ' + key },
       body: JSON.stringify({ model: p.model, store: false, max_output_tokens: MAX_OUT, temperature: rate.reasoning ? 0.7 : 0, top_p: 0.95,
@@ -81,7 +86,62 @@ export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = ''): 
   return p;
 }
 export const grok: Provider = grokModel();
-export const PROVIDERS: Record<string, Provider> = { grok };
+
+// ---- other companies. They report tokens, not the charge, so cost is an estimate from the list prices here. ----
+const ROOM = 4000, TRIES = (status: number) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
+const sorter = (credit: RegExp, auth: (status: number, body: string) => boolean): Provider['classify'] => ({ status, body }) =>
+  status >= 400 && status < 500 && (status === 402 || credit.test(body)) ? 'credit' : auth(status, body) ? 'auth' : TRIES(status) ? 'retry' : 'fatal';
+const spent = (p: Provider, i: unknown, o: unknown) => (typeof i === 'number' && typeof o === 'number' ? price(p, i, o) : NaN);
+
+export const claude: Provider = {
+  name: 'claude', label: 'Claude', keyLike: /^sk-ant-/, keyUrl: 'https://platform.claude.com/settings/keys', pay: 'Under billing, buy about $10 of credit. Leave auto-reload off.',
+  model: 'claude-haiku-5-5', effort: 'medium', inPrice: 0.1, outPrice: 0.5, estimated: true, maxOut: ROOM,
+  request: (key, system, user) => ({
+    url: 'https://api.anthropic.com/v1/messages', method: 'post', headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21' },
+    body: JSON.stringify({ model: claude.model, max_tokens: ROOM, system, messages: [{ role: 'user', content: user }],
+      output_config: { effort: claude.effort, format: { type: 'json_schema', schema: SCHEMA } } }),
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usage || {};
+    const text = d.stop_reason === 'end_turn' ? (d.content || []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('') : '';
+    return { text, cost: spent(claude, u.input_tokens, u.output_tokens) };
+  },
+  classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403),
+};
+export const openai: Provider = {
+  name: 'openai', label: 'OpenAI', keyLike: /^sk-(?!ant-)/, keyUrl: 'https://platform.openai.com/api-keys', pay: 'Under billing, add about $10 of credit. Leave auto recharge off. A ChatGPT plan does not include this.',
+  model: 'gpt-6-luna', effort: 'medium', inPrice: 0.1, outPrice: 0.5, estimated: true, maxOut: ROOM,
+  request: (key, system, user) => ({
+    url: 'https://api.openai.com/v1/responses', method: 'post', headers: { Authorization: 'Bearer ' + key },
+    body: JSON.stringify({ model: openai.model, store: false, max_output_tokens: ROOM, reasoning: { effort: openai.effort },
+      input: [{ role: 'system', content: system }, { role: 'user', content: user }],
+      text: { format: { type: 'json_schema', name: 'job_fit', strict: true, schema: SCHEMA } } }),
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usage || {};
+    const text = (d.output || []).filter((o: any) => o.type === 'message').reduce((a: string, o: any) => a + (o.content || []).filter((c: any) => c.type === 'output_text').map((c: any) => c.text).join(''), '');
+    return { text, cost: spent(openai, u.input_tokens, u.output_tokens) };
+  },
+  // A plain rate limit also mentions billing in its text, so only the codes count.
+  classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401),
+};
+export const gemini: Provider = {
+  name: 'gemini', label: 'Gemini', keyLike: /^(AIza|AQ\.)/, keyUrl: 'https://aistudio.google.com/apikey', pay: 'Turn on billing for the project. On the free plan, Google uses what you send, including your profile, to improve its products.',
+  model: 'gemini-3.5-flash-lite', effort: 'low', inPrice: 0.3, outPrice: 2.5, estimated: true, maxOut: ROOM,
+  request: (key, system, user) => ({
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${gemini.model}:generateContent`, method: 'post', headers: { 'x-goog-api-key': key },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig: { maxOutputTokens: ROOM, thinkingConfig: { thinkingLevel: 'LOW' }, responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: SCHEMA } } } }),
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usageMetadata || {};
+    const text = (d.candidates?.[0]?.content?.parts || []).filter((c: any) => !c.thought && typeof c.text === 'string').map((c: any) => c.text).join('');
+    return { text, cost: spent(gemini, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+  },
+  // A short burst limit clears by itself. A used-up day or balance does not.
+  classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b) => s === 401 || s === 403 || (s === 400 && /api.?key/i.test(b))),
+};
+export const PROVIDERS: Record<string, Provider> = { grok, claude, openai, gemini };
 export const promptTokens = (q: { system: string; user: string }) => estTokens(q.system + q.user);
 
 export const PROMPT_VERSION = 'p8';
@@ -126,7 +186,7 @@ Preferences: ${r.guidance || 'none'}`.slice(0, 4000);
   while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
   return { system, user: head + '\n' + d };
 }
-export const maxCost = (p: Provider, q: { system: string; user: string }) => price(p, estTokens(q.system + q.user), MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+export const maxCost = (p: Provider, q: { system: string; user: string }) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1000 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
 
 export interface Score extends Findings { domain: number; work: number; reqs: number; pref: number; reason: string; gaps: string; about: string; domainQuote: string; workQuote: string }
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? clean(v, max) : '');

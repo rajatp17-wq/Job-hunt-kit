@@ -1,17 +1,25 @@
 # Job kit
 
-Daily job discovery and scoring in your own Google account. See `INSTALL.md`.
+Finds jobs every day, scores them with AI and emails the best ones, from one Google Sheet in your own account.
+
+**Set it up:** send this to an AI chat that is connected to your Gmail and Google Drive, such as Grok:
+
+> Help me set up Job kit. Follow https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/AI-SETUP.md
+
+Or follow [INSTALL.md](INSTALL.md).
+
+## What is in this repo
 
 - `src/` shared TypeScript core, Apps Script adapter (`gas.ts`, `page.ts`) and CLI
 - `dist/` prebuilt Apps Script bundle and CLI
-- `src/start.ts` first-run form, CV draft and key check
-- `skills/`, `AGENTS.md` agent instructions
+- `template/Job kit.xlsx` a copy of the master sheet's tabs, built from `src/template.ts`
+- `AI-SETUP.md` instructions for an AI chat that sets the kit up, built from `src/guide.ts`. The same text is the sheet's **Guide for AI** tab
+- `skills/`, `AGENTS.md` instructions for a connected agent
 
-Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`.
-Add a model provider by implementing `Provider` in `src/model.ts`.
+Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`. `test/google.ts` is a small in-memory stand-in for Google Sheets and Apps Script.
 
 ## Releasing
-Bump `version` in `package.json`, run `npm test`, merge, then paste `dist/Code.gs` into the template sheet (see `INSTALL.md`). Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
+Bump `version` in `package.json`, run `npm test`, merge, then paste `dist/Code.gs` into the master file (see `INSTALL.md`). Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
 
 ## Privacy
 This repo holds code only. The CLI keeps personal files outside the checkout: `/cursor/stores/self/job-kit-data` in Grok Build, `~/.job-kit` elsewhere, or `JOBKIT_DATA`. `node dist/jobkit.mjs data` prints the path. `.gitignore` is only a backup, so never commit personal data or put it in PRs or issues.
@@ -19,21 +27,36 @@ This repo holds code only. The CLI keeps personal files outside the checkout: `/
 The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` and `push-prefs --confirmed` sync an editable `preferences.md` in that directory.
 
 ## Tuning without code changes
-- Users edit preferences in the `Settings` tab of the private spreadsheet. Layout: `skills/job-decisions/SKILL.md`.
+- Users edit preferences in the `Settings` tab. Rows can move, so find them by the key in column D. What each accepts is listed in `AI-SETUP.md`.
 - Users: `strongScore`, `okayScore`, `scoringNotes`, `maxStrong`, `minBriefing`, `maxWorthALook`, `maxPerCompany`, `languages`, `locationAliases` (`alias=place`) and `seniorityWords` (`word=level`) in their rules.
 - Maintainers: edit `defaults.json` on `main`. Installs read it once a day as data. `boards` replaces the built-in directory; the other lists add to built-in ones. Invalid files are ignored. Users opt out with `"sharedDefaults": false` in settings.
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
 
 ## Run status
-- The **Status** section of the settings page, the **Run log** tab and the `_run` row show what is happening now, the next run, the last run and anything that needs attention. The log keeps the last 30 runs.
+- The top of the Job kit page, the **Run log** tab and the `_run` and `_next` rows show what is happening now, the next run, the last run and anything that needs attention. The log keeps the last 30 runs.
 - The daily run starts within 15 minutes of the scheduled hour. A rescore or **Run now** before that hour does not replace it. **Run now** after that hour counts as the day's run.
 - Each run sends an email, even when it finds nothing, with the time of the next run.
 - If scoring pauses because of missing credit, a rejected key or an API outage, the kit tries one job an hour later and carries on if that works. Credit and key problems are retried up to 16 times a day, outages up to 3. Jobs keep waiting for the next daily run after that.
 
+## AI keys
+`PROVIDERS` in `src/model.ts` holds Grok, Claude, OpenAI and Gemini. Add another by implementing `Provider`. All get the same prompt and the same answer format, and code turns the answer into the score.
+- Saving a key scores one made-up job with it. A rejected key is not saved. One without credit is, because it needs no replacing.
+- Keys are tried in order. A failed key is marked, the next one takes over in the same run, and jobs that were parked come back. Failed keys and idle backups are checked once a day.
+- Grok reports its charge. The others report tokens, so their cost is worked out from the list prices in the code. Update those when prices change. Every call reserves its highest possible cost before it is made, and one set of limits covers all keys.
+- While the main key works, each backup from another company also scores 10 jobs that the main one just scored. The page shows how often the verdicts matched. This never changes a result.
+- Each job keeps the AI, the model and the time (`reviewed by`, `model` and `reviewed at` in the Jobs tab).
+- Only Grok searches the web for postings. Without a working Grok key, alert jobs that are not on a public board go to manual review.
+
+## First check
+`startCheck` in `src/engine.ts` tests the key, LinkedIn alerts, company pages, the tracker, a test email and the timer, and scores a few real jobs. Only the key, the email and the timer must pass before daily runs start. The rest are warnings, because someone may have no alerts yet.
+
+## Learning
+`src/learn.ts` turns answers in Manual review, CLI decisions and tracker statuses into examples for the prompt. Once a week it looks for patterns. Score changes of up to 5 points apply by themselves and can be undone. Anything that hides jobs is only suggested, and never suggested when it would have hidden a job the user liked. It needs no extra AI calls.
+
 ## Scoring
 In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.
 - Domain fit (`core`, `close`, `adjacent`, `weak`, `unrelated`) and overlap with the core work (`same`, `most`, `some`, `general`, `different`) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.
-- The scoring model is a setting: `grok-4.20-0309-non-reasoning` (default), `grok-4.6` or `grok-4.7`. `reasoningEffort` is `low`, `medium`, `high` or `xhigh`. Leave it blank to send the model's own default, which is `high` on 4.6 and 4.7. Set both on the settings page or the Settings tab. Changing the default in code would switch a running kit before the owner chooses, so a fresh install keeps the current non-reasoning model.
+- The scoring model is a setting: `grok-4.20-0309-non-reasoning` (default), `grok-4.6` or `grok-4.7`. `reasoningEffort` is `low`, `medium`, `high` or `xhigh`. Leave it blank to send the model's own default, which is `high` on 4.6 and 4.7. Set both in the Settings tab. Changing the default in code would switch a running kit before the owner chooses, so a fresh install keeps the current non-reasoning model.
 - Optional rules, all off or neutral by default: `juniorYearsMax` (closed ranges in the posting or its title), `flexibleLeveling`, `openYearsNeedSenior`, `levelRules` (`action=note` marks a role as slightly below you and takes off 4 points, but never drops it for that alone; a closed range under `juniorYearsMax` still rejects it), `specialistGap` (`exclude` or `keep`), `languagePreference` (`required` or `strong`), `homePlaces` and `relaxedMatchPlaces`. When the location lists are set, home places skip the match bars, relaxed places need a close domain even if day-to-day work is only partial, and every other place needs a close match on both.
 - Stated requirements (0-3). A notable gap costs 14 points and a clearly missing required background costs 24, and both cap the role at Okay. Such a gap needs a quoted minimum requirement for specialist experience that the profile does not cover. Otherwise it costs at most 3.
 - Level fit. A slight mismatch costs 8 and caps at Okay.
@@ -64,7 +87,7 @@ Searches stop at 20 a day, or at half of the daily or monthly spending cap, so s
 A job that passes the code rules but has no posting is never scored or dropped on its title. It gets the state `review` and goes to the **Manual review** tab and the daily email. The one exception is a title that states a dealbreaker itself, such as "5-7 years" (with `juniorYearsMax`) or "Mandarin required". Code rejects those and quotes the words.
 
 The user answers in the tab, and the kit applies it within 15 minutes while it is live:
-- **Interested** adds the job to the tracker as Shortlisted. In shadow mode it is noted, and added once tracker writes are on.
+- **Interested** adds the job to the tracker as Shortlisted. With **Add matches to my tracker** off it is noted, and added once that is on.
 - **Not for me** closes it with the reason, and marks it Skipped in the tracker.
 - **A pasted description** is checked against the rules and scored like any posting. If today's run has not finished or scoring is paused, that waits for the next run.
 
@@ -74,7 +97,7 @@ Until it is answered, a job gets one more web search on a later day. If a postin
 Every daily run starts with jobs left unscored by earlier runs, for example after a skipped run, a spending cap or a rejected key. They do not expire with age. Only when more than 400 wait does the kit drop the lowest ranked, with that reason. LinkedIn jobs the kit could not search for within two days go to manual review meanwhile.
 
 ### Reasons
-Every dropped job whose title matched keeps its `reason` in the Jobs tab: the rule that decided it, or the score, the score it needed and the biggest cost. `points` shows the full sum. Jobs filtered before scoring are judged again when the rules change.
+Every dropped job whose title matched keeps its `reason` in the Jobs tab: the rule that decided it, or the score, the score it needed and the biggest cost. `points` shows the full sum. The email lists up to three close calls (within 10 points of the bar, with no dealbreaker) and only counts the rest. Jobs filtered before scoring are judged again when the rules change.
 
 ### Tracker matching
 Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
@@ -93,14 +116,14 @@ JOBKIT_DATA=/path/to/private node dist/jobkit.mjs compare --cases calibration/po
 `--run` needs `XAI_API_KEY`. It scores each model and writes `results.json` under the private data directory. Labels stay in that directory.
 
 ## Application tracking from email
-Off by default. Set **Track applications from email** (`_track`, row 43) on the Settings tab to `yes`. Only mail received after that moment is read, once per daily run, from the Gmail account the kit runs in. Switching it off and on starts again from the new moment.
+Off by default. Set **Track applications from email** (`_track`) on the Settings tab to `yes`. Only mail received after that moment is read, once per daily run, from the Gmail account the kit runs in. Switching it off and on starts again from the new moment.
 
 - `src/applied.ts` recognises confirmations from LinkedIn, Greenhouse, Ashby, Lever, Workday, SmartRecruiters, Rippling, other common hiring systems and employer domains. It extracts company, role, date, and a posting link or requisition id when present. Parsing is code only, in English, with no model calls.
 - Rejections, interview invites, replies, unfinished applications, account mail and non-job applications are ignored. LinkedIn mail about your own applications is kept out of job alerts.
 - A new role is appended as Applied with the date, source and a note. One matching Shortlisted row moves to Applied and gets a date if empty. Rows in any other status are left alone. Nothing is deleted.
 - These are listed in the briefing and not written: no role title, several matching rows, a likely duplicate under another title, an unverified sender, a sender domain that does not fit the company, or a thank-you with no sign the application is pending.
 - Recorded applications are excluded from suggestions, including queued, scored and snoozed jobs.
-- In shadow mode nothing is written and the briefing shows what would be. Those applications are still excluded from suggestions and are not written later.
+- While tracker writes are off, nothing is written and the briefing shows what would be. Those applications are still excluded from suggestions and are not written later.
 - The tracker tab is copied to a backup tab before the first write. At most 25 rows are written per run.
 
-**Tradeoff.** Anyone who can edit the private settings spreadsheet, including an agent with Sheets access, can switch this on. Writing to the tracker still requires turning off shadow mode on the owner-only settings page. The sync endpoint cannot change the switch. Automatic parsing can misread an unusual email, so check the briefing.
+**Tradeoff.** Anyone who can edit the sheet can switch this on, and can turn on tracker writes or link another tracker. The sync endpoint cannot. Automatic parsing can misread an unusual email, so check the briefing.

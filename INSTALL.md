@@ -1,74 +1,88 @@
-# Install Job kit
+# Set up Job kit
 
-You need a Gmail account, ideally the one that receives your LinkedIn job alerts, and a Grok API key. Nothing is installed on your computer.
+Job kit finds jobs every day, scores them with AI and emails you the best ones. It is one Google Sheet with a script inside, in your own account. Nothing is installed on your computer.
 
-## 1. Get a Grok key
-In the [Grok console](https://console.x.ai), create a separate team, add a small prepaid balance (about $10), leave auto top-up off and keep invoiced billing at $0. Create an API key there.
+## The easy way: let an AI chat do it
+Open an AI chat that is connected to your Gmail and Google Drive, such as Grok, and send it this:
 
-## 2. Copy the spreadsheet
-1. Open the copy link you were given and click **Make a copy**. It includes the script, which runs only in your account. No link yet? See [Maintainers](#maintainers-make-the-copy-link), or install by hand below.
-2. In your copy, wait a few seconds for the **Job kit** menu, then choose **Job kit > Open Job kit**.
-3. Approve access. If Google warns the app is unverified, choose **Advanced**, then continue. Open the menu again.
+> Help me set up Job kit. Follow https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/AI-SETUP.md
 
-Signed in to several Google accounts? Use a private window with only this one, or permissions may fail.
+It finds the right Gmail, makes your copy of the sheet, drafts your settings from your CV, and asks only what it cannot work out. Two things are left for you, because no chat can do them:
+1. **Approve access.** In your sheet, choose **Job kit > Open Job kit** (right of Help). If Google says the app is not verified, choose **Advanced**, then continue. The script is your own copy and runs only in your account. Then open the menu again.
+2. **Paste your AI key** on the page that opens. It is tested by scoring a made-up job, and a key that is rejected is not saved.
 
-## 3. Fill in the form
-1. Paste your key. The kit checks it with Grok before saving.
-2. Paste your CV and click **Draft from my CV**, or type at least your job titles and places. Check every field, including those under **More preferences**. The CV goes to Grok once and is not kept in the spreadsheet.
-3. Pick the hour, click **Save and preview**, then **Start daily runs**.
+Then the kit tests six things by itself: the key, LinkedIn alerts, company job pages, the tracker, a test email and the timer. Once the key, the email and the timer pass, daily runs start and the first full run begins. Problems with the other three are shown, but do not hold it back.
 
-Shadow mode starts on. The kit writes nothing to a tracker until you turn it off under all settings. Keep the spreadsheet private: it holds your profile and job history.
+## Without a chat
+1. Open the copy link you were given and click **Make a copy**. Use the Google account that gets your LinkedIn job alerts. No link yet? See [Maintainers](#maintainers-the-master-file).
+2. Fill in column B of the **Settings** tab. Only **Job titles** is required.
+3. Do the two steps above.
 
-## Everyday use
-Open the settings page from the **Job kit** menu, or from your web app bookmark if you installed by hand.
-- **See what is happening:** **Status** at the top shows the last run, any problem and the next run. **Run now** starts one straight away. The spreadsheet's **Run log** tab keeps the history.
-- **Read the daily email:** roles that fit come first. **Manual review required** lists jobs whose full posting could not be found, even by searching the web. **Dropped, and why** names the rule or score that ruled each job out. Jobs dropped only because the title doesn't match are counted, not listed.
-- **Answer manual reviews:** open the **Manual review** tab (the email links to it). Pick **Interested** to send the job to your tracker, or **Not for me** to close it, with a reason if you like. Or paste the job description and the kit scores it: double-click the cell first, or the text spreads over several rows. The **Result** column shows what happened, within about 15 minutes.
-- **See how a score was built:** in the **Jobs** tab, **reason** names what decided it and **points** shows every addition and deduction.
-- **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. In a copied install, that is the tab in your copy. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
-- **Track applications from email:** set **Track applications from email** near the bottom of the Settings tab to `yes`. From then on, each daily run reads new application confirmation emails in the kit's Gmail and marks those roles Applied in your tracker. Unclear ones appear in your briefing. Try it in shadow mode first, where it only reports. Anyone who can edit that spreadsheet can flip this switch, but tracker writes still need shadow mode off on the settings page.
-- **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
-- **Stop and resume:** click **Stop everything** on the settings page. **Resume** restarts the schedule. The **Kit status** row at the bottom of the Settings tab shows whether the kit is live and when it last checked in.
-- **Alerts in another inbox:** add a Gmail filter there that forwards mail from `jobalerts-noreply@linkedin.com`. For manual forwards, list that address under forwarding addresses.
-- **Upgrade:** see below. Your data stays.
-- **Remove:** stop the kit, then delete its spreadsheet (and the script project, if you installed it by hand).
+Signed in to several Google accounts? Use a private window with only this one, or Google may refuse the permissions.
+
+## Getting an AI key
+The page links to the right place for each company. Put in about $10 and leave automatic top-up off.
+
+| Company | Model used | Good to know |
+|---|---|---|
+| Grok | `grok-4.20-0309-non-reasoning` | The best first choice. Only Grok can search the web for the full posting behind a LinkedIn alert. |
+| Claude | `claude-haiku-5-5` | Costs are estimates. |
+| OpenAI | `gpt-6-luna` | Costs are estimates. A ChatGPT plan does not include API use. |
+| Gemini | `gemini-3.5-flash-lite` | Costs are estimates. Turn on billing: on the free plan Google uses what you send, including your profile, to improve its products. |
+
+Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
+
+**Backup keys.** You can save up to four keys. The top one is the main key, and the next one that works takes over in the same run when it fails. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the main one takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the backup, so the page can show how often the two agree.
+
+## Where things are
+| Place | What it is for |
+|---|---|
+| **Settings** tab | What you are looking for. Edit column B, or ask your AI chat. Changes apply within 15 minutes, and **Status** names any mistake. |
+| **Job kit** page (the menu) | AI keys, the spending limit, checks, and turning daily runs on or off. |
+| **Applications** tab | Your tracker, unless you link your own. |
+| **Manual review** tab | Jobs that need your answer. |
+| **Learning** tab | What the kit learned from your answers. |
+| **Jobs** and **Run log** tabs | Every job with its reason, points and reviewer, and every run. |
+
+Keep the sheet private. It holds your profile and job history.
+
+## Every day
+- **The email** lists the jobs that fit, those that need your answer, and up to three close calls. Other dropped jobs are only counted, with a link to the **Jobs** tab.
+- **Manual review** holds jobs whose full posting could not be found. Pick **Interested** to add the job to your tracker or **Not for me** to close it, and a reason if you like. Or double-click the cell and paste the job description, and the kit scores it. **Result** shows what happened within about 15 minutes.
+- **Learning.** Your answers go to the AI as examples in the next run. Once a week the kit looks for patterns. Small score changes apply by themselves and can be undone in the **Learning** tab. Anything that would hide jobs waits for your yes.
+- **Is it running?** The page and the **Kit status** and **Next step** rows say when the next run is and what needs you. **Run now** starts one straight away.
+
+## Your own tracker
+Put its link in **Tracker link**. It keeps its format: the kit matches your columns and statuses, shows the match in **Matched columns** and **Matched statuses** where you can correct it, adds rows, and leaves other columns alone. If it cannot edit the sheet, jobs go to the **Applications** tab until it can.
+
+To use the kit's format without losing history, put the link in **Copy an old tracker**. Every row and column is copied and the old sheet is not changed.
+
+**Track applications from email** (off at first) reads new application confirmations in this Gmail and marks those jobs Applied.
+
+## Alerts in another inbox
+The kit reads only the Gmail of the account that owns the sheet. In the other mailbox, add a rule that forwards mail from `jobalerts-noreply@linkedin.com`. If you forward by hand, add your address to **Forwarding addresses**.
 
 ## Upgrade
-Replace `Code.gs` in the script editor with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save. If you use a web app, also choose **Deploy > Manage deployments > Edit > New version** for each.
+Your settings, keys and history stay.
+1. Open the script: in the sheet, **Extensions > Apps Script**. An older install opens at [script.google.com](https://script.google.com).
+2. Replace all of `Code.gs` with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save.
+3. If you use a web app, choose **Deploy > Manage deployments > Edit > New version** for each.
 
-Get `Code.gs` and `appsscript.json` from the same place. A copied spreadsheet uses `appsscript.sheet.json`, which has one extra permission for showing the settings window.
+## Remove
+Choose **Turn off daily runs** on the page, then delete the sheet (and the script project, if it is separate).
 
-## Connect your agent (optional)
-Without this step the briefing arrives by email.
-1. Add a second deployment: **Deploy > New deployment > Web app**, **Execute as: Me**, **Who has access: Anyone**. It only answers requests carrying your secret token.
-2. Click **Create sync token** on the settings page.
-3. In your agent's secret settings, save that token as `JOBKIT_TOKEN` and the second URL as `JOBKIT_URL`. Never paste either into chat.
-4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your scheduled hour.
+## Connect an agent (optional)
+Without this, the briefing arrives by email.
+1. In the script, choose **Deploy > New deployment > Web app**, **Execute as: Me**, **Who has access: Anyone**. It only answers requests that carry your secret token.
+2. On the Job kit page, under **Advanced**, click **Create agent sync token**.
+3. In your agent's secret settings, save the token as `JOBKIT_TOKEN` and the web app URL as `JOBKIT_URL`. Never paste either into a chat.
+4. Ask your agent to run `node dist/jobkit.mjs status` and to set one daily timer 90 minutes after your run time.
 
+## Maintainers: the master file
+People copy one public Google Sheet that holds the tabs and the script. This repo holds a copy of both: [`template/Job kit.xlsx`](template/Job%20kit.xlsx) for the tabs, `dist/Code.gs` and `dist/appsscript.sheet.json` for the script. An uploaded file cannot carry a script, so it takes about five minutes by hand, once:
+1. Upload `template/Job kit.xlsx` to Google Drive, open it and choose **File > Save as Google Sheets**. Use a personal Google account, because work and school accounts often block public links.
+2. Open **Extensions > Apps Script** and paste [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) over the code there. In **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, replace that file with [appsscript.sheet.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.sheet.json), and save both.
+3. Do not open **Job kit** in this file. It must stay empty.
+4. Share it as **Anyone with the link, Viewer**. Put its address in `MASTER` in `src/guide.ts` and run `npm run build`.
 
-## Install by hand
-Use this if you don't have a copy link, or want the settings page as a web app.
-
-1. Sign in to the Gmail account that receives your LinkedIn job alerts. A private browser window avoids Google's multi-account errors.
-2. Open [script.google.com](https://script.google.com) and click **New project**. Name it `Job kit`.
-3. Replace everything in `Code.gs` with the kit's code. Copy it by running this in Terminal, then paste with Cmd+V:
-   `curl -fsSL https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs | pbcopy`
-4. Open **Project Settings** (gear icon) and tick **Show "appsscript.json" manifest file in editor**. Back in the editor, replace `appsscript.json` the same way and save:
-   `curl -fsSL https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.json | pbcopy`
-
-Prefer the browser? Open [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) or [appsscript.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.json), press Cmd+A, then Cmd+C.
-
-
-Then open your settings page. Click **Deploy > New deployment**, choose **Web app**, set **Execute as: Me** and **Who has access: Only myself**, then **Deploy** and approve access. If Google warns the app is unverified, choose **Advanced**, then **Go to Job kit**. This is your own private script. Open the web app URL and bookmark it.
-
-If the page reports a missing permission, go back to the editor, choose `setup`, click **Run**, approve, and reload the page.
-
-
-## Maintainers: make the copy link
-Do this once, in about five minutes:
-1. Create a blank Google Sheet named `Job kit`, then open **Extensions > Apps Script**.
-2. Paste [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) over the code there. In **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [appsscript.sheet.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.sheet.json) and save both.
-3. Reload the sheet. It writes its **Start here** page and shows the **Job kit** menu. Don't open the kit here.
-4. Share it as **Anyone with the link, Viewer**. The copy link is its address with `/edit...` replaced by `/copy`.
-
-Never share your own kit's spreadsheet this way: copies carry everything in them. After a release, paste the new `Code.gs` into the template so new copies get it.
+Never share your own kit's sheet this way, because copies carry everything in it. After a release, paste the new `Code.gs` into the master file.

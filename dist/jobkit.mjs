@@ -1074,6 +1074,7 @@ function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "") {
     label: "Grok",
     keyLike: /^xai-/,
     keyUrl: "https://console.x.ai",
+    pay: "Under billing, add about $10. Leave auto top-up off.",
     model: RATES[model] ? model : "grok-4.20-0309-non-reasoning",
     effort: used,
     inPrice: rate2.inPrice,
@@ -1111,6 +1112,104 @@ function grokModel(model = "grok-4.20-0309-non-reasoning", effort = "") {
   return p;
 }
 var grok = grokModel();
+var ROOM = 4e3;
+var TRIES = (status) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
+var sorter = (credit, auth) => ({ status, body }) => status >= 400 && status < 500 && (status === 402 || credit.test(body)) ? "credit" : auth(status, body) ? "auth" : TRIES(status) ? "retry" : "fatal";
+var spent = (p, i, o) => typeof i === "number" && typeof o === "number" ? price(p, i, o) : NaN;
+var claude = {
+  name: "claude",
+  label: "Claude",
+  keyLike: /^sk-ant-/,
+  keyUrl: "https://platform.claude.com/settings/keys",
+  pay: "Under billing, buy about $10 of credit. Leave auto-reload off.",
+  model: "claude-haiku-5-5",
+  effort: "medium",
+  inPrice: 0.1,
+  outPrice: 0.5,
+  estimated: true,
+  maxOut: ROOM,
+  request: (key2, system, user) => ({
+    url: "https://api.anthropic.com/v1/messages",
+    method: "post",
+    headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" },
+    body: JSON.stringify({
+      model: claude.model,
+      max_tokens: ROOM,
+      system,
+      messages: [{ role: "user", content: user }],
+      output_config: { effort: claude.effort, format: { type: "json_schema", schema: SCHEMA } }
+    })
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usage || {};
+    const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") : "";
+    return { text, cost: spent(claude, u.input_tokens, u.output_tokens) };
+  },
+  classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
+};
+var openai = {
+  name: "openai",
+  label: "OpenAI",
+  keyLike: /^sk-(?!ant-)/,
+  keyUrl: "https://platform.openai.com/api-keys",
+  pay: "Under billing, add about $10 of credit. Leave auto recharge off. A ChatGPT plan does not include this.",
+  model: "gpt-6-luna",
+  effort: "medium",
+  inPrice: 0.1,
+  outPrice: 0.5,
+  estimated: true,
+  maxOut: ROOM,
+  request: (key2, system, user) => ({
+    url: "https://api.openai.com/v1/responses",
+    method: "post",
+    headers: { Authorization: "Bearer " + key2 },
+    body: JSON.stringify({
+      model: openai.model,
+      store: false,
+      max_output_tokens: ROOM,
+      reasoning: { effort: openai.effort },
+      input: [{ role: "system", content: system }, { role: "user", content: user }],
+      text: { format: { type: "json_schema", name: "job_fit", strict: true, schema: SCHEMA } }
+    })
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usage || {};
+    const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join(""), "");
+    return { text, cost: spent(openai, u.input_tokens, u.output_tokens) };
+  },
+  // A plain rate limit also mentions billing in its text, so only the codes count.
+  classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401)
+};
+var gemini = {
+  name: "gemini",
+  label: "Gemini",
+  keyLike: /^(AIza|AQ\.)/,
+  keyUrl: "https://aistudio.google.com/apikey",
+  pay: "Turn on billing for the project. On the free plan, Google uses what you send, including your profile, to improve its products.",
+  model: "gemini-3.5-flash-lite",
+  effort: "low",
+  inPrice: 0.3,
+  outPrice: 2.5,
+  estimated: true,
+  maxOut: ROOM,
+  request: (key2, system, user) => ({
+    url: `https://generativelanguage.googleapis.com/v1beta/models/${gemini.model}:generateContent`,
+    method: "post",
+    headers: { "x-goog-api-key": key2 },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { maxOutputTokens: ROOM, thinkingConfig: { thinkingLevel: "LOW" }, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } }
+    })
+  }),
+  parse(body) {
+    const d = JSON.parse(body), u = d.usageMetadata || {};
+    const text = (d.candidates?.[0]?.content?.parts || []).filter((c) => !c.thought && typeof c.text === "string").map((c) => c.text).join("");
+    return { text, cost: spent(gemini, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+  },
+  // A short burst limit clears by itself. A used-up day or balance does not.
+  classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b2) => s === 401 || s === 403 || s === 400 && /api.?key/i.test(b2))
+};
 var promptTokens = (q) => estTokens(q.system + q.user);
 var PROMPT_VERSION = "p8";
 var estTokens = (s) => {
@@ -1151,7 +1250,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
   while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
   return { system, user: head + "\n" + d };
 }
-var maxCost = (p, q) => price(p, estTokens(q.system + q.user), MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+var maxCost = (p, q) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
 var str2 = (v, max = 200) => typeof v === "string" ? clean(v, max) : "";
 var DOMAIN = { core: 4, close: 3, adjacent: 2, weak: 1, unrelated: 0 };
 var WORK = { same: 4, most: 3, some: 2, general: 1, different: 0 };
@@ -1544,7 +1643,7 @@ async function compare(a) {
   const outDir = join2(dataDir(), "calibration", "compare-" + (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "").slice(0, 15));
   mkdirSync2(outDir, { recursive: true, mode: 448 });
   const results = [];
-  let spent = 0;
+  let spent2 = 0;
   for (const pr of providers) {
     for (const row of jobs) {
       const base = { number: row.p.number, company: row.p.company, title: row.p.title, label: band(row.p), model: pr.model, effort: pr.effort };
@@ -1557,14 +1656,14 @@ async function compare(a) {
       const body = await res.text();
       if (res.status !== 200) throw new Error(`model API HTTP ${res.status} for ${pr.model} posting ${row.p.number}`);
       const u = pr.parse(body);
-      if (isFinite(u.cost)) spent += u.cost;
+      if (isFinite(u.cost)) spent2 += u.cost;
       const sc = parseScore(u.text), f = applyFindings(sc, rules, row.job);
       const tier = f.out ? null : tierOf(f.score, void 0, rules);
       results.push({ ...base, outcome: f.out ? "excluded" : tier || "reject", score: f.score, chance: f.chance, factors: f.factors, reason: f.reason, gaps: f.gaps, cost: u.cost });
     }
   }
-  writeFileSync2(join2(outDir, "results.json"), JSON.stringify({ prompt: PROMPT_VERSION, effort, models, spent, results }, null, 1), { mode: 384 });
-  return header.concat(`Wrote ${results.length} results to ${outDir}`, `Billed about $${spent.toFixed(3)}`).join("\n");
+  writeFileSync2(join2(outDir, "results.json"), JSON.stringify({ prompt: PROMPT_VERSION, effort, models, spent: spent2, results }, null, 1), { mode: 384 });
+  return header.concat(`Wrote ${results.length} results to ${outDir}`, `Billed about $${spent2.toFixed(3)}`).join("\n");
 }
 
 // src/eval.ts

@@ -1,4 +1,4 @@
-// Job kit 0.2.0
+// Job kit 0.3.0
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -2410,6 +2410,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
       label: "Grok",
       keyLike: /^xai-/,
       keyUrl: "https://console.x.ai",
+      pay: "Under billing, add about $10. Leave auto top-up off.",
       model: RATES[model] ? model : "grok-4.20-0309-non-reasoning",
       effort: used,
       inPrice: rate2.inPrice,
@@ -2448,7 +2449,106 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     return p;
   }
   var grok = grokModel();
-  var PROVIDERS = { grok };
+  var ROOM = 4e3;
+  var TRIES = (status) => status === 0 || status === 408 || status === 409 || status === 429 || status >= 500;
+  var sorter = (credit, auth) => ({ status, body: body2 }) => status >= 400 && status < 500 && (status === 402 || credit.test(body2)) ? "credit" : auth(status, body2) ? "auth" : TRIES(status) ? "retry" : "fatal";
+  var spent = (p, i, o) => typeof i === "number" && typeof o === "number" ? price(p, i, o) : NaN;
+  var claude = {
+    name: "claude",
+    label: "Claude",
+    keyLike: /^sk-ant-/,
+    keyUrl: "https://platform.claude.com/settings/keys",
+    pay: "Under billing, buy about $10 of credit. Leave auto-reload off.",
+    model: "claude-haiku-5-5",
+    effort: "medium",
+    inPrice: 0.1,
+    outPrice: 0.5,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: "https://api.anthropic.com/v1/messages",
+      method: "post",
+      headers: { "x-api-key": key2, "anthropic-version": "2026-10-21" },
+      body: JSON.stringify({
+        model: claude.model,
+        max_tokens: ROOM,
+        system,
+        messages: [{ role: "user", content: user }],
+        output_config: { effort: claude.effort, format: { type: "json_schema", schema: SCHEMA } }
+      })
+    }),
+    parse(body2) {
+      const d = JSON.parse(body2), u = d.usage || {};
+      const text = d.stop_reason === "end_turn" ? (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("") : "";
+      return { text, cost: spent(claude, u.input_tokens, u.output_tokens) };
+    },
+    classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403)
+  };
+  var openai = {
+    name: "openai",
+    label: "OpenAI",
+    keyLike: /^sk-(?!ant-)/,
+    keyUrl: "https://platform.openai.com/api-keys",
+    pay: "Under billing, add about $10 of credit. Leave auto recharge off. A ChatGPT plan does not include this.",
+    model: "gpt-6-luna",
+    effort: "medium",
+    inPrice: 0.1,
+    outPrice: 0.5,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: "https://api.openai.com/v1/responses",
+      method: "post",
+      headers: { Authorization: "Bearer " + key2 },
+      body: JSON.stringify({
+        model: openai.model,
+        store: false,
+        max_output_tokens: ROOM,
+        reasoning: { effort: openai.effort },
+        input: [{ role: "system", content: system }, { role: "user", content: user }],
+        text: { format: { type: "json_schema", name: "job_fit", strict: true, schema: SCHEMA } }
+      })
+    }),
+    parse(body2) {
+      const d = JSON.parse(body2), u = d.usage || {};
+      const text = (d.output || []).filter((o) => o.type === "message").reduce((a, o) => a + (o.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join(""), "");
+      return { text, cost: spent(openai, u.input_tokens, u.output_tokens) };
+    },
+    // A plain rate limit also mentions billing in its text, so only the codes count.
+    classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401)
+  };
+  var gemini = {
+    name: "gemini",
+    label: "Gemini",
+    keyLike: /^(AIza|AQ\.)/,
+    keyUrl: "https://aistudio.google.com/apikey",
+    pay: "Turn on billing for the project. On the free plan, Google uses what you send, including your profile, to improve its products.",
+    model: "gemini-3.5-flash-lite",
+    effort: "low",
+    inPrice: 0.3,
+    outPrice: 2.5,
+    estimated: true,
+    maxOut: ROOM,
+    request: (key2, system, user) => ({
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${gemini.model}:generateContent`,
+      method: "post",
+      headers: { "x-goog-api-key": key2 },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: { maxOutputTokens: ROOM, thinkingConfig: { thinkingLevel: "LOW" }, responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: SCHEMA } } }
+      })
+    }),
+    parse(body2) {
+      var _a, _b, _c;
+      const d = JSON.parse(body2), u = d.usageMetadata || {};
+      const text = (((_c = (_b = (_a = d.candidates) == null ? void 0 : _a[0]) == null ? void 0 : _b.content) == null ? void 0 : _c.parts) || []).filter((c) => !c.thought && typeof c.text === "string").map((c) => c.text).join("");
+      return { text, cost: spent(gemini, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
+    },
+    // A short burst limit clears by itself. A used-up day or balance does not.
+    classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b2) => s === 401 || s === 403 || s === 400 && /api.?key/i.test(b2))
+  };
+  var PROVIDERS = { grok, claude, openai, gemini };
   var PROMPT_VERSION = "p8";
   var estTokens = (s) => {
     const wide = s.replace(/[\x00-\x7f]/g, "").length;
@@ -2489,7 +2589,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
     while (estTokens(system + head + d) > MAX_IN && d.length > 10) d = excerpt(all, Math.floor(d.length * 0.8));
     return { system, user: head + "\n" + d };
   }
-  var maxCost = (p, q) => price(p, estTokens(q.system + q.user), MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
+  var maxCost = (p, q) => price(p, estTokens(q.system + q.user) + (p.maxOut ? 1e3 : 0), p.maxOut || MAX_OUT + (REASONING_TOKENS[p.effort] || 0));
   var str2 = (v, max = 200) => typeof v === "string" ? clean(v, max) : "";
   var DOMAIN = { core: 4, close: 3, adjacent: 2, weak: 1, unrelated: 0 };
   var WORK = { same: 4, most: 3, some: 2, general: 1, different: 0 };
@@ -2981,6 +3081,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
   var MAX_DROPPED = 25;
   var MAX_CLOSE = 3;
   var CLOSE_BY = 10;
+  var MAX_COMPARE = 10;
   var CLOSE2 = "Close call: ";
   var PLAIN = {
     location: "in the wrong place",
@@ -3183,7 +3284,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return l.find((k) => !k.bad || k.bad === "unchecked") || l[0];
     }
     keyViews() {
-      return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : "", cmp: k.cmp }));
+      return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : "", estimated: this.ai(k).estimated, cmp: k.cmp }));
     }
     keyProblem() {
       const l = this.keys(), k = l[0];
@@ -3270,13 +3371,21 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return this.keyViews().find((x) => x.id === rec.id);
     }
     removeKey(id) {
-      this.env.mutex(() => this.saveKeys(this.keys().filter((k) => k.id !== id)));
+      this.env.mutex(() => {
+        const l = this.keys();
+        this.saveKeys(this.ranked(l, l.filter((k) => k.id !== id)));
+      });
+    }
+    /** How often a backup agreed with the main AI says nothing once another key is the main one. */
+    ranked(was, l) {
+      var _a, _b;
+      return ((_a = was[0]) == null ? void 0 : _a.id) === ((_b = l[0]) == null ? void 0 : _b.id) ? l : l.map((k) => ({ ...k, cmp: void 0 }));
     }
     /** Moves a key to the top, so it becomes the main one. */
     firstKey(id) {
       this.env.mutex(() => {
         const l = this.keys();
-        this.saveKeys(l.filter((k) => k.id === id).concat(l.filter((k) => k.id !== id)));
+        this.saveKeys(this.ranked(l, l.filter((k) => k.id === id).concat(l.filter((k) => k.id !== id))));
       });
     }
     /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
@@ -4209,6 +4318,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
     find(run, rules, jobs, save, timeLeft) {
+      var _a;
       const k = this.keys().find((x) => x.p === "grok" && (!x.bad || x.bad === "unchecked")) || this.current(), p = k && this.ai(k), caps = this.caps(), now = this.env.now(), dec = this.decisions();
       if (!(p == null ? void 0 : p.find) || !k) return true;
       const key2 = k.key;
@@ -4262,8 +4372,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         });
         if (ok) run.probe = false;
         if (trip) {
-          record(l, false, trip);
+          const main = ((_a = this.current()) == null ? void 0 : _a.id) === k.id;
           this.mark(k.id, { bad: trip, badAt: now });
+          if (this.keys().some((x) => !x.bad)) {
+            if (main) this.switchKey(run, { ...l, tripped: trip }, { ...k, bad: trip }, jobs);
+          } else record(l, false, trip);
         }
         this.env.set("ledger", l);
         if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
@@ -4392,7 +4505,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         const s = this.settings(), d = this.decisions();
         d[r.ref] = { action: "interested", at: this.env.now(), reason: text || void 0 };
         this.env.set("decisions", d);
-        if (!s.tracker || s.shadow !== false) return NOTED + "it goes to your tracker once tracker writes are on (shadow mode off)";
+        if (!s.tracker || s.shadow !== false) return NOTED + "it goes to your tracker once Add matches to my tracker is on in Settings";
         const n = this.write((t) => t.add([{ job: r.job, fit: r.tier || "", status: "Shortlisted", notes: "You marked it Interested in manual review.", note: text }], inTracker));
         return n ? "Added to your tracker as Shortlisted" : "Already in your tracker";
       });
@@ -4542,7 +4655,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             break;
           }
           run.calls++;
-          calls.push({ r, q, cost });
+          calls.push({ r, q, cost, job: { ...r.job } });
         }
         if (!calls.length) {
           if (run.cap) break;
@@ -4617,10 +4730,51 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           run.modelError = l.tripped;
           break;
         }
+        if (okCount && k.id === main && !run.preview && !run.cap && timeLeft()) this.compare(run, k, calls.filter((c) => c.r.state === "scored"), rules, past);
         if (run.cap) break;
         if (retry && !okCount) this.env.sleep(2e3 * l.fails);
       }
       if (run.cap || run.modelError || !queue().length || run.stats.scored >= limit) run.phase = "done";
+    }
+    /** Once per backup: it scores up to 10 jobs the main AI just scored, so the user can see how often the two agree. Never changes a result. */
+    compare(run, main, done, rules, past) {
+      var _a;
+      const b2 = this.keys().find((x) => {
+        var _a2;
+        return x.id !== main.id && x.p !== main.p && !x.bad && (((_a2 = x.cmp) == null ? void 0 : _a2[1]) || 0) < MAX_COMPARE;
+      });
+      if (!b2) return;
+      const p = this.ai(b2), caps = this.caps(), l = this.ledger(), list5 = [];
+      for (const c of done.slice(0, MAX_COMPARE - (((_a = b2.cmp) == null ? void 0 : _a[1]) || 0))) {
+        const cost = maxCost(p, c.q);
+        if (reserve(l, caps, cost, run.calls, false)) break;
+        run.calls++;
+        list5.push({ c, cost });
+      }
+      if (!list5.length) return;
+      this.env.set("ledger", l);
+      let [same3, total] = b2.cmp || [0, 0], bad = "";
+      const results = this.env.http(list5.map(({ c }) => p.request(b2.key, c.q.system, c.q.user)));
+      list5.forEach(({ c, cost }, i) => {
+        const res = results[i] || { status: 0, body: "" };
+        let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
+        if (res.status === 200) try {
+          const u = p.parse(res.body);
+          if (isFinite(u.cost)) actual = u.cost;
+          const f = applyFindings(parseScore(u.text), rules, c.job, c.r.miss, past.length > 0);
+          total++;
+          if ((!f.out && !!tierOf(f.score, c.r.miss, rules)) === !!c.r.tier) same3++;
+        } catch {
+        }
+        else {
+          const kind = p.classify(res);
+          if (kind !== "retry") bad = kind;
+        }
+        settle(l, cost, actual);
+        run.stats.usd += actual;
+      });
+      this.env.set("ledger", l);
+      this.mark(b2.id, { cmp: total ? [same3, total] : void 0, ...bad ? { bad, badAt: this.env.now() } : {} });
     }
     decisions() {
       return this.env.get("decisions") || {};
@@ -4761,8 +4915,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     /** Things worth a line in the email that are not problems with this run. */
     notes(run) {
       const last = this.env.get("lastAlert"), quiet = last ? Math.floor((this.env.now() - last) / DAY3) : 0, ask = this.ideas().filter((i) => i.state === "ask").length;
+      const main = this.keys()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
       return [
-        run.switched ? `A backup AI key was used. ${run.switched}` : "",
+        run.switched ? `A backup AI key was used. ${run.switched}${back}` : main && cur && cur.id !== main.id ? `A backup AI key was used. ${LABEL(main.p)}: still ${PAUSED[main.bad] || "not working"}, so ${LABEL(cur.p)} does the scoring.${back}` : "",
         quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : "",
         ask ? `The kit learned something from your answers. ${ask} suggestion${ask === 1 ? " waits" : "s wait"} for your yes or no in the Learning tab.` : ""
       ].filter(Boolean);
@@ -4959,7 +5114,7 @@ body{font:16px/1.45 system-ui,sans-serif;background:#fff;color:#1c1c1a;margin:0 
 .hero{background:var(--d);color:#fff;border-radius:12px;padding:16px 18px}.hero p{color:#c6d8d0;margin-top:4px}.hero a{color:#fff}.hero .bad{color:#ffd9a0}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 button{font:inherit;font-weight:600;border-radius:9px;padding:9px 15px;border:1px solid var(--g);cursor:pointer;background:#fff;color:var(--g)}button.p{background:var(--g);color:#fff}button.t{border:0;padding:4px 0 4px 12px;background:none;text-decoration:underline;font-weight:400}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #6fb79b;outline-offset:2px}
-.row{display:grid;grid-template-columns:26px 1fr auto;gap:14px;border-top:1px solid var(--l);padding:13px 0;align-items:start}.row b{display:block;font-size:17px}.row .x{color:var(--m);overflow-wrap:anywhere}.row .w{color:var(--m);font-size:14px;white-space:nowrap}
+.row{display:grid;grid-template-columns:26px 1fr auto;gap:14px;border-top:1px solid var(--l);padding:13px 0;align-items:start}.row b{display:block;font-size:17px}.row .x{color:var(--m);overflow-wrap:anywhere}.row .w{color:var(--m);font-size:14px;white-space:nowrap}.do{text-align:right}@media(max-width:600px){.row>.do{grid-column:2/4;text-align:left;margin:-8px 0 0 -12px}}
 .k{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;border:2px solid #8b8b85;color:var(--m)}.k.ok{background:var(--g);border-color:var(--g);color:#fff}.k.no{background:var(--r);border-color:var(--r);color:#fff}.k.wt{background:#f4d58a;border-color:#f4d58a;color:#4a3000}
 .box{background:#f1f2f3;border-radius:9px;padding:12px 14px;margin:14px 0;overflow-wrap:anywhere}.box.good{background:#e1f0e9}.box.bad{background:#fbe9e7}.sec{border:1px solid var(--l);border-radius:12px;padding:16px;margin:14px 0}.sec h2{margin-bottom:8px}
 label{display:block;font-weight:600;margin:0 0 12px}label small,.n{display:block;font-weight:400;color:var(--m);font-size:14px;margin-top:3px}input,select,textarea{font:inherit;color:inherit;width:100%;padding:9px 11px;border:1px solid #8b8b85;border-radius:9px;background:#fff;margin-top:4px}textarea{min-height:120px}label.c{font-weight:400}label.c input{width:auto;margin:0 8px 0 0}
@@ -4986,16 +5141,16 @@ function step(){if(stepping||!running())return;var n=S.check.rows.filter(functio
 function keyText(k){return k.problem?k.problem:k.ok?'Works. Checked '+day(k.ok):'Saved'}
 function keyForm(){var r=form.id&&S.keys.filter(function(k){return k.id===form.id})[0],first=!S.keys.length||(r&&S.keys[0]===r),pick=el('select',{'aria-label':'Company the key is from'},S.providers.map(function(p){return el('option',{value:p.id,text:p.label})})),key=el('input',{type:'password',autocomplete:'off',spellcheck:false,placeholder:'Paste your key','aria-label':'AI key'}),steps=el('ol'),go;
 pick.value=form.p||(r?r.p:S.providers[0].id);
-function help(){var p=S.providers.filter(function(x){return x.id===pick.value})[0];form.p=p.id;steps.textContent='';[el('li',{},[link('Open the '+p.label+' console',p.url),' and sign in.']),el('li',{text:'Under billing, add about $10. Leave auto top-up off.'}),el('li',{text:'Under API keys, create a key and copy it.'})].forEach(function(x){steps.appendChild(x)})}
+function help(){var p=S.providers.filter(function(x){return x.id===pick.value})[0];form.p=p.id;steps.textContent='';[el('li',{},[link('Open the '+p.label+' console',p.url),' and sign in.']),el('li',{text:p.pay}),el('li',{text:'Under API keys, create a key and copy it.'})].concat(p.search||S.keys.some(function(k){return k.p==='grok'})?[]:[el('li',{text:'Good to know: only Grok searches the web for postings that LinkedIn alerts leave out. With '+p.label+' alone, those jobs go to Manual review.'})]).forEach(function(x){steps.appendChild(x)})}
 pick.addEventListener('change',help);help();key.addEventListener('input',function(){typed=!!key.value});
 go=btn('Save and check key',function(){var v=key.value.trim();if(!v)return say('Paste the key first',true);key.value='';typed=false;go.disabled=true;go.textContent='Scoring a sample job…';say('');api('addKey',{p:pick.value,key:v,replace:form.id||''},function(k){form=null;note={id:k.id,bad:k.problem};load()},function(m){go.disabled=false;go.textContent='Save and check key';note={text:m,bad:true};draw()})},'p');
 return el('div',{className:'sec'},[el('h2',{text:r?'Replace the '+r.label+' key':S.keys.length?'Add a backup key':'Add your AI key'}),el('p',{className:'n',style:'margin-bottom:10px',text:first?'The AI reads each job and scores it against your profile.':'Used only when the keys above it fail.'}),S.providers.length>1?pick:null,el('div',{style:'height:10px'}),steps,key,el('div',{className:'acts'},[go,S.keys.length?btn('Cancel',function(){form=null;typed=false;note=null;draw()}):null]),note&&note.text?el('div',{className:'box bad',role:'alert',text:note.text}):null,el('p',{className:'n',text:'We score one made-up job with it, for less than a cent. A key that is rejected is not saved. Your key stays in your Google account.'})])}
 function keys(){var n=S.keys.length,done=note&&note.id&&S.keys.filter(function(k){return k.id===note.id})[0];
 if(!n)return [form?null:row('','AI key','Not added yet. Fill in your search first, then add it here.',btn('Add key',function(){form={};draw()},'t'))];
-return S.keys.map(function(k,i){return row(k.problem?'no':'ok',k.label+(n>1?(i?', backup':', main'):' AI key'),[el('span',{className:'x',text:k.mask+' · '+k.model}),el('span',{className:'x',style:'display:block',text:keyText(k)}),k.cmp?el('span',{className:'x',style:'display:block',text:'Agreed with the main AI on '+k.cmp[0]+' of '+k.cmp[1]+' recent jobs'}):null],el('div',{style:'text-align:right'},[k.problem?btn('Check again',function(){say('Checking…');api('checkKey',{id:k.id},function(x){note={id:k.id,bad:x.problem};say('');load()})},'t'):null,btn('Replace',function(){form={id:k.id};note=null;draw()},'t'),n>1&&i?btn('Use first',function(){act('firstKey',{id:k.id})},'t'):null,n>1?btn('Remove',function(){if(this.dataset.sure)act('removeKey',{id:k.id});else{this.dataset.sure=1;this.textContent='Remove for good'}},'t'):null]))})
+return S.keys.map(function(k,i){return row(k.problem?'no':'ok',k.label+(n>1?(i?', backup':', main'):' AI key'),[el('span',{className:'x',text:k.mask+' · '+k.model}),el('span',{className:'x',style:'display:block',text:keyText(k)+(!i&&k.problem&&n>1&&S.keys.some(function(x){return !x.problem})?' Until then, '+S.keys.filter(function(x){return !x.problem})[0].label+' scores your jobs.':'')}),k.cmp?el('span',{className:'x',style:'display:block',text:'Agreed with '+S.keys[0].label+' on '+k.cmp[0]+' of '+k.cmp[1]+' recent jobs'}):null],el('div',{className:'do'},[k.problem?btn('Check again',function(){say('Checking…');api('checkKey',{id:k.id},function(x){note={id:k.id,bad:x.problem};say('');load()})},'t'):null,btn('Replace',function(){form={id:k.id};note=null;draw()},'t'),n>1&&i?btn('Use first',function(){act('firstKey',{id:k.id})},'t'):null,n>1?btn('Remove',function(){if(this.dataset.sure)act('removeKey',{id:k.id});else{this.dataset.sure=1;this.textContent='Remove for good'}},'t'):null]))})
 .concat([done?el('div',{className:'box '+(done.problem?'bad':'good'),role:'status'},[el('b',{text:done.problem?done.label+' key saved, but it cannot be used yet':'✓ Your '+done.label+' key works'}),el('div',{text:done.problem||done.mask+' scored a sample job.'})]):null,
 el('div',{className:'acts',style:'margin:0 0 14px'},[btn(n>1?'Add another key':'Add a backup key',function(){form={};note=null;draw()}),btn(n>1?'Check all keys':'Check key',function(){say('Checking…');var l=S.keys.slice(),next=function(){var k=l.shift();if(!k){say('');note=null;return load()}api('checkKey',{id:k.id},next)};next()})]),
-el('p',{className:'n',style:'margin-bottom:14px'},['Used '+money(S.spend.month)+' of '+money(S.caps.usdPerMonth)+' this month'+(n>1?', all keys together':'')+'. ',btn('Change limit',function(){open.limit=!open.limit;draw()},'t')]),
+el('p',{className:'n',style:'margin-bottom:14px'},['Used '+money(S.spend.month)+' of '+money(S.caps.usdPerMonth)+' this month'+(n>1?', all keys together':'')+(S.keys.some(function(k){return k.estimated})?'. '+S.keys.filter(function(k){return k.estimated}).map(function(k){return k.label}).join(' and ')+' costs are estimates':'')+'. ',btn('Change limit',function(){open.limit=!open.limit;draw()},'t')]),
 open.limit?limit():null])}
 function limit(){var i=el('input',{type:'number',min:0,max:200,step:1,value:S.caps.usdPerMonth,'aria-label':'Monthly limit in US dollars'});i.addEventListener('input',function(){typed=true});return el('div',{className:'sec'},[el('label',{},['Most to spend on AI a month, in US dollars',i,el('small',{text:'Scoring stops at this amount until the next month.'})]),btn('Save limit',function(){typed=false;open.limit=false;act('saveLimit',{usd:+i.value})},'p')])}
 function check(){var c=S.check;if(!c||(c.done&&!open.check))return null;var ok=c.rows.filter(function(r){return r.ok}).length;
@@ -5005,7 +5160,7 @@ if(r.running){t='Running now';p=r.now}
 else if(S.live){t='Next run: '+r.next.replace(/\\.$/,'');p='Last run: '+r.last}
 else if(S.stopped){t='Daily runs are off';p='Nothing runs and nothing is spent.'}
 else if(running()&&ready){t='Testing every part';p='Daily runs start by themselves when this is done.'}
-else{t=ready?'Almost there':'Let us set this up';p=S.nextStep}
+else{t=ready?'Almost there':'Let us set this up';p=ready||/typed into this sheet/.test(S.nextStep)?S.nextStep:S.rulesVersion?'Add your AI key below. Then every part is tested, and daily runs start by themselves.':'Two steps: say what you are looking for, then add your AI key.'}
 return el('div',{className:'hero'},[el('h2',{text:t}),el('p',{text:p}),S.waiting?el('p',{},[S.waiting+' job'+(S.waiting===1?' needs':'s need')+' your answer. ',link('Open Manual review',S.reviewUrl)]):null,bad?el('p',{className:'bad',text:bad}):null])}
 function fold(id,name,kids){var d=el('details',{open:!!open[id]},[el('summary',{text:name}),el('div',{},kids)]);d.addEventListener('toggle',function(){open[id]=d.open});d.addEventListener('input',function(){typed=true});return d}
 function chat(){var t=el('textarea',{'aria-label':'Settings from an AI chat',placeholder:'Job titles: …'});
@@ -5081,6 +5236,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     "Send the link to the file and this, in your own words:",
     "- In the sheet, choose Job kit > Open Job kit (right of Help) and approve access. If Google says the app is not verified, choose Advanced, then continue: the copy of the script is theirs and runs only in their account. Then open the menu again.",
     "- Get a Grok API key at https://console.x.ai: add about 10 US dollars of credit, leave auto top-up off, create a key. Paste it on the Job kit page, not in this chat. The page tests it by scoring a sample job.",
+    "- A Claude, OpenAI or Gemini key works too, and a second key can be added later as a backup. Suggest Grok first: only Grok can search the web for the full posting behind a LinkedIn alert.",
     "",
     "STEP 7. CHECK THAT IT WORKS",
     "The kit then tests six things by itself: the AI key, LinkedIn alerts, company pages, the tracker, a test email and the timer. This takes up to 10 minutes. Read these rows in the Settings tab:",
@@ -5098,7 +5254,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     "- Adding or replacing an AI key, the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.",
     "",
     "IF YOU CANNOT EDIT THE SHEET",
-    'Do steps 1, 3 and 4 in the chat, then print one block like this, with a line for each setting you have. The user pastes it on the Job kit page under "Paste answers from an AI chat".',
+    'Do steps 1, 3 and 4 in the chat, then print one block like this, with a line for each setting you have. The user pastes it on the Job kit page under "Use an AI chat to fill in or change settings".',
     "JOB KIT SETTINGS",
     "Job titles: product manager, product lead",
     "Locations: Singapore, Europe",
@@ -5656,7 +5812,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         includeTrash: s.includeTrash,
         workspaceUrl: s.workspaceUrl,
         keys: kit.keyViews(),
-        providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl })),
+        providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find })),
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         now: Date.now(),
