@@ -43,9 +43,10 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Saving a key scores one made-up job with it. A rejected key is not saved. One without credit is, because it needs no replacing.
 - Keys are tried in order. A failed key is marked, the next one takes over in the same run, and jobs that were parked come back. Failed keys and idle backups are checked once a day.
 - Grok reports its charge. The others report tokens, so their cost is worked out from the list prices in the code. Update those when prices change. Every call reserves its highest possible cost before it is made, and one set of limits covers all keys.
-- While the main key works, each backup from another company also scores 10 jobs that the main one just scored. The page shows how often the verdicts matched. This never changes a result.
+- While the primary works, each other key from another company also scores 10 jobs that the primary just scored. The page shows how often the verdicts matched. This never changes a result.
 - Each job keeps the AI, the model and the time (`reviewed by`, `model` and `reviewed at` in the Jobs tab).
-- Only Grok searches the web for postings. Without a working Grok key, alert jobs that are not on a public board go to manual review.
+- Web searches follow the same order. Grok, Claude, OpenAI, Gemini and DeepSeek keys can search, `other` keys cannot. Each key's search is tested when it is added, and a key whose search was refused is skipped and tested again each day. Without any key that can search, alert jobs that are not on a public board go to manual review.
+- The timer can keep running the version that created it, so the page makes a new timer the first time it opens after an update.
 
 ## First check
 `startCheck` in `src/engine.ts` tests the key, LinkedIn alerts, company pages, the tracker, a test email and the timer, and scores a few real jobs. Only the key, the email and the timer must pass before daily runs start. The rest are warnings, because someone may have no alerts yet.
@@ -79,7 +80,7 @@ Jobs already in the tracker are skipped. Matching ignores bracketed notes and re
 ### Finding the full posting
 Most LinkedIn alert jobs carry only a title, company and place. The kit looks for the full posting in two steps, before scoring:
 1. Public Greenhouse, Lever and Ashby boards, for up to 25 companies a run. This is free.
-2. A Grok web search (`src/find.ts`, `grok-4.7` at low effort), which returns links only. Only the title, company and place are sent. The kit opens each link itself and uses the page only when company, title and place all match and the job still looks open. The job then links to that page.
+2. A web search with the first key that can do it (`src/find.ts`, one fixed cheap model per company, or DeepSeek's plain search API). It returns links only. Only the title, company and place are sent. The kit opens each link itself and uses the page only when company, title and place all match and the job still looks open. The job then links to that page.
 
 Searches stop at 20 a day, or at half of the daily or monthly spending cap, so scoring always has budget. Each one costs $0.005 per tool call plus tokens; the kit reserves $0.15 and records the actual cost. Each job is searched at most twice, on different days.
 

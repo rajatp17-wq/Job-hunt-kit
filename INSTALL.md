@@ -25,18 +25,18 @@ The page links to the right place for each company. Put in about $10 and leave a
 
 | Company | Default model | Good to know |
 |---|---|---|
-| Grok | `grok-4.20-0309-non-reasoning` | The best first choice. Only Grok can search the web for the full posting behind a LinkedIn alert. |
+| Grok | `grok-4.20-0309-non-reasoning` | Reports its real cost. The others are estimates. |
 | Claude | `claude-haiku-5-5` | Costs are estimates. |
 | OpenAI | `gpt-6-luna` | Costs are estimates. A ChatGPT plan does not include API use. |
 | Gemini | `gemini-3.5-flash-lite` | Costs are estimates. Turn on billing: on the free plan Google uses what you send, including your profile, to improve its products. |
 | DeepSeek | `deepseek-flash` | Costs are estimates at the peak price. A company in China, and your profile is sent to it with each job. |
 | Other AI | You type it | Any AI that accepts the OpenAI chat format, such as OpenRouter. You need its web address, the model name and, if you know them, its prices. |
 
-**Choosing a model.** Each key has its own model list with a rough price per 100 jobs. The default is the cheapest. A new model first scores a sample job, and if it fails, nothing changes. Changing the model does not rescore old jobs, and Grok's web searches cost extra.
+**Choosing a model.** Each key has its own model list with a rough price per 100 jobs. The default is the cheapest. A new model first scores a sample job, and if it fails, nothing changes. Changing the model does not rescore old jobs. Web searches cost extra: up to a few cents each, or less than a tenth of a cent with DeepSeek.
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
 
-**Backup keys.** You can save up to four keys. The top one is the main key, and the next one that works takes over in the same run when it fails. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the main one takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the backup, so the page can show how often the two agree.
+**Primary and secondary.** You can save up to four keys and choose the order with **Make primary**. When the primary fails, the secondary takes over in the same run, for everything: scoring jobs and searching the web for postings. Each key is tested on both when you add it, and the page shows what it can do. **Other AI** keys can only score, so another key does the searching. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the primary takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the secondary, so the page can show how often the two agree.
 
 ## Where things are
 | Place | What it is for |
@@ -70,7 +70,7 @@ The kit reads only the Gmail of the account that owns the sheet. In the other ma
 Your settings, keys and history stay.
 1. Open the script: in the sheet, **Extensions > Apps Script**. An older install opens at [script.google.com](https://script.google.com).
 2. Replace all of `Code.gs` with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save.
-3. If you use a web app, choose **Deploy > Manage deployments > Edit > New version** for each.
+3. If you use a web app, choose **Deploy > Manage deployments > Edit > New version** for each. Then open the Job kit page once, so the timer starts using the new code.
 
 ## Remove
 Choose **Turn off daily runs** on the page, then delete the sheet (and the script project, if it is separate).

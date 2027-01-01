@@ -1,9 +1,12 @@
 import { build } from 'esbuild';
 import { writeTemplate } from './template.mjs';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+const BUILD = createHash('sha256').update(readdirSync('src').sort().map((f) => readFileSync('src/' + f, 'utf8')).join('')).digest('hex').slice(0, 7);
 const fns = ['setup', 'tick', 'doGet', 'doPost', 'api', 'onOpen', 'openKit'];
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-await build({ entryPoints: ['src/gas.ts'], bundle: true, format: 'iife', globalName: 'Kit', target: 'es2019', charset: 'utf8', outfile: 'dist/Code.gs', banner: { js: `// Job kit ${version}` },
+await build({ entryPoints: ['src/gas.ts'], bundle: true, format: 'iife', globalName: 'Kit', target: 'es2019', define: { BUILD: JSON.stringify(BUILD) }, charset: 'utf8', outfile: 'dist/Code.gs', banner: { js: `// Job kit ${version}, build ${BUILD}` },
   footer: { js: fns.map((f) => `function ${f}(a, b) { return Kit.${f}(a, b); }`).join('\n') } });
 copyFileSync('src/appsscript.json', 'dist/appsscript.json');
 // The sheet version also needs to show a dialog. Standalone installs must not gain scopes: their schedule would stop until re-approved.

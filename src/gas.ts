@@ -11,6 +11,7 @@ import { ANSWERS, CHOICES, REVIEW_HEAD, WIDTHS } from './template';
 import { blankTab, type SettingsTab } from './sheetcfg';
 import { chatPrompt, GUIDE } from './guide';
 
+declare const BUILD: string;
 declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, UrlFetchApp: any, Gmail: any, MailApp: any,
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
@@ -74,6 +75,9 @@ const tabOn = (sh: any): SettingsTab => ({
     const box = rows.findIndex((r) => r[3] === '_rescore');
     // Rows can move between versions, so old checkboxes and bold headings are cleared first. Values stay text.
     sh.getRange(2, 2, rows.length - 1, 1).clearDataValidations().setNumberFormat('@');
+    // An older version can have had more rows. Left behind, they would be read as settings. The user's own notes stay.
+    const left = sh.getLastRow() - rows.length, names = rows.map((r) => r[0]);
+    if (left > 0) sh.getRange(rows.length + 1, 1, left, 4).getDisplayValues().forEach((r: string[], i: number) => { if (r[3] || (r[0] && names.indexOf(r[0]) >= 0)) sh.getRange(rows.length + 1 + i, 1, 1, 4).clearDataValidations().clearContent(); });
     sh.getRange(1, 1, rows.length, 4).setValues(rows);
     sh.getRange(1, 1, rows.length, 1).setFontWeights(rows.map((r, i) => [!i || !r[3] ? 'bold' : 'normal']));
     sh.getRange(box + 1, 2).setNumberFormat('General').insertCheckboxes().setValue(rows[box][1] === 'TRUE');
@@ -357,7 +361,8 @@ function copyTracker(link: string): string {
 }
 const clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t: any) => ScriptApp.deleteTrigger(t));
 /** One timer. Before the first live day it only reads the Settings tab, so an AI chat gets answers sooner. */
-const timer = () => { clearTriggers(); ScriptApp.newTrigger('tick').timeBased().everyMinutes(env.get('liveAt') ? 15 : 5).create(); };
+/** The timer keeps running the version that made it, so the page makes a new one after an update. */
+const timer = () => { clearTriggers(); env.set('timerFor', BUILD); ScriptApp.newTrigger('tick').timeBased().everyMinutes(env.get('liveAt') ? 15 : 5).create(); };
 
 /** Run once from the editor to grant permissions. */
 export function setup() {
@@ -419,24 +424,22 @@ const actions: Record<string, (a: any) => unknown> = {
   state: () => {
     const fresh = !env.get('settings');
     if (fresh) setup();
-    if (!ScriptApp.getProjectTriggers().length) timer();
+    if (!ScriptApp.getProjectTriggers().length || env.get('timerFor') !== BUILD) timer();
     kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
-      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })) })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), now: Date.now(),
+      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })) })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
       waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
   },
   paste: (a) => kit.paste(a.text),
-  addKey: (a) => {
-    const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''), String(a.model || ''), a.custom);
-    kit.syncSettings(); kit.recheck(); kit.checkIn();
-    return k;
-  },
-  checkKey: (a) => { const k = kit.checkKey(String(a.id)); kit.recheck(); kit.checkIn(); return k; },
-  setModel: (a) => { const k = kit.setModel(String(a.id), String(a.model)); kit.recheck(); kit.checkIn(); return k; },
+  // These answer at once, so the page can show the result. Its next status call updates the sheet.
+  addKey: (a) => { const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''), String(a.model || ''), a.custom); return { id: k.id, keys: a.first ? kit.moveKey(k.id) : kit.keyViews() }; },
+  testSearch: (a) => { kit.testSearch(String(a.id)); return { id: a.id, keys: kit.keyViews() }; },
+  checkKey: (a) => { kit.checkKey(String(a.id)); return { id: a.id, keys: kit.keyViews() }; },
+  setModel: (a) => { kit.setModel(String(a.id), String(a.model)); return { id: a.id, keys: kit.keyViews() }; },
   removeKey: (a) => { kit.removeKey(String(a.id)); kit.checkIn(); return 'Key removed'; },
-  firstKey: (a) => { kit.firstKey(String(a.id)); kit.checkIn(); return 'This key is now used first'; },
+  moveKey: (a) => ({ id: a.id, keys: kit.moveKey(String(a.id), +a.to || 0) }),
   startCheck: () => { if (!ScriptApp.getProjectTriggers().length) timer(); kit.startCheck(); return 'Check started'; },
   checkStep: (a) => { if (CHECKS.indexOf(a.id) < 0 || a.id === 'timer') throw new Error('Unknown check'); kit.checkStep(a.id as CheckId); kit.checkIn(); return kit.checkView(); },
   saveLimit: (a) => { env.set('limit', num(Number(a.usd), 'The monthly limit', 0, 200)); return 'Monthly limit saved'; },

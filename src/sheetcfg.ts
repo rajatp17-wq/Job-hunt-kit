@@ -138,7 +138,7 @@ function readSetting(k: SK, v: string): unknown {
 }
 export const label = (k: K) => FIELDS.find((f) => f[0] === k)![1];
 export const named = (msg: string) => FIELDS.reduce((m, [k, n]) => m.replace(new RegExp(`\\b${k}\\b`, 'g'), n), msg.replace(/^Invalid config: /, ''));
-const cells = (rows: string[][]) => { const o: Record<string, { i: number; v: string }> = {}; rows.forEach((r, i) => { if (r[3]) o[r[3]] = { i, v: tidy(r[1]) }; }); return o; };
+const cells = (rows: string[][]) => { const o: Record<string, { i: number; v: string }> = {}; rows.forEach((r, i) => { if (r[3] && !o[r[3]]) o[r[3]] = { i, v: tidy(r[1]) }; }); return o; };
 export const wantsRescore = (rows: string[][]) => /^(true|yes)$/i.test(cells(rows)._rescore?.v || '');
 export function clearRescore(tab: SettingsTab, note = '') {
   const c = cells(tab.read());
@@ -204,7 +204,7 @@ export const blankTab = () => layout({ ...shown(DEFAULT_RULES, DEFAULT_SETTINGS)
 /** Applies pending edits field by field, then rewrites the tab from the current rules. Before any rules exist, it waits for job titles. */
 export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur, setCur: SetCur = { settings: DEFAULT_SETTINGS }, applySettings?: (patch: Partial<Settings>) => Settings, sw: Record<string, string> = {}): TabState {
   const rows = tab.read(), c = cells(rows);
-  const present = FIELDS.some(([k]) => c[k]), whole = LAYOUT.concat(REST).every((k) => k[0] === '#' || c[k]) && !MOVED.some((k) => c[k]);
+  const present = FIELDS.some(([k]) => c[k]), whole = LAYOUT.concat(REST).every((k) => k[0] === '#' || c[k]) && !MOVED.some((k) => c[k]) && rows.filter((r) => r[3]).length === Object.keys(c).length;
   let next = cur, settings = setCur.settings;
   const old = st || (cur.v ? null : { v: 0, vals: shown(DEFAULT_RULES, DEFAULT_SETTINGS), base: shown(cur.rules, settings) });
   if (old && present) {

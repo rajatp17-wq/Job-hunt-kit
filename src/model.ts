@@ -1,5 +1,5 @@
 import { num, type Job, type Rules } from './config';
-import { findRequest } from './find';
+import { claudeFinder, deepseekFinder, type Finder, geminiFinder, grokFinder, openaiFinder } from './find';
 import type { Req, Res } from './sources';
 import { excerpt, ground, titleSignal, type Findings } from './ground';
 import { checkLevel, languagePref, levelRule, matchBar } from './level';
@@ -22,8 +22,8 @@ export interface Provider {
   maxOut?: number;
   request(key: string, system: string, user: string): Req;
   parse(body: string): Usage;
-  /** Optional web search for the full posting behind an alert. */
-  find?(key: string, j: Job): Req;
+  /** Web search for the full posting behind an alert, for companies that offer one. */
+  find?: Finder;
   classify(res: Res): 'auth' | 'credit' | 'fatal' | 'retry';
 }
 
@@ -66,7 +66,7 @@ export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = ''): 
         input: [{ role: 'system', content: system }, { role: 'user', content: user }],
         text: { format: { type: 'json_schema', name: 'job_fit', schema: SCHEMA } } }),
     }),
-    find: findRequest,
+    find: grokFinder,
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {};
       const text = (d.output || []).filter((o: any) => o.type === 'message')
@@ -106,6 +106,7 @@ const claudeModel = (c: Choice): Provider => { const p: Provider = {
     const text = d.stop_reason === 'end_turn' ? (d.content || []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('') : '';
     return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
   },
+  find: claudeFinder,
   classify: sorter(/credit balance|billing_error|spend_limit/i, (s) => s === 401 || s === 403),
 }; return p; };
 const openaiModel = (c: Choice): Provider => { const p: Provider = {
@@ -122,6 +123,7 @@ const openaiModel = (c: Choice): Provider => { const p: Provider = {
     const text = (d.output || []).filter((o: any) => o.type === 'message').reduce((a: string, o: any) => a + (o.content || []).filter((c: any) => c.type === 'output_text').map((c: any) => c.text).join(''), '');
     return { text, cost: spent(p, u.input_tokens, u.output_tokens) };
   },
+  find: openaiFinder,
   // A plain rate limit also mentions billing in its text, so only the codes count.
   classify: sorter(/insufficient_quota|credit_balance_exhausted|(spend|usage)_limit_exceeded|billing_hard_limit/, (s) => s === 401),
 }; return p; };
@@ -138,11 +140,12 @@ const geminiModel = (c: Choice): Provider => { const p: Provider = {
     const text = (d.candidates?.[0]?.content?.parts || []).filter((c: any) => !c.thought && typeof c.text === 'string').map((c: any) => c.text).join('');
     return { text, cost: spent(p, u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0)) };
   },
+  find: geminiFinder,
   // A short burst limit clears by itself. A used-up day or balance does not.
   classify: sorter(/prepay|credits? (are|is|have been|has been) (depleted|exhausted)|spend(ing)? (cap|limit)|PerDay/i, (s, b) => s === 401 || s === 403 || (s === 400 && /api.?key/i.test(b))),
 }; return p; };
 /** Companies that copy OpenAI's chat format. The answer's shape goes in the prompt, because not all of them accept a schema. */
-const chatModel = (base: Pick<Provider, 'name' | 'label' | 'keyLike' | 'keyUrl' | 'pay'>, url: string, c: Pick<Choice, 'model' | 'effort' | 'inPrice' | 'outPrice'>, extra: object = {}): Provider => {
+const chatModel = (base: Pick<Provider, 'name' | 'label' | 'keyLike' | 'keyUrl' | 'pay' | 'find'>, url: string, c: Pick<Choice, 'model' | 'effort' | 'inPrice' | 'outPrice'>, extra: object = {}): Provider => {
   const p: Provider = { ...base, model: c.model, effort: c.effort, inPrice: c.inPrice, outPrice: c.outPrice, estimated: true, maxOut: ROOM,
     request: (key, system, user) => ({
       url: url + '/chat/completions', method: 'post', headers: { Authorization: 'Bearer ' + key },
@@ -157,7 +160,7 @@ const chatModel = (base: Pick<Provider, 'name' | 'label' | 'keyLike' | 'keyUrl' 
   };
   return p;
 };
-const deepseekModel = (c: Choice) => chatModel({ name: 'deepseek', label: 'DeepSeek', keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: 'https://platform.deepseek.com/api_keys', pay: 'Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job.' },
+const deepseekModel = (c: Choice) => chatModel({ name: 'deepseek', label: 'DeepSeek', find: deepseekFinder, keyLike: /^sk-[0-9a-f]{32}$/, keyUrl: 'https://platform.deepseek.com/api_keys', pay: 'Under Top up, add about $10. DeepSeek is a company in China, and your profile is sent to it with each job.' },
   'https://api.deepseek.com', c, { reasoning_effort: c.effort });
 
 /** An AI the kit does not know: its address, model and prices come from the user. */

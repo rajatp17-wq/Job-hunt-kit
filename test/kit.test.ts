@@ -15,7 +15,7 @@ import { privateFile, dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
-import { findRequest, parseLinks, readPosting } from '../src/find';
+import { grokFinder, parseLinks, readPosting } from '../src/find';
 import { blurb, buildPrompt, CAPS_EARLY, MODEL_CHOICES, parseCustom, per100, providerFor, PROVIDERS, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
@@ -221,7 +221,7 @@ test('apps script bundle against stubbed services', () => {
   new vm.Script(ctx.doGet().h.match(/<script>([\s\S]*)<\/script>/)[1]);
   const main = Object.values(g.books)[0] as any, tab = (n: string) => main.getSheetByName(n).d as string[][], key = 'k'.repeat(30);
   let st = ctx.api('state'); assert.equal(st.started, false); assert.match(st.nextStep, /Job titles/); assert.equal(triggers[0].m, 5);
-  const added = ctx.api('addKey', { p: 'grok', key }); assert.equal(added.mask, 'kk••••••••kk'); assert.equal(added.problem, '');
+  const added = ctx.api('addKey', { p: 'grok', key }).keys[0]; assert.equal(added.mask, 'kk••••••••kk'); assert.equal(added.problem, '');
   assert.match(ctx.api('paste', { text: 'JOB KIT SETTINGS\nJob titles: product manager, product lead\nLocations: Europe\nProfile summary: Synthetic PM with payments experience.\nDaily run time: 0:00\nAdd matches to my tracker: no\nEND' }), /Saved 5/);
   st = ctx.api('state'); assert.ok(!JSON.stringify(st).includes(key)); assert.ok(!JSON.stringify(tab('Settings')).includes(key)); assert.match(g.cellOf(main, '_key').v, /^Grok kk•+kk, Grok 4.20 - works/);
   ctx.api('startCheck'); for (const id of ['key', 'alerts', 'pages', 'tracker', 'email']) ctx.api('checkStep', { id });
@@ -267,17 +267,22 @@ test('a copied spreadsheet: tabs without permission, the key check, then it star
   // An AI chat fills in the sheet before the user has approved anything.
   cell('titles').v = 'product manager, product lead'; cell('locations').v = 'Europe'; cell('minPay').v = '90000 EUR per year'; cell('hour').v = '7:00'; cell('timeZone').v = 'Europe/Lisbon';
   ctx.onOpen(); assert.equal(cell('titles').v, 'product manager, product lead');
-  ctx.openKit(); assert.match(g.dialog, /Save and check key/);
+  ctx.openKit(); assert.match(g.dialog, /Save and test key/);
   let st = ctx.api('state'); assert.equal(st.rulesVersion, 1); assert.equal(st.hour, 7); assert.match(cell('_next').v, /paste your AI key/); assert.equal(book.getSheetByName('State').hidden, true); assert.equal(st.tracker.on, true); assert.equal(st.tracker.name, 'Applications tab');
   // A rejected key is not saved. A key without credit is, and says what to do.
   const key = 'xai-' + 'k'.repeat(30);
   status = 401; assert.throws(() => ctx.api('addKey', { p: 'grok', key }), /rejected this key, so it was not saved/); assert.equal(ctx.api('state').keys.length, 0);
-  status = 429; body = 'used all available credits'; assert.match(ctx.api('addKey', { p: 'grok', key }).problem, /no credit.*do not need a new key/); assert.match(cell('_key').v, /no credit/);
+  status = 429; body = 'used all available credits'; assert.match(ctx.api('addKey', { p: 'grok', key }).keys[0].problem, /no credit.*do not need a new key/); ctx.api('state'); assert.match(cell('_key').v, /no credit/);
   assert.throws(() => ctx.api('addKey', { p: 'grok', key }), /already saved/);
   assert.notEqual(ctx.tick({ triggerUid: 'u1' }), 'done'); assert.match(cell('_check').v, /To fix: AI key/); assert.equal(ctx.api('state').live, false);
-  status = 200; assert.equal(ctx.api('checkKey', { id: 'k1' }).problem, '');
+  status = 200; assert.equal(ctx.api('checkKey', { id: 'k1' }).keys[0].problem, '');
   assert.equal(ctx.tick({ triggerUid: 'u1' }), 'checked'); assert.match(cell('_check').v, /^6 of 6|^5 of 6/); assert.equal(ctx.api('state').live, true); assert.match(g.sent.map((m) => m.subject).join(), /your email works/);
   assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done'); assert.equal(Object.keys(g.books).length, 1);
+  // After an update, the first look at the page makes a new timer and clears rows that an older, longer tab left behind. Own notes stay.
+  const d = book.getSheetByName('Settings').d as string[][], uid = g.triggers[0].uid ?? g.triggers[0]; d.push(['Forwarding addresses', 'old@example.com', '', 'forwarders'], ['My own note', '', '', '']);
+  const kept = g.store.timerFor; assert.ok(kept); ctx.api('state'); assert.equal(g.triggers[0].uid ?? g.triggers[0], uid);
+  g.store.timerFor = JSON.stringify('older'); ctx.api('state'); assert.equal(g.triggers.length, 1); assert.equal(g.store.timerFor, kept);
+  cell('titles'); d.push(['Scoring model', 'grok-4.6', '', 'model']); ctx.api('state'); assert.ok(!/old@example|grok-4\.6/.test(JSON.stringify(d))); assert.match(JSON.stringify(d), /My own note/);
   // A key typed into the sheet is wiped, never used, and the user is told to replace it.
   cell('_key').v = 'xai-' + 'z'.repeat(30); ctx.api('state'); assert.ok(!/zzz/.test(JSON.stringify(book.getSheetByName('Settings').d) + JSON.stringify(g.store))); assert.match(cell('_next').v, /delete that key/);
 });
@@ -1041,7 +1046,7 @@ test('a web page counts as the posting only when company, title and place match'
   const plain = (h: string, place = 'Gurgaon') => `<title>${h}</title><h1>${h}</h1><p>Fabrikam India, ${place}</p><p>Requirements</p>` + '<p>Product work with partners and teams.</p>'.repeat(20);
   assert.ok(read(plain('Senior Product Manager'))); assert.equal(read(plain('All open jobs')), null); assert.equal(read(plain('Senior Product Manager', 'Berlin')), null);
   assert.deepEqual(parseLinks('{"urls":["https://a.example/1","https://www.linkedin.com/jobs/view/1","javascript:x","http://b.example","https://a.example/1"]}'), ['https://a.example/1']);
-  const q = JSON.parse(findRequest('k', lead).body!); // nothing about the candidate leaves with a search
+  const q = JSON.parse(grokFinder.request('k', lead).body!); // nothing about the candidate leaves with a search
   assert.deepEqual(Object.keys(JSON.parse(q.input[1].content)), ['title', 'company', 'location']); assert.equal(q.tools[0].type, 'web_search');
 });
 
@@ -1248,14 +1253,17 @@ test('backup keys: both fail, and a failed web search does not blame the backup'
   w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t }]);
   w.kit.tick(); assert.deepEqual(w.kit.keyViews().map((k) => k.bad), ['credit', undefined]);
   assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'claude'));
-  const lead = w.jobs().find((j) => j.job.company === 'Contoso Travel')!; assert.equal(lead.state, 'review'); assert.match(lead.reason!, /needs a working Grok key/);
+  const lead = w.jobs().find((j) => j.job.company === 'Contoso Travel')!; assert.equal(lead.state, 'review'); assert.match(lead.reason!, /A web search found no matching posting/); // Claude did the search
+  const none = world({ model: (r) => (/openrouter/.test(r.url) ? asChat() : NO_CREDIT) }); none.g.rows.splice(1);
+  none.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: none.t }, { id: 'k2', p: 'other', key: 'e'.repeat(30), at: 1, ok: none.t, custom: parseCustom({ url: 'https://openrouter.ai/api/v1', model: 'm' }) }]);
+  none.kit.tick(); assert.match(none.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason!, /needs a working key from Grok, Claude/);
 });
 
 test('backup keys: shows how often it agrees with the main AI, without changing results', () => {
   const w = world({ model: (r) => (isClaude(r) ? asClaude(JSON.stringify(r.body).includes('Globex') ? 20 : 85) : reply()) });
   w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t }]);
   w.kit.tick(); assert.deepEqual(w.kit.keyViews()[1].cmp, [2, 3]); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'grok' && j.tier && !j.backup));
-  w.kit.firstKey('k2'); assert.deepEqual(w.kit.keyViews().map((k) => [k.p, k.cmp]), [['claude', undefined], ['grok', undefined]]);
+  w.kit.moveKey('k2'); assert.deepEqual(w.kit.keyViews().map((k) => [k.p, k.cmp]), [['claude', undefined], ['grok', undefined]]);
 });
 
 test('after an upgrade: the kit looks for the latest alert and checks the tracker before it reports a problem', () => {
@@ -1281,6 +1289,22 @@ test('models: each key has its own, the default is the cheapest, and a refusal c
   // An older kit kept the Grok model in the settings. It stays in use until another one is picked, also without credit.
   const old = world({ model: () => NO_CREDIT }); old.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, bad: 'credit' }]); old.env.set('settings', { ...old.kit.settings(), model: 'grok-4.6', reasoningEffort: 'high' });
   assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.6, long thinking'); assert.equal(old.kit.setModel('k1', 'grok-4.20-0309-non-reasoning').bad, 'credit'); assert.equal(old.kit.keyViews()[0].modelName, 'Grok 4.20');
+});
+
+test('adding a key: both jobs are tested, the order can change, and the old problem is gone', () => {
+  const DK = 'sk-' + 'a1'.repeat(16), urls: string[] = []; let search: Res = { status: 200, body: JSON.stringify({ results: [{ title: 'Product Manager at Stripe', url: 'https://stripe.com/jobs/1', summary: '' }] }) };
+  const w = world({ model: (r) => { urls.push(r.url); return /tools\/search/.test(r.url) ? search : /deepseek/.test(r.url) ? asChat() : NO_CREDIT; } });
+  w.env.set('live', true); w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }]); w.kit.tick();
+  assert.match(w.kit.report().problem, /out of credit/); const n = w.jobs().filter((j) => j.state === 'queued').length; assert.ok(n);
+  w.t += 6e4; const k = w.kit.addKey('deepseek', DK); assert.equal(k.web, undefined); assert.equal(k.search, true);
+  const r = w.kit.report(); assert.equal(r.problem, ''); assert.match(r.soon, new RegExp(`^DeepSeek works\\. It scores the ${n} waiting jobs? within 15 minutes`)); assert.match(w.kit.nextStep(), /DeepSeek works/);
+  const spent = w.kit.ledger().usd; assert.equal(w.kit.testSearch(k.id).web, 'yes'); assert.ok(Math.abs(w.kit.ledger().usd - spent - 0.00075) < 1e-9);
+  assert.deepEqual(w.kit.moveKey(k.id).map((x) => x.p), ['deepseek', 'grok']); assert.deepEqual(w.kit.moveKey(k.id, 1).map((x) => x.p), ['grok', 'deepseek']);
+  w.t += 15 * 6e4; w.kit.tick(); assert.equal(w.jobs().filter((j) => j.state === 'queued' && j.parked !== w.env.get<any>('run').day).length, 0); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'deepseek'));
+  // A refused search is remembered, and that key is not asked to search. An outage proves nothing.
+  search = { status: 503, body: '' }; assert.equal(w.kit.testSearch(k.id).web, undefined);
+  search = { status: 404, body: 'not found' }; assert.equal(w.kit.testSearch(k.id).web, 'no'); assert.equal(w.kit.keyViews()[1].problem, '');
+  w.g.rows.splice(1); w.t += 864e5; urls.length = 0; w.kit.tick(); assert.ok(urls.filter((u) => /tools\/search/.test(u)).length <= 1);
 });
 
 test('another AI: DeepSeek and any address in the OpenAI chat format', () => {
