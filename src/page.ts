@@ -6,6 +6,10 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 #stop{background:#b3261e;color:#fff;border:0;border-radius:4px}label{display:inline-block;margin:4px 12px 4px 0}</style>
 <h1>Job kit</h1><div id="msg" role="status">Loading…</div><p id="status"></p>
 <button id="stop" onclick="call('stop')">Stop everything</button><button id="resume" hidden onclick="call('resume')">Resume</button>
+<section><h2>Status</h2><p id="now" style="font-weight:600;margin:0 0 6px"></p><p id="prob" hidden style="color:#b3261e;margin:0 0 6px"></p>
+<div>Next run: <span id="next"></span></div><div>Last run: <span id="last"></span></div>
+<button onclick="call('runNow')">Run now</button>
+<details><summary>Run history</summary><div style="overflow-x:auto"><table id="log" style="border-collapse:collapse;font-size:13px"></table></div></details></section>
 <section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
 <section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
@@ -32,9 +36,12 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <script>
 var S,fill,$=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
 function call(a,arg,done){say('Working…');google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(r){if(done)done(r);else say(r);load()}).api(a,arg)}
+function show(r){if(!r)return;$('now').textContent=r.now;$('next').textContent=r.next;$('last').textContent=r.last;$('prob').textContent=r.problem;$('prob').hidden=!r.problem;
+var t=$('log');t.textContent='';[['Started','Type','Result','New','Scored','Shown','Waiting','Cost']].concat(r.log.map(function(l){return [l.start,l.kind,l.result,l.fresh,l.scored,l.shown,l.waiting,'$'+l.usd.toFixed(2)]})).forEach(function(row,i){var tr=t.insertRow();row.forEach(function(v){var c=document.createElement(i?'td':'th');c.textContent=v;c.style.cssText='text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid #eee;white-space:nowrap';tr.appendChild(c)})})}
+setInterval(function(){if(S&&!document.hidden)google.script.run.withSuccessHandler(show).api('report')},30000);
 function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(s){
-var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
-$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
+var first=!S;S=s;show(s.report);var c=s.settings;if(first)say('Signed in as '+s.owner);
+$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month;
 $('stop').hidden=!!s.stopped;$('resume').hidden=!s.stopped;
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 $('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';

@@ -18,7 +18,7 @@ export function summary(b: Briefing) {
   return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
     b.preview && filtered ? `Filtered out: ${filtered}.` : '',
     b.shadow ? 'Shadow mode: your tracker was not changed.' : '', b.more.length ? `${b.more.length} more matches available on request.` : '',
-    b.cap ? `Cap reached (${b.cap}); ${s.queued} jobs wait in the queue.` : '', b.modelError || '', ...b.errors.map((e) => 'Problem: ' + e)].filter(Boolean);
+    b.cap ? `Cap reached (${b.cap}); ${s.queued} jobs wait in the queue.` : '', b.modelError || '', ...b.errors.map((e) => 'Problem: ' + e), b.next ? `Next run: ${b.next}` : ''].filter(Boolean);
 }
 
 const APP: Record<AppNote['result'], string> = { added: 'Added as Applied', updated: 'Moved to Applied', 'would add': 'Would add as Applied', 'would update': 'Would move to Applied', check: 'Please check' };
@@ -36,4 +36,4 @@ export function renderMail(subject: string, lines: string[], b?: Briefing): Mail
       shown.map(([t, l]) => `<h3>${h(t)}</h3><ul>${l.map(itemHtml).join('')}</ul>`).join('') + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${h(a)}</li>`).join('')}</ul>` : '') + foot.map((l) => `<p><small>${h(l)}</small></p>`).join('') + '</div>',
   };
 }
-export const renderBriefing = (b: Briefing) => renderMail(`Job kit: ${b.picked.length} role(s) for ${b.day}`, [], b);
+export const renderBriefing = (b: Briefing) => renderMail(b.picked.length ? `Job kit: ${b.picked.length} role(s) for ${b.day}` : `Job kit: no new roles for ${b.day}`, b.picked.length || b.cap ? [] : ['The kit ran and found no new roles that fit.'], b);

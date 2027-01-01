@@ -20,6 +20,12 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 - Maintainers: edit `defaults.json` on `main`. Installs read it once a day as data. `boards` replaces the built-in directory; the other lists add to built-in ones. Invalid files are ignored. Users opt out with `"sharedDefaults": false` in settings.
 - Exchange rates are fetched daily, with the last good or built-in rates as fallback. [Rates By Exchange Rate API](https://www.exchangerate-api.com).
 
+## Run status
+- The **Status** section of the settings page, the **Run log** tab and the `_run` row show what is happening now, the next run, the last run and anything that needs attention. The log keeps the last 30 runs.
+- The daily run starts within 15 minutes of the scheduled hour. A rescore or **Run now** before that hour does not replace it. **Run now** after that hour counts as the day's run.
+- Each run sends an email, even when it finds nothing, with the time of the next run.
+- If scoring pauses because of missing credit, a rejected key or an API outage, the kit tries one job an hour later and carries on if that works. Credit and key problems are retried up to 16 times a day, outages up to 3. Jobs keep waiting for the next daily run after that.
+
 ## Scoring
 In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.
 - Domain fit (`core`, `close`, `adjacent`, `weak`, `unrelated`) and overlap with the core work (`same`, `most`, `some`, `general`, `different`) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.

@@ -2293,7 +2293,8 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
       b2.more.length ? `${b2.more.length} more matches available on request.` : "",
       b2.cap ? `Cap reached (${b2.cap}); ${s.queued} jobs wait in the queue.` : "",
       b2.modelError || "",
-      ...b2.errors.map((e) => "Problem: " + e)
+      ...b2.errors.map((e) => "Problem: " + e),
+      b2.next ? `Next run: ${b2.next}` : ""
     ].filter(Boolean);
   }
   var APP = { added: "Added as Applied", updated: "Moved to Applied", "would add": "Would add as Applied", "would update": "Would move to Applied", check: "Please check" };
@@ -2311,7 +2312,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${escHtml(l)}">${escHtml(l)}</a>` : escHtml(l)}</p>`).join("")}` + shown.map(([t, l]) => `<h3>${escHtml(t)}</h3><ul>${l.map(itemHtml).join("")}</ul>`).join("") + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${escHtml(a)}</li>`).join("")}</ul>` : "") + foot.map((l) => `<p><small>${escHtml(l)}</small></p>`).join("") + "</div>"
     };
   }
-  var renderBriefing = (b2) => renderMail(`Job kit: ${b2.picked.length} role(s) for ${b2.day}`, [], b2);
+  var renderBriefing = (b2) => renderMail(b2.picked.length ? `Job kit: ${b2.picked.length} role(s) for ${b2.day}` : `Job kit: no new roles for ${b2.day}`, b2.picked.length || b2.cap ? [] : ["The kit ran and found no new roles that fit."], b2);
 
   // src/tracker.ts
   var COLUMNS = {
@@ -2488,10 +2489,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
   var age = (r, now) => now - (r.redo || r.seen);
   var FIX = {
     auth: "The model API rejected the key. Create a new key and save it on the settings page.",
-    credit: "The model API account is out of credit or hit its limit. Add credit in the provider console.",
+    credit: "The model API account is out of credit or hit its spending limit. Add credit or raise the limit in the provider console. You do not need a new key.",
     fatal: "The model API refused the request. The pinned model may have changed; check for a kit update.",
-    outage: "The model API failed on three attempts in a row. Scoring resumes tomorrow."
+    outage: "The model API failed on three attempts in a row."
   };
+  var PAUSED = { auth: "API key rejected", credit: "out of API credit", fatal: "model request refused", outage: "model API not responding" };
+  var RETRIES = { credit: 16, auth: 16, outage: 3 };
+  var isDaily = (r) => {
+    var _a;
+    return (_a = r.daily) != null ? _a : !(r.rescore || r.manual);
+  };
+  var active = (r, day) => !!r && r.day === day && r.phase !== "done";
   var item = (r) => ({
     ref: r.ref,
     tier: r.tier || void 0,
@@ -2570,16 +2578,95 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Records run state and the last scheduled check-in on the Settings tab. */
     checkIn(tick2 = false) {
+      var _a, _b;
       const tab = this.env.settingsTab;
       if (!tab || !this.rules().v) return;
       try {
         if (tick2) this.env.set("checkIn", this.env.now());
-        const at = this.env.get("checkIn"), tz = this.settings().timeZone, two = (n) => (n < 10 ? "0" : "") + n;
-        const t = at ? this.env.local(at, tz) : null;
-        const state = this.stopped() ? "Stopped" : this.env.get("live") ? "Live" : "Not live";
-        showRun(tab(), `${state}. Last check-in: ${t ? `${t.day} ${two(t.hour)}:${two(t.min || 0)} ${tz}` : "never"}`);
+        const at = this.env.get("checkIn"), r = this.report();
+        showRun(tab(), `${r.state}. Last check-in: ${at ? `${this.clock(at)} ${this.settings().timeZone}` : "never"}. Next run: ${r.next}${r.problem ? ` Needs attention: ${r.problem}` : ""}`);
+        (_b = (_a = this.env).runLog) == null ? void 0 : _b.call(_a, [
+          ["Now", r.now],
+          ["Next run", r.next],
+          ["Last run", r.last],
+          ["Needs attention", r.problem || "Nothing"],
+          [],
+          ["Started", "Type", "Result", "Matching titles", "New jobs", "Scored", "Shown to you", "Waiting", "Cost (USD)", "Finished", "Problem"],
+          ...r.log.map((l) => [l.start, l.kind, l.result, String(l.found), String(l.fresh), String(l.scored), String(l.shown), String(l.waiting), l.usd.toFixed(3), l.end, l.problem])
+        ]);
       } catch {
       }
+    }
+    // ---- visibility ----
+    clock(ms) {
+      const t = this.env.local(ms, this.settings().timeZone), two = (n) => (n < 10 ? "0" : "") + n;
+      return `${t.day} ${two(t.hour)}:${two(t.min || 0)}`;
+    }
+    /** When the next scheduled run starts, in words. */
+    nextRun() {
+      if (this.stopped()) return "none while the kit is stopped. Press Resume on the settings page.";
+      if (!this.env.get("live")) return "none until you press Go live on the settings page.";
+      const run = this.env.get("run"), { day, hour } = this.today(), s = this.settings();
+      const at = (d) => `${d} ${s.hour < 10 ? "0" : ""}${s.hour}:00 ${s.timeZone}`;
+      if (run && run.day === day && isDaily(run)) return `tomorrow, ${at(this.env.local(this.env.now() + DAY3, s.timeZone).day)}.`;
+      return hour < s.hour ? `today, ${at(day)}.` : "within 15 minutes.";
+    }
+    problem(run) {
+      if (!run) return "";
+      if (run.crash) return `The last run hit an error: ${run.crash}`;
+      if (run.phase !== "done") return "";
+      if (run.modelError) {
+        const again = run.nextTry && run.day === this.today().day && this.env.get("live") && !this.stopped();
+        return `${FIX[run.modelError] || "Scoring failed."} ${run.stats.queued} job(s) are waiting to be scored.${again ? ` The kit tries again by itself at about ${this.clock(run.nextTry).slice(11)}, then hourly.` : ""}`;
+      }
+      if (run.cap) return `Spending or volume cap reached (${run.cap}). ${run.stats.queued} job(s) wait for the next run.`;
+      return run.errors.length ? run.errors.slice(0, 3).join("; ") : "";
+    }
+    report() {
+      const run = this.env.get("run"), state = this.stopped() ? "Stopped" : this.env.get("live") ? "Live" : "Not live";
+      const log = this.env.get("log") || [], l = log[0], running = active(run, this.today().day);
+      const step = run && { alerts: "reading LinkedIn alert emails", scan: `checking company boards (${run.cursor} of ${run.boards.length})`, lookup: "finding full postings", score: `scoring jobs (${run.stats.scored} done)`, done: "" }[run.phase];
+      return {
+        state,
+        running,
+        next: this.nextRun(),
+        problem: this.problem(run),
+        now: running ? `Running: ${step}. Long runs continue at each 15-minute check.` : state === "Live" ? "Live and waiting for the next run." : state === "Stopped" ? "Stopped." : "Not live yet.",
+        last: l ? `${l.start}, ${l.kind}: ${l.result}. ${l.fresh} new, ${l.scored} scored, ${l.shown} shown, $${l.usd.toFixed(2)}.` : run ? `${this.clock(run.started)}: ${run.phase === "done" ? "finished" : "started"}, ${run.stats.scored} scored.` : "none yet.",
+        log
+      };
+    }
+    /** Adds or updates the log row for a run. */
+    log(run) {
+      const s = run.stats, done = run.phase === "done", problem = this.problem(run);
+      const result = run.crash ? done ? "Failed" : "Error, will retry" : !done ? "Running" : run.modelError ? `Scoring paused: ${PAUSED[run.modelError] || "model error"}` : run.cap ? "Stopped at cap" : run.errors.length ? "Finished with problems" : "Finished";
+      const row = {
+        id: run.started,
+        day: run.day,
+        kind: run.rescore ? "Rescore" : run.manual ? "Run now" : "Daily run",
+        start: this.clock(run.started),
+        end: done ? this.clock(run.doneAt || this.env.now()) : "",
+        result,
+        found: s.found,
+        fresh: s.fresh,
+        scored: s.scored,
+        shown: run.shown || 0,
+        waiting: s.queued,
+        usd: s.usd,
+        problem: clean(problem, 400)
+      };
+      const rest = (this.env.get("log") || []).filter((l) => l.id !== run.started);
+      this.env.set("log", [row, ...rest].sort((a, b2) => b2.id - a.id).slice(0, 30));
+    }
+    /** Makes a paused run try again at the next check, for example after a new key is saved. */
+    retrySoon() {
+      this.env.mutex(() => {
+        const run = this.env.get("run");
+        if (run && run.nextTry) {
+          run.nextTry = this.env.now();
+          this.env.set("run", run);
+        }
+      });
     }
     sheetRescore() {
       const tab = this.env.settingsTab;
@@ -2755,27 +2842,38 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     tick() {
       if (this.stopped() || !this.env.get("live")) return "off";
       this.checkIn(true);
+      try {
+        return this.step();
+      } finally {
+        this.checkIn();
+      }
+    }
+    step() {
       const run = this.env.get("run"), { day, hour } = this.today();
-      if (run && run.day === day && run.phase !== "done") return this.guarded(day);
+      if (active(run, day)) return this.guarded(day);
       const asked2 = this.sheetRescore();
       if (asked2) return asked2;
-      if (run && run.day === day) return this.watchdog(run);
-      if (hour < this.settings().hour) return "idle";
-      return this.guarded(day);
+      if (hour >= this.settings().hour && !(run && run.day === day && isDaily(run))) return this.guarded(day, "daily");
+      if (!run || run.day !== day) return "idle";
+      if (run.nextTry && this.env.now() >= run.nextTry) return this.guarded(day, "retry");
+      return this.watchdog(run);
     }
-    guarded(day) {
+    guarded(day, how) {
       return String(this.leased(() => {
         try {
-          return this.advance();
+          return this.advance(how);
         } catch (e) {
           const r = this.env.get("run");
           if (r && r.day === day) {
             r.crashes = (r.crashes || 0) + 1;
+            r.crash = clean(e.message, 200);
             if (r.crashes >= 3) {
               r.phase = "done";
               r.notified = true;
+              r.nextTry = void 0;
             }
             this.env.set("run", r);
+            this.log(r);
           }
           this.alert("crash", "daily run failed", ["The run hit an error: " + clean(e.message, 300), "It retries on the next 15-minute check, up to three times."]);
           throw e;
@@ -2804,8 +2902,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       const off = rest.length ? Math.floor(this.env.now() / DAY3) * Math.max(1, rules.boardsPerDay) % rest.length : 0;
       const rot = rest.slice(off).concat(rest.slice(0, off)).sort((a, b2) => fit2(b2) - fit2(a)).slice(0, rules.boardsPerDay);
       const boards = rules.boards.concat(hot, rot).filter((b2) => !rules.excludeCompanies.some((c) => has(b2.company, c)));
+      const day = this.today().day, prev = this.env.get("run"), h = (this.env.get("history") || []).find((x) => x.day === day);
       return {
-        day: this.today().day,
+        daily: !!prev && prev.day === day && isDaily(prev),
+        base: h && { scored: h.scored, picked: h.picked, usd: h.usd },
+        day,
         started: this.env.now(),
         phase: "alerts",
         boards: preview ? boards.slice(0, 6) : boards,
@@ -2818,17 +2919,36 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         filtered: {}
       };
     }
-    advance() {
+    advance(how) {
       const t0 = this.env.now(), s = this.settings(), day = this.today().day;
       let run = this.env.get("run");
-      if (run && run.day === day && run.phase === "done") return "idle";
-      if (!run || run.day !== day) {
+      const fresh = !run || run.day !== day || how === "manual" || how === "daily" && !isDaily(run);
+      if (fresh) {
         run = this.newRun();
+        if (how === "manual") run.manual = true;
+        if (how !== "manual" || this.today().hour >= s.hour) run.daily = true;
         this.env.set("run", run);
-      }
+      } else if (how === "retry") {
+        const l = this.ledger();
+        l.tripped = "";
+        l.fails = 0;
+        this.env.set("ledger", l);
+        Object.assign(run, { phase: "score", retry: (run.retry || 0) + 1, probe: true, modelError: void 0, cap: void 0, nextTry: void 0, doneAt: void 0 });
+        this.env.set("run", run);
+      } else if (run.phase === "done") return "idle";
+      if (!run) return "idle";
+      this.log(run);
+      this.checkIn();
       const rules = (this.rulesLog().find((r) => r.v === run.v) || this.rules()).rules;
       this.prepare(rules);
       const jobs = this.env.loadJobs();
+      if (how === "retry") {
+        for (const r of jobs) if (r.parked === day) {
+          delete r.parked;
+          r.dirty = true;
+        }
+      }
+      delete run.crash;
       const save = () => {
         this.env.saveJobs(jobs.filter((j) => j.dirty).map((j) => {
           delete j.dirty;
@@ -2844,6 +2964,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       }
       if (run.phase !== "done") {
         save();
+        this.log(run);
         return "checkpoint";
       }
       this.finish(run, s, jobs, save, rules);
@@ -3064,7 +3185,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       while (timeLeft()) {
         const l = this.ledger();
         if (run.stats.scored >= limit) break;
-        let batch = queue().slice(0, Math.min(BATCH, limit - run.stats.scored));
+        let batch = queue().slice(0, Math.min(run.probe ? 1 : BATCH, limit - run.stats.scored));
         if (!batch.length) break;
         if (l.tripped) {
           run.modelError = l.tripped;
@@ -3160,6 +3281,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           settle(l, c.cost, actual);
           run.stats.usd += actual;
         });
+        if (okCount) run.probe = false;
         record(l, okCount > 0, trip);
         this.env.set("ledger", l);
         save();
@@ -3204,15 +3326,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       };
     }
     finish(run, s, jobs, save, rules) {
+      var _a, _b, _c;
       const b2 = this.brief(run, s, jobs, rules);
       const st = this.env.get("apps"), prev = run.rescore ? this.env.get("briefing") : null;
+      const news = (st == null ? void 0 : st.notes) || [];
       const notes = (prev && prev.day === run.day ? prev.applications || [] : []).concat((st == null ? void 0 : st.notes) || []);
       if (notes.length) b2.applications = notes;
       const refs = b2.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
       try {
         this.env.mutex(() => {
-          var _a;
-          return (_a = this.tracker(this.settings())) == null ? void 0 : _a.add(picked.map((r) => ({
+          var _a2;
+          return (_a2 = this.tracker(this.settings())) == null ? void 0 : _a2.add(picked.map((r) => ({
             job: r.job,
             fit: r.tier,
             status: "Shortlisted",
@@ -3229,10 +3353,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         r.dirty = true;
       }
       this.env.mutex(() => {
-        var _a;
+        var _a2;
         const d = this.decisions();
         let ch = false;
-        for (const k of refs) if (((_a = d[k]) == null ? void 0 : _a.action) === "later") {
+        for (const k of refs) if (((_a2 = d[k]) == null ? void 0 : _a2.action) === "later") {
           delete d[k];
           ch = true;
         }
@@ -3244,7 +3368,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         if (bd && watch.indexOf(bd.kind + ":" + bd.slug) < 0) watch.push(bd.kind + ":" + bd.slug);
       }
       this.env.set("watch", watch);
-      const hist = (this.env.get("history") || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: b2.stats.scored, picked: b2.picked.length, usd: b2.stats.usd, cap: b2.cap, queued: b2.stats.queued }).slice(-30);
+      run.shown = (run.shown || 0) + b2.picked.length;
+      const hist = (this.env.get("history") || []).filter((h) => h.day !== run.day).concat({ day: run.day, scored: (((_a = run.base) == null ? void 0 : _a.scored) || 0) + b2.stats.scored, picked: (((_b = run.base) == null ? void 0 : _b.picked) || 0) + run.shown, usd: +((((_c = run.base) == null ? void 0 : _c.usd) || 0) + b2.stats.usd).toFixed(4), cap: b2.cap, queued: b2.stats.queued }).slice(-30);
       this.env.set("history", hist);
       if (hist.length % 7 === 0) {
         const wk = hist.slice(-7), sample = jobs.filter((r) => this.env.now() - r.seen < 7 * DAY3 && (r.state === "expired" || r.state === "scored" && !r.tier));
@@ -3257,15 +3382,22 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           sample: sample.filter((_, i) => i % Math.max(1, Math.floor(sample.length / 5)) === 0).slice(0, 5).map(item)
         };
       }
-      this.env.set("briefing", b2);
-      if (st && st.notes.length) this.env.set("apps", { ...st, notes: [] });
+      run.nextTry = run.modelError && b2.stats.queued && (run.retry || 0) < (RETRIES[run.modelError] || 0) ? this.env.now() + 60 * MIN : void 0;
       run.doneAt = this.env.now();
+      this.env.set("run", run);
+      b2.next = this.nextRun();
+      if (run.modelError) b2.modelError = this.problem(run);
+      const before = run.rescore && !run.retry ? null : this.env.get("briefing");
+      this.env.set("briefing", before && before.day === run.day ? { ...b2, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b2.picked), applications: (before.applications || []).concat(news) } : b2);
+      if (st && st.notes.length) this.env.set("apps", { ...st, notes: [] });
       const wait = s.agentSync && s.notify === "email" && b2.picked.length > 0;
       run.notified = !wait;
       save();
-      if (b2.modelError) this.alert("model", "scoring stopped", [b2.modelError, "Top unscored jobs are below."], { ...b2, picked: [], more: [] });
+      this.log(run);
+      if (b2.modelError) this.alert("model", `scoring paused, ${PAUSED[run.modelError] || "model error"}`, [b2.modelError, "Top unscored jobs are below."], { ...b2, picked: [], more: [] });
       if (b2.errors.length) this.alert("source", "some sources failed", b2.errors.concat("Results below are partial."), wait || s.notify === "none" ? b2 : void 0);
-      if (!wait && s.notify === "email" && (b2.picked.length || b2.applications || b2.cap && b2.unscored.length)) this.env.send(renderBriefing(b2));
+      const quiet = run.retry ? !b2.picked.length : !!(b2.modelError || b2.errors.length) && !b2.picked.length && !b2.applications && !(b2.cap && b2.unscored.length);
+      if (!wait && s.notify === "email" && !quiet) this.env.send(renderBriefing(b2));
     }
     /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
     preview() {
@@ -3281,6 +3413,18 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         return b2;
       });
       if (out === "busy") throw new Error("A run is in progress. Try again in a few minutes.");
+      return out;
+    }
+    /** Starts a full run now, continues one in progress, or retries one whose scoring paused. */
+    runNow() {
+      if (this.stopped()) throw new Error("The kit is stopped. Press Resume first.");
+      if (!this.rules().v) throw new Error("Save your preferences first");
+      if (!this.env.get("apiKey")) throw new Error("Save an API key first");
+      const day = this.today().day, run = this.env.get("run");
+      const paused = !!run && run.day === day && run.phase === "done" && !!run.modelError && run.stats.queued > 0;
+      const out = this.leased(() => this.advance(active(run, day) ? void 0 : paused ? "retry" : "manual"));
+      if (out === "busy") throw new Error("A run is in progress. Watch its progress under Status.");
+      this.checkIn();
       return out;
     }
     /** Requeues recent jobs that were never shown, or shown only in shadow mode, and runs again within caps. */
@@ -3360,7 +3504,9 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             settingsError: ((_a = this.env.get("tabState")) == null ? void 0 : _a.error) || void 0,
             lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
             spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || void 0 },
-            caps: this.caps()
+            caps: this.caps(),
+            next: this.nextRun(),
+            problem: this.problem(run) || void 0
           };
         }
         case "briefing": {
@@ -3431,6 +3577,10 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 #stop{background:#b3261e;color:#fff;border:0;border-radius:4px}label{display:inline-block;margin:4px 12px 4px 0}</style>
 <h1>Job kit</h1><div id="msg" role="status">Loading…</div><p id="status"></p>
 <button id="stop" onclick="call('stop')">Stop everything</button><button id="resume" hidden onclick="call('resume')">Resume</button>
+<section><h2>Status</h2><p id="now" style="font-weight:600;margin:0 0 6px"></p><p id="prob" hidden style="color:#b3261e;margin:0 0 6px"></p>
+<div>Next run: <span id="next"></span></div><div>Last run: <span id="last"></span></div>
+<button onclick="call('runNow')">Run now</button>
+<details><summary>Run history</summary><div style="overflow-x:auto"><table id="log" style="border-collapse:collapse;font-size:13px"></table></div></details></section>
 <section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
 <section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
@@ -3457,9 +3607,12 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <script>
 var S,fill,$=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
 function call(a,arg,done){say('Working…');google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(r){if(done)done(r);else say(r);load()}).api(a,arg)}
+function show(r){if(!r)return;$('now').textContent=r.now;$('next').textContent=r.next;$('last').textContent=r.last;$('prob').textContent=r.problem;$('prob').hidden=!r.problem;
+var t=$('log');t.textContent='';[['Started','Type','Result','New','Scored','Shown','Waiting','Cost']].concat(r.log.map(function(l){return [l.start,l.kind,l.result,l.fresh,l.scored,l.shown,l.waiting,'$'+l.usd.toFixed(2)]})).forEach(function(row,i){var tr=t.insertRow();row.forEach(function(v){var c=document.createElement(i?'td':'th');c.textContent=v;c.style.cssText='text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid #eee;white-space:nowrap';tr.appendChild(c)})})}
+setInterval(function(){if(S&&!document.hidden)google.script.run.withSuccessHandler(show).api('report')},30000);
 function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(s){
-var first=!S;S=s;var c=s.settings;if(first)say('Signed in as '+s.owner);
-$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month+(s.lastRun?' · last run '+s.lastRun.day+' ('+s.lastRun.phase+')':'')+(s.spend.paused?' · scoring paused: '+s.spend.paused:'');
+var first=!S;S=s;show(s.report);var c=s.settings;if(first)say('Signed in as '+s.owner);
+$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month;
 $('stop').hidden=!!s.stopped;$('resume').hidden=!s.stopped;
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 $('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
@@ -3476,7 +3629,7 @@ load();
 
   // src/gas.ts
   var props = () => PropertiesService.getUserProperties();
-  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults", "tabState", "apps"];
+  var IN_SHEET = ["rules", "decisions", "briefing", "preview", "run", "history", "watch", "noBoard", "defaults", "tabState", "apps", "log"];
   var CHUNK = 4e4;
   var book;
   function sheet(name, head) {
@@ -3554,6 +3707,21 @@ load();
       }
     };
   };
+  function runLog(rows) {
+    stateSheet();
+    let sh = book.getSheetByName("Run log");
+    if (!sh) {
+      sh = book.insertSheet("Run log", 1);
+      sh.setColumnWidth(1, 150);
+      sh.setColumnWidth(2, 110);
+      sh.setColumnWidth(3, 260);
+      sh.setColumnWidth(11, 420);
+      sh.getRange("A1:A4").setFontWeight("bold");
+      sh.getRange("A6:K6").setFontWeight("bold");
+    }
+    const width = Math.max(...rows.map((r) => r.length));
+    sh.getRange(1, 1, rows.length, width).setValues(rows.map((r) => r.map(escCell).concat(Array(width - r.length).fill(""))));
+  }
   var rowOf = {};
   var owner = () => props().getProperty("owner") || Session.getEffectiveUser().getEmail();
   function body(part, out) {
@@ -3672,7 +3840,8 @@ load();
     mutex,
     sleep: (ms) => Utilities.sleep(ms),
     provider: PROVIDERS.grok,
-    settingsTab
+    settingsTab,
+    runLog
   };
   var kit = new Kit(env);
   function guard() {
@@ -3737,6 +3906,11 @@ load();
     s.tracker = guessMap(ss.getId(), "Applications", head);
   }
   var actions = {
+    report: () => kit.report(),
+    runNow: () => {
+      const r = kit.runNow();
+      return r === "done" ? "Run finished. " + (kit.report().problem || "The result is under Status, and in your email if email is on.") : r === "checkpoint" ? env.get("live") ? "The run continues in the background. Progress is under Status." : "Partly done. Press Run now again to continue." : "Run " + r;
+    },
     state: () => {
       const fresh = !env.get("settings");
       if (fresh) setup();
@@ -3749,6 +3923,7 @@ load();
         rules: kit.rules().rules,
         owner: owner(),
         fresh,
+        report: kit.report(),
         dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : "",
         settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : ""
       };
@@ -3761,6 +3936,7 @@ load();
       l.tripped = "";
       l.fails = 0;
       env.set("ledger", l);
+      kit.retrySoon();
       return "Key saved";
     },
     saveConfig: (a) => {
@@ -3824,7 +4000,7 @@ load();
       env.set("live", true);
       if (!env.get("liveAt")) env.set("liveAt", Date.now());
       kit.checkIn();
-      return "Live. The first run starts within 15 minutes once the scheduled hour has passed.";
+      return "Live. Next run: " + kit.nextRun();
     },
     stop: () => {
       env.set("killed", true);
@@ -3837,7 +4013,7 @@ load();
       env.set("killed", null);
       if (env.get("liveAt") && kit.rules().v && env.get("apiKey")) {
         actions.goLive({});
-        return "Resumed. The schedule is running again.";
+        return "Resumed. The schedule is running again. Next run: " + kit.nextRun();
       }
       kit.checkIn();
       return "Resumed. Press Go live when you are ready to start the schedule.";

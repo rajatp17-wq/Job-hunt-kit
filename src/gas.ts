@@ -11,7 +11,7 @@ declare const PropertiesService: any, LockService: any, SpreadsheetApp: any, Url
   Session: any, Utilities: any, ScriptApp: any, HtmlService: any, ContentService: any;
 
 const props = () => PropertiesService.getUserProperties();
-const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults', 'tabState', 'apps'];
+const IN_SHEET = ['rules', 'decisions', 'briefing', 'preview', 'run', 'history', 'watch', 'noBoard', 'defaults', 'tabState', 'apps', 'log'];
 const CHUNK = 40000;
 
 let book: any;
@@ -70,6 +70,19 @@ const settingsTab = () => {
     },
   };
 };
+
+/** Rewrites the Run log tab: status lines on top, then one row per run, newest first. */
+function runLog(rows: string[][]) {
+  stateSheet();
+  let sh = book.getSheetByName('Run log');
+  if (!sh) {
+    sh = book.insertSheet('Run log', 1);
+    sh.setColumnWidth(1, 150); sh.setColumnWidth(2, 110); sh.setColumnWidth(3, 260); sh.setColumnWidth(11, 420);
+    sh.getRange('A1:A4').setFontWeight('bold'); sh.getRange('A6:K6').setFontWeight('bold');
+  }
+  const width = Math.max(...rows.map((r) => r.length));
+  sh.getRange(1, 1, rows.length, width).setValues(rows.map((r) => r.map(escCell).concat(Array(width - r.length).fill(''))));
+}
 
 let rowOf: Record<string, number> = {};
 const owner = () => props().getProperty('owner') || Session.getEffectiveUser().getEmail();
@@ -148,7 +161,7 @@ const env: Env = {
     sh.copyTo(ss).setName(`Backup before email tracking ${Utilities.formatDate(new Date(), kit.settings().timeZone, 'yyyy-MM-dd HHmmss')}`);
     SpreadsheetApp.flush();
   },
-  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab,
+  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab, runLog,
 };
 const kit = new Kit(env);
 
@@ -208,19 +221,25 @@ function activateTracker(s: Settings) {
 }
 
 const actions: Record<string, (a: any) => unknown> = {
+  report: () => kit.report(),
+  runNow: () => {
+    const r = kit.runNow();
+    return r === 'done' ? 'Run finished. ' + (kit.report().problem || 'The result is under Status, and in your email if email is on.') : r === 'checkpoint' ? (env.get('live') ? 'The run continues in the background. Progress is under Status.' : 'Partly done. Press Run now again to continue.') : 'Run ' + r;
+  },
   state: () => {
     const fresh = !env.get('settings');
     if (fresh) setup();
     kit.syncSettings(); kit.checkIn();
     const id = props().getProperty('settingsSheet'), tab = book && book.getSheetByName('Settings');
     return { ...(kit.sync({ action: 'status' }) as object), settings: kit.settings(), rules: kit.rules().rules, owner: owner(), fresh,
-      dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '', settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : '' };
+      report: kit.report(), dataUrl: id ? `https://docs.google.com/spreadsheets/d/${id}` : '', settingsUrl: tab ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${tab.getSheetId()}` : '' };
   },
   saveKey: (a) => {
     const k = String(a.key || '').trim();
     if (!/^[\x21-\x7e]{20,300}$/.test(k)) throw new Error('That does not look like an API key');
     env.set('apiKey', k);
     const l = kit.ledger(); l.tripped = ''; l.fails = 0; env.set('ledger', l);
+    kit.retrySoon();
     return 'Key saved';
   },
   saveConfig: (a) => {
@@ -271,13 +290,13 @@ const actions: Record<string, (a: any) => unknown> = {
     env.set('killed', null); env.set('live', true);
     if (!env.get('liveAt')) env.set('liveAt', Date.now());
     kit.checkIn();
-    return 'Live. The first run starts within 15 minutes once the scheduled hour has passed.';
+    return 'Live. Next run: ' + kit.nextRun();
   },
   stop: () => { env.set('killed', true); env.set('live', null); clearTriggers(); kit.checkIn(); return 'Stopped. No runs or model calls until you resume.'; },
   resume: () => {
     env.set('killed', null);
     // A kit that was never live stays off until the owner presses Go live.
-    if (env.get('liveAt') && kit.rules().v && env.get('apiKey')) { actions.goLive({}); return 'Resumed. The schedule is running again.'; }
+    if (env.get('liveAt') && kit.rules().v && env.get('apiKey')) { actions.goLive({}); return 'Resumed. The schedule is running again. Next run: ' + kit.nextRun(); }
     kit.checkIn();
     return 'Resumed. Press Go live when you are ready to start the schedule.';
   },
