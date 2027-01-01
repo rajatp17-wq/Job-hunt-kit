@@ -8,7 +8,6 @@ import { evalRules, filtered, outcome, passes, type EvalCase, type EvalSet } fro
 import { buildPrompt, grok, PROMPT_VERSION } from './model';
 import { evaluate, tune } from './match';
 import { dataDir, fromMarkdown, prefs, privateFile } from './prefs';
-import { template, updateScript } from './push';
 import { feedUrl, parseFeed } from './sources';
 
 const HELP = `jobkit <command>
@@ -26,9 +25,6 @@ const HELP = `jobkit <command>
   set-rules <version> <patch.json> --confirmed
   revert-rules --confirmed
   smoke [slug]               fetch one public board
-  update-script [link] [--confirmed]
-                             put this version's code into your Apps Script (shows the plan first)
-  make-template              maintainers: create or refresh the spreadsheet people copy
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
   compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
@@ -97,8 +93,6 @@ async function runEval(a: string[]) {
   return lines.join('\n') + `\n${sum} (${PROMPT_VERSION}, ${offline ? 'offline' : `${grok.model}, $${usd.toFixed(3)}`})`;
 }
 
-const DIST = fileURLToPath(new URL('.', import.meta.url));
-
 async function main([cmd, ...a]: string[]) {
   const confirmed = a.includes('--confirmed');
   switch (cmd) {
@@ -120,8 +114,6 @@ async function main([cmd, ...a]: string[]) {
     case 'push-prefs': return prefs(dataDir(), sync).push(confirmed);
     case 'set-rules': return sync({ action: 'set_rules', version: Number(a[0]), patch: json(a[1]), confirmed });
     case 'revert-rules': return sync({ action: 'revert_rules', confirmed });
-    case 'update-script': return updateScript(a.find((x) => !x.startsWith('--')), { confirmed, data: dataDir(), dist: DIST });
-    case 'make-template': return template({ data: dataDir(), dist: DIST });
     case 'eval': return runEval(a);
     case 'compare': return compare(a);
     case 'smoke': {

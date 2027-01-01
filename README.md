@@ -4,14 +4,14 @@ Daily job discovery and scoring in your own Google account. See `INSTALL.md`.
 
 - `src/` shared TypeScript core, Apps Script adapter (`gas.ts`, `page.ts`) and CLI
 - `dist/` prebuilt Apps Script bundle and CLI
-- `src/start.ts` first-run form, CV draft and key check; `src/push.ts` `update-script` and `make-template`
+- `src/start.ts` first-run form, CV draft and key check
 - `skills/`, `AGENTS.md` agent instructions
 
 Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`.
 Add a model provider by implementing `Provider` in `src/model.ts`.
 
 ## Releasing
-Bump `version` in `package.json`, run `npm test`, merge, then run `make-template` so new copies get it. `update-script` refuses to replace a newer version with an older one. Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
+Bump `version` in `package.json`, run `npm test`, merge, then paste `dist/Code.gs` into the template sheet (see `INSTALL.md`). Adding an OAuth scope to `src/appsscript.json` pauses every existing schedule until its owner approves it, so avoid that.
 
 ## Privacy
 This repo holds code only. The CLI keeps personal files outside the checkout: `/cursor/stores/self/job-kit-data` in Grok Build, `~/.job-kit` elsewhere, or `JOBKIT_DATA`. `node dist/jobkit.mjs data` prints the path. `.gitignore` is only a backup, so never commit personal data or put it in PRs or issues.
@@ -52,6 +52,12 @@ Each of those findings needs a short quote from the posting. `src/ground.ts` che
 Code excludes roles that break an exclusion, are clearly off level, require a missing language, lack two or more must-haves, or lack a credential or an explicitly mandatory profession. The model's own reason is kept after the exclusion. One missing must-have counts as a requirements gap.
 
 Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
+
+### Jobs without a description
+Most LinkedIn alert jobs carry only a title, company and place. When no board posting can be attached, the model rates the title, but the location match bars are skipped and a low score does not drop the job: it is listed as **Worth opening**. It is still dropped when the title itself breaks a rule (level, place, excluded keyword) or names an unrelated or only loosely related field.
+
+### Reasons
+Every dropped job whose title matched keeps its `reason` in the Jobs tab: the rule that decided it, or the score, the score it needed and the biggest cost. `points` shows the full sum. Jobs filtered before scoring are judged again when the rules change.
 
 ### Tracker matching
 Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.

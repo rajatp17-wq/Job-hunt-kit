@@ -13,14 +13,15 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <div id="s2"><p><b>Step 2. Describe what you want.</b> Paste your CV and let Grok draft this, or fill it in yourself. The CV text is sent to Grok once and is not saved here.</p>
 <textarea id="cv" aria-label="CV text" placeholder="Paste your CV text (optional)"></textarea><button onclick="draft()">Draft from my CV</button>
 <label class="f">Job titles<input data-f="titles" placeholder="product manager, product lead"></label>
-<label class="f">Levels<input data-f="seniority" placeholder="senior, lead"><small>Any of intern, junior, mid, senior, lead, director, executive</small></label>
 <label class="f">Locations<input data-f="locations" placeholder="Singapore, Europe"><small>Blank means anywhere</small></label>
 <label class="f">Countries where you need no visa<input data-f="workAuth" placeholder="India"><small>Type none if you need sponsorship everywhere. Blank ignores visas</small></label>
+<details><summary>More preferences (your CV fills in most of these)</summary>
+<label class="f">Levels<input data-f="seniority" placeholder="senior, lead"><small>Any of intern, junior, mid, senior, lead, director, executive</small></label>
 <label class="f">Working languages<input data-f="languages" placeholder="English"></label>
 <label class="f">Minimum pay<input data-f="minPay" placeholder="90000 EUR per year"><small>Blank for none</small></label>
 <label class="f">Topics to avoid<input data-f="excludeKeywords" placeholder="crypto, gambling"></label>
 <label class="f">About you<textarea data-f="profile" placeholder="A few sentences on your experience"></textarea></label>
-<label class="f">What you want and want to avoid<textarea data-f="guidance" style="height:70px"></textarea></label></div>
+<label class="f">What you want and want to avoid<textarea data-f="guidance" style="height:70px"></textarea></label></details></div>
 <div id="s3"><p><b>Step 3. Choose a time and try it.</b></p><label>Daily run at hour (0-23) <input id="shour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="stz"></label><br>
 <button onclick="saveForm(function(){call('preview',{},function(h){$('spv').innerHTML=h;say('Preview ready. Press Start daily runs if it looks right.')})})">Save and preview</button>
 <button onclick="saveForm(function(){call('goLive')})"><b>Start daily runs</b></button><div id="spv"></div></div>

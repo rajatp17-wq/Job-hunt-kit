@@ -151,8 +151,11 @@ const REQ_COST = [24, 14, 3, 0];
 
 const cited = (j: Job, quote: string) => !quote || !j.description || norm(j.title + ' ' + j.description).indexOf(norm(quote)) >= 0;
 
-/** Applies the model's grounded findings. Returns the combined score, chance, reason, gaps and any exclusion. */
-export function applyFindings(sc: Score, r: Rules, j: Job) {
+const FIELD = ['unrelated', 'only loosely related', 'adjacent', 'close', 'your own field'], DAILY = ['different', 'general overlap only', 'some overlap', 'mostly the same', 'the same'];
+
+/** Applies the model's grounded findings. Returns the combined score, chance, reason, gaps and any exclusion.
+ * `open` marks a job without a description that nothing in its title rules out: the user should look, not the code. */
+export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
   const full = !!j.description;
   let domain = sc.domain, work = sc.work;
   if (full && domain >= 3 && !cited(j, sc.domainQuote)) domain = Math.max(0, domain - 1);
@@ -169,25 +172,36 @@ export function applyFindings(sc: Score, r: Rules, j: Job) {
   const keptGap = !!out && lacks.length === 1 && r.specialistGap === 'keep' && close && /^Missing /.test(out);
   if (keptGap) out = '';
   const bar = matchBar(j, r);
-  if (!out && bar === 'strict' && !close) out = 'Needs a closer experience match outside your home places';
-  if (!out && bar === 'relaxed' && !(domain >= 3 && work >= 2)) out = 'Needs a close domain match in this place';
+  // Without a description the daily work is unknown, so the location bars cannot be judged.
+  if (full && !out && bar === 'strict' && !close) out = `Outside your home places a job needs a close field and mostly the same daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+  if (full && !out && bar === 'relaxed' && !(domain >= 3 && work >= 2)) out = `In this place a job needs a close field and some overlap in daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+  if (!full && !out && domain < 2) out = `The title points to a field that is ${FIELD[domain]} to yours`;
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
-  let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === 'slightly_off' || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);
-  if (keptGap) x -= 10;
-  if (lang?.strength === 'mild') x -= 4;
-  if (lv === 'slightly_off' || lacks.length || reqs < 2 || keptGap) x = Math.min(x, r.strongScore - 1);
+  const levelCost = lv === 'slightly_off' || code.off ? 8 : /^too_/.test(lv) ? 30 : 0;
+  const levelWhy = code.rule ? `your level rule "${code.rule}"` : code.off ? `level looks ${code.off < 0 ? 'below' : 'above'} your target` : lv === 'slightly_off' ? 'level is slightly off' : `role is ${lv === 'too_junior' ? 'too junior' : 'too senior'}`;
+  const costs: [number, string][] = [[REQ_COST[reqs], why ? `requirement not met: ${clip(why.replace(/^[-•*·–\s]+/, ''), 90)}` : lacks.length ? `missing ${lacks[0]}` : ['a required background is missing', 'an important requirement is not met', 'a small requirement gap', ''][reqs]], [levelCost, levelWhy],
+    [keptGap ? 10 : 0, 'one specialist gap'], [lang?.strength === 'mild' ? 4 : 0, `${lang?.language} is a plus`], [-pref, pref > 0 ? 'matches a stated preference' : 'goes against a stated preference']];
+  let x = FIT[domain][work] - costs.reduce((a, c) => a + c[0], 0);
+  const cap = (n: number, note: string) => { if (x > n) { costs.push([x - n, note]); x = n; } };
+  if (lv === 'slightly_off' || lacks.length || reqs < 2 || keptGap) cap(r.strongScore - 1, 'a level or requirement gap rules out Strong');
   if (!full) {
     const head = `${j.title} ${j.company} ${(j.tags || []).join(' ')}`;
     const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b) => norm(b.company) === norm(j.company)) || (domain === 4 && !!blurb(sc.about, j.company));
-    x = Math.min(x, signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1));
+    cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), 'no description to confirm the fit');
   }
   const extra = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ''), 90)}` : '', full ? '' : 'No full description found', code.note];
   const reason = dropVisa(sc.reason) || 'Matches your search.';
   const chance = out || keptGap || reqs < 2 || lv === 'slightly_off' || /^too_/.test(lv) || lang ? 'low' : reqs < 3 || !full || domain < 3 || work < 3 ? 'medium' : 'high';
-  return { out, capped: lacks.length > 0 || reqs < 2 || keptGap, score: Math.max(0, Math.min(100, x)), chance, gaps: sentences([said, ...extra]),
+  const score = Math.max(0, Math.min(100, x)), need = miss ? r.strongScore : r.okayScore;
+  const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : 'unknown, no description'})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? '-' : '+'}${Math.abs(n)} ${t}`).join(';')}`;
+  const open = !full && !out && score < need;
+  const top = costs.filter((c) => c[0] > 0).sort((a, b) => b[0] - a[0])[0];
+  const low = miss && score >= r.okayScore ? `Scored ${score}, but with a missed preference (${miss}) it needs ${need}`
+    : `Scored ${score}, needs ${need}. ${top && FIT[domain][work] >= need ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
+  return { out, open, points, capped: lacks.length > 0 || reqs < 2 || keptGap, score, chance, gaps: sentences([said, ...extra]),
     factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ''}`,
-    reason: out ? `Excluded: ${out}. Model: ${reason}` : reason };
+    reason: open ? `Not judged, because the job came without a description. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need ? `${low}. Model: ${reason}` : reason };
 }
 
 /** Empty when a blurb adds nothing beyond the company name. */

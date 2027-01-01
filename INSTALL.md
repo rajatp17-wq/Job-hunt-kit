@@ -14,7 +14,7 @@ Signed in to several Google accounts? Use a private window with only this one, o
 
 ## 3. Fill in the form
 1. Paste your key. The kit checks it with Grok before saving.
-2. Paste your CV and click **Draft from my CV**, or type your preferences. Check every field. The CV goes to Grok once and is not kept in the spreadsheet.
+2. Paste your CV and click **Draft from my CV**, or type at least your job titles and places. Check every field, including those under **More preferences**. The CV goes to Grok once and is not kept in the spreadsheet.
 3. Pick the hour, click **Save and preview**, then **Start daily runs**.
 
 Shadow mode starts on. The kit writes nothing to a tracker until you turn it off under all settings. Keep the spreadsheet private: it holds your profile and job history.
@@ -22,6 +22,8 @@ Shadow mode starts on. The kit writes nothing to a tracker until you turn it off
 ## Everyday use
 Open the settings page from the **Job kit** menu, or from your web app bookmark if you installed by hand.
 - **See what is happening:** **Status** at the top shows the last run, any problem and the next run. **Run now** starts one straight away. The spreadsheet's **Run log** tab keeps the history.
+- **Read the daily email:** roles that fit come first. **Worth opening** lists jobs that arrived without a description, as most LinkedIn alerts do, so you decide. **Dropped, and why** names the rule or score that ruled each job out. Jobs dropped only because the title doesn't match are counted, not listed.
+- **See how a score was built:** in the **Jobs** tab, **reason** names what decided it and **points** shows every addition and deduction.
 - **Change preferences:** open the **Settings** tab in the `Job kit (private settings)` spreadsheet (linked from the settings page) and edit column B. In a copied install, that is the tab in your copy. Changes apply within 15 minutes while the kit is live. Row 2 reports any mistake. Tick **Rescore now** to apply them to recent jobs. Keep this spreadsheet private.
 - **Track applications from email:** set **Track applications from email** near the bottom of the Settings tab to `yes`. From then on, each daily run reads new application confirmation emails in the kit's Gmail and marks those roles Applied in your tracker. Unclear ones appear in your briefing. Try it in shadow mode first, where it only reports. Anyone who can edit that spreadsheet can flip this switch, but tracker writes still need shadow mode off on the settings page.
 - **Rescore:** after an upgrade or rule change, click **Rescore recent jobs** to score the last week's unshown or shadow-mode jobs again. It uses your daily budget.
@@ -31,8 +33,7 @@ Open the settings page from the **Job kit** menu, or from your web app bookmark 
 - **Remove:** stop the kit, then delete its spreadsheet (and the script project, if you installed it by hand).
 
 ## Upgrade
-- **With Node 20+ (Mac or Linux):** in an up-to-date checkout of this repo, run `node dist/jobkit.mjs update-script <script link>` to see the plan, then again with `--confirmed`. The link is the address of the script editor. The first time, turn on the [Apps Script API](https://script.google.com/home/usersettings) and sign in when the browser opens. It saves a backup, replaces the code and updates your web app if you have exactly one. It uses Google's `clasp`, which keeps a Google sign-in in `~/.clasprc.json`. Run `npx @google/clasp@3.4.1 logout` to remove it.
-- **By hand:** replace `Code.gs` in the script editor with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save. If you use a web app, also choose **Deploy > Manage deployments > Edit > New version** for each.
+Replace `Code.gs` in the script editor with the [new one](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) and save. If you use a web app, also choose **Deploy > Manage deployments > Edit > New version** for each.
 
 Get `Code.gs` and `appsscript.json` from the same place. A copied spreadsheet uses `appsscript.sheet.json`, which has one extra permission for showing the settings window.
 
@@ -63,4 +64,10 @@ If the page reports a missing permission, go back to the editor, choose `setup`,
 
 
 ## Maintainers: make the copy link
-Run `node dist/jobkit.mjs make-template` once. It creates a clean spreadsheet with the script inside and prints a copy link. Open the template once so it writes its **Start here** page, then share it as **Anyone with the link, Viewer**. Never run the kit in the template or share your own kit's spreadsheet: copies carry everything in them. Run the command again after a release so new copies get the latest code. Existing copies update as above.
+Do this once, in about five minutes:
+1. Create a blank Google Sheet named `Job kit`, then open **Extensions > Apps Script**.
+2. Paste [Code.gs](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/Code.gs) over the code there. In **Project Settings**, tick **Show "appsscript.json" manifest file in editor**, then replace that file with [appsscript.sheet.json](https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/dist/appsscript.sheet.json) and save both.
+3. Reload the sheet. It writes its **Start here** page and shows the **Job kit** menu. Don't open the kit here.
+4. Share it as **Anyone with the link, Viewer**. The copy link is its address with `/edit...` replaced by `/copy`.
+
+Never share your own kit's spreadsheet this way: copies carry everything in them. After a release, paste the new `Code.gs` into the template so new copies get it.

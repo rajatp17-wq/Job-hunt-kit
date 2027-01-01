@@ -34,7 +34,7 @@ function sheet(name: string, head: string[]) {
   return sh;
 }
 const stateSheet = () => sheet('State', ['key', 'json']);
-const JOB_HEAD = ['ref', 'company', 'role', 'state', 'tier', 'json', 'score', 'reason', 'location', 'link'];
+const JOB_HEAD = ['ref', 'company', 'role', 'state', 'tier', 'json', 'score', 'reason', 'location', 'link', 'points'];
 const jobSheet = () => sheet('Jobs', JOB_HEAD);
 const chunks = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length; i += CHUNK) o.push('~' + s.slice(i, i + CHUNK)); return o; };
 const unchunk = (c: any[]) => JSON.parse(c.filter((x) => x !== '').map((x) => String(x).slice(1)).join(''));
@@ -129,8 +129,8 @@ const env: Env = {
     if (!list.length) return;
     const sh = jobSheet(), n = JOB_HEAD.length;
     if (sh.getLastColumn() < n) sh.getRange(1, 1, 1, n).setValues([JOB_HEAD]);
-    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || '', chunks(JSON.stringify(r))[0],
-      r.score ?? '', escCell(r.reason), escCell(r.job.location), safeUrl(r.job.url)];
+    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || (r.open ? 'Worth opening' : ''), chunks(JSON.stringify(r))[0],
+      r.score ?? '', escCell(r.reason), escCell(r.job.location), safeUrl(r.job.url), escCell(r.points)];
     const fresh: any[][] = [];
     for (const r of list) { if (rowOf[r.ref]) sh.getRange(rowOf[r.ref], 1, 1, n).setValues([row(r)]); else { fresh.push(row(r)); rowOf[r.ref] = sh.getLastRow() + fresh.length; } }
     if (fresh.length) {

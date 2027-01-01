@@ -4,7 +4,7 @@ import { norm, yearlyUsd } from './text';
 
 export interface LevelRule {
   place?: string[]; company?: string[]; title?: string[]; not?: string[];
-  level?: number; years?: number; action?: string;
+  level?: number; years?: number; action?: string; raw?: string;
 }
 const ACTIONS = ['below', 'above', 'far below', 'far above', 'exclude', 'accept'];
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -46,7 +46,7 @@ export function levelRule(j: Job, r: Rules): LevelRule | undefined {
     const company = !x.company || x.company.some((c) => hasPhrase(j.company, c));
     const title = !x.title || x.title.some((t) => hasPhrase(j.title, t));
     const blocked = (x.not || []).some((t) => hasPhrase(j.title, t));
-    if (place && company && title && !blocked) return x;
+    if (place && company && title && !blocked) return { ...x, raw };
   }
   return undefined;
 }
@@ -86,7 +86,7 @@ export function yearsAsked(title: string, text: string): Years[] {
   return all.filter((y) => (y.hi || y.lo) * 2 > top);
 }
 
-export interface LevelCheck { out: string; off: number; note: string }
+export interface LevelCheck { out: string; off: number; note: string; rule?: string }
 
 /** Code checks for years and configured title levels. `off` below 0 means the role looks junior. */
 export function checkLevel(j: Job, r: Rules): LevelCheck {
@@ -101,10 +101,10 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
   const flex = r.flexibleLeveling && flexibleLevel(text);
   if ((closed || (open && !senior)) && !flex) {
     const y = closed || open!;
-    return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: '' };
+    return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: '', rule: rule?.years !== undefined ? rule.raw : undefined };
   }
   if (rule?.action === 'accept') return { out: '', off: 0, note: flex && (closed || open) ? 'Level is flexible' : '' };
-  if (rule?.action === 'exclude') return { out: 'Excluded by a level rule', off: -2, note: '' };
+  if (rule?.action === 'exclude') return { out: 'Excluded by a level rule', off: -2, note: '', rule: rule.raw };
 
   const forced = rule?.action === 'below' || rule?.level === -1 ? -1
     : rule?.action === 'far below' || (rule?.level !== undefined && rule.level <= -2) ? -2
@@ -121,10 +121,10 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
     }
   }
   // A configured rule can exclude. Ordinary title distance stays with the existing seniority filter.
-  if (forced <= -2) return { out: 'Looks well below the target level', off: forced, note: '' };
-  if (forced >= 2) return { out: 'Looks well above the target level', off: forced, note: '' };
+  if (forced <= -2) return { out: 'Looks well below the target level', off: forced, note: '', rule: rule?.raw };
+  if (forced >= 2) return { out: 'Looks well above the target level', off: forced, note: '', rule: rule?.raw };
   const note = flex && (closed || open) ? 'Level is flexible' : off ? `Level looks ${off < 0 ? 'below' : 'above'} the target` : '';
-  return { out: '', off, note };
+  return { out: '', off, note, rule: forced || rule?.level ? rule?.raw : undefined };
 }
 
 const LANGS = ['german', 'french', 'spanish', 'dutch', 'italian', 'portuguese', 'polish', 'swedish', 'danish', 'norwegian', 'finnish', 'mandarin', 'chinese', 'cantonese', 'japanese', 'korean', 'arabic', 'russian', 'hindi', 'tamil', 'thai', 'vietnamese', 'indonesian', 'malay', 'turkish', 'hebrew'];

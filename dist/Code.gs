@@ -323,7 +323,7 @@ var Kit = (() => {
       const company = !x.company || x.company.some((c) => hasPhrase(j.company, c));
       const title = !x.title || x.title.some((t) => hasPhrase(j.title, t));
       const blocked = (x.not || []).some((t) => hasPhrase(j.title, t));
-      if (place && company && title && !blocked) return x;
+      if (place && company && title && !blocked) return { ...x, raw };
     }
     return void 0;
   }
@@ -365,10 +365,10 @@ ${j.description || ""}`;
     const flex = r.flexibleLeveling && flexibleLevel(text);
     if ((closed || open && !senior) && !flex) {
       const y = closed || open;
-      return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "" };
+      return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "", rule: (rule == null ? void 0 : rule.years) !== void 0 ? rule.raw : void 0 };
     }
     if ((rule == null ? void 0 : rule.action) === "accept") return { out: "", off: 0, note: flex && (closed || open) ? "Level is flexible" : "" };
-    if ((rule == null ? void 0 : rule.action) === "exclude") return { out: "Excluded by a level rule", off: -2, note: "" };
+    if ((rule == null ? void 0 : rule.action) === "exclude") return { out: "Excluded by a level rule", off: -2, note: "", rule: rule.raw };
     const forced = (rule == null ? void 0 : rule.action) === "below" || (rule == null ? void 0 : rule.level) === -1 ? -1 : (rule == null ? void 0 : rule.action) === "far below" || (rule == null ? void 0 : rule.level) !== void 0 && rule.level <= -2 ? -2 : (rule == null ? void 0 : rule.action) === "above" || (rule == null ? void 0 : rule.level) === 1 ? 1 : (rule == null ? void 0 : rule.action) === "far above" || (rule == null ? void 0 : rule.level) === 2 ? 2 : 0;
     let off = forced;
     if (!off) {
@@ -380,10 +380,10 @@ ${j.description || ""}`;
         off = adj < lo ? Math.max(-2, adj - lo) : adj > hi ? Math.min(2, adj - hi) : 0;
       }
     }
-    if (forced <= -2) return { out: "Looks well below the target level", off: forced, note: "" };
-    if (forced >= 2) return { out: "Looks well above the target level", off: forced, note: "" };
+    if (forced <= -2) return { out: "Looks well below the target level", off: forced, note: "", rule: rule == null ? void 0 : rule.raw };
+    if (forced >= 2) return { out: "Looks well above the target level", off: forced, note: "", rule: rule == null ? void 0 : rule.raw };
     const note = flex && (closed || open) ? "Level is flexible" : off ? `Level looks ${off < 0 ? "below" : "above"} the target` : "";
-    return { out: "", off, note };
+    return { out: "", off, note, rule: forced || (rule == null ? void 0 : rule.level) ? rule == null ? void 0 : rule.raw : void 0 };
   }
   var LANGS = ["german", "french", "spanish", "dutch", "italian", "portuguese", "polish", "swedish", "danish", "norwegian", "finnish", "mandarin", "chinese", "cantonese", "japanese", "korean", "arabic", "russian", "hindi", "tamil", "thai", "vietnamese", "indonesian", "malay", "turkish", "hebrew"];
   var STRONG = /\b(highly (?:valued|recommended|preferred)|strongly preferred|strong preference|must|required|mandatory|essential|fluent|native)\b/i;
@@ -577,16 +577,17 @@ ${j.description || ""}`;
     return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1;
   }
   function evaluate(j, r) {
-    const no = (why) => ({ ok: false, why });
+    const no = (why, detail = why) => ({ ok: false, why, detail });
     const misses = [];
-    if (!titleMatches(j.title, r)) return no("title");
-    if (r.excludeCompanies.some((c) => has(j.company, c))) return no("excluded company");
+    if (!titleMatches(j.title, r)) return no("title", "Title does not contain any of your job titles");
+    const bad = r.excludeCompanies.find((c) => has(j.company, c));
+    if (bad) return no("excluded company", `${bad} is on your excluded companies list`);
     const kw = r.excludeKeywords.find((k) => has(`${j.title} ${j.company} ${(j.tags || []).join(" ")}`, k));
-    if (kw) return no("excluded keyword");
+    if (kw) return no("excluded keyword", `Your excluded keyword "${kw}" is in the title, company or company tags`);
     if (r.seniority.length) {
       const lv = levelOf(j.title);
       const dist = lv < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
-      if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority");
+      if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority", `Title reads as ${LEVELS[lv]} level, and you want ${r.seniority.join(" or ")}`);
       if (dist === 1) misses.push(`seniority looks ${LEVELS[lv]}`);
     }
     const loc2 = j.location.trim();
@@ -603,22 +604,22 @@ ${j.description || ""}`;
       }
       if (!ok) {
         if (inAny(loc2, r.flexibleLocations)) misses.push(`location ${loc2}`);
-        else return no("location");
+        else return no("location", j.remote && !listed ? `Remote from "${loc2.slice(0, 80)}", outside your places` : `"${loc2.slice(0, 80)}" is outside your places`);
       }
     }
     if (r.minPay && j.pay) {
       const want = yearlyUsd(r.minPay.amount, r.minPay.currency, r.minPay.period), got = yearlyUsd(j.pay.max, j.pay.currency, j.pay.period);
       if (want && got && got < want) {
-        if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no("pay");
+        if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no("pay", `Pays up to ${j.pay.currency} ${j.pay.max} a ${j.pay.period}, about ${Math.round((1 - got / want) * 100)}% below your minimum`);
         misses.push(`pay about ${Math.round((1 - got / want) * 100)}% below target`);
       }
     }
-    if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === "needed") return no("no visa sponsorship");
+    if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === "needed") return no("no visa sponsorship", "Posting refuses visa sponsorship, and you need it there");
     if (j.description || r.levelRules.length) {
       const lv = checkLevel(j, r);
-      if (lv.out) return no(lv.out);
+      if (lv.out) return no(lv.out, lv.out + (lv.rule ? ` (level rule: ${lv.rule})` : ""));
     }
-    if (misses.length > 1) return no("several flexible misses");
+    if (misses.length > 1) return no("several flexible misses", `Misses more than one preference: ${misses.join("; ")}`);
     return { ok: true, miss: misses[0] };
   }
   function prerank(j, r, miss) {
@@ -2191,7 +2192,9 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
   var FIT = [[10, 20, 32, 45, 55], [18, 30, 42, 55, 64], [25, 38, 52, 66, 76], [32, 46, 63, 77, 88], [38, 50, 70, 86, 96]];
   var REQ_COST = [24, 14, 3, 0];
   var cited = (j, quote) => !quote || !j.description || norm(j.title + " " + j.description).indexOf(norm(quote)) >= 0;
-  function applyFindings(sc, r, j) {
+  var FIELD = ["unrelated", "only loosely related", "adjacent", "close", "your own field"];
+  var DAILY = ["different", "general overlap only", "some overlap", "mostly the same", "the same"];
+  function applyFindings(sc, r, j, miss) {
     const full = !!j.description;
     let domain = sc.domain, work = sc.work;
     if (full && domain >= 3 && !cited(j, sc.domainQuote)) domain = Math.max(0, domain - 1);
@@ -2210,30 +2213,51 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
     const keptGap = !!out && lacks.length === 1 && r.specialistGap === "keep" && close && /^Missing /.test(out);
     if (keptGap) out = "";
     const bar = matchBar(j, r);
-    if (!out && bar === "strict" && !close) out = "Needs a closer experience match outside your home places";
-    if (!out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = "Needs a close domain match in this place";
+    if (full && !out && bar === "strict" && !close) out = `Outside your home places a job needs a close field and mostly the same daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+    if (full && !out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = `In this place a job needs a close field and some overlap in daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+    if (!full && !out && domain < 2) out = `The title points to a field that is ${FIELD[domain]} to yours`;
     const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
     const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
-    let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);
-    if (keptGap) x -= 10;
-    if ((lang == null ? void 0 : lang.strength) === "mild") x -= 4;
-    if (lv === "slightly_off" || lacks.length || reqs < 2 || keptGap) x = Math.min(x, r.strongScore - 1);
+    const levelCost = lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0;
+    const levelWhy = code.rule ? `your level rule "${code.rule}"` : code.off ? `level looks ${code.off < 0 ? "below" : "above"} your target` : lv === "slightly_off" ? "level is slightly off" : `role is ${lv === "too_junior" ? "too junior" : "too senior"}`;
+    const costs = [
+      [REQ_COST[reqs], why ? `requirement not met: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : lacks.length ? `missing ${lacks[0]}` : ["a required background is missing", "an important requirement is not met", "a small requirement gap", ""][reqs]],
+      [levelCost, levelWhy],
+      [keptGap ? 10 : 0, "one specialist gap"],
+      [(lang == null ? void 0 : lang.strength) === "mild" ? 4 : 0, `${lang == null ? void 0 : lang.language} is a plus`],
+      [-pref, pref > 0 ? "matches a stated preference" : "goes against a stated preference"]
+    ];
+    let x = FIT[domain][work] - costs.reduce((a, c) => a + c[0], 0);
+    const cap = (n, note) => {
+      if (x > n) {
+        costs.push([x - n, note]);
+        x = n;
+      }
+    };
+    if (lv === "slightly_off" || lacks.length || reqs < 2 || keptGap) cap(r.strongScore - 1, "a level or requirement gap rules out Strong");
     if (!full) {
       const head = `${j.title} ${j.company} ${(j.tags || []).join(" ")}`;
       const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b2) => norm(b2.company) === norm(j.company)) || domain === 4 && !!blurb(sc.about, j.company);
-      x = Math.min(x, signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1));
+      cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), "no description to confirm the fit");
     }
     const extra2 = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : "", full ? "" : "No full description found", code.note];
     const reason = dropVisa(sc.reason) || "Matches your search.";
     const chance = out || keptGap || reqs < 2 || lv === "slightly_off" || /^too_/.test(lv) || lang ? "low" : reqs < 3 || !full || domain < 3 || work < 3 ? "medium" : "high";
+    const score = Math.max(0, Math.min(100, x)), need2 = miss ? r.strongScore : r.okayScore;
+    const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : "unknown, no description"})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? "-" : "+"}${Math.abs(n)} ${t}`).join(";")}`;
+    const open = !full && !out && score < need2;
+    const top = costs.filter((c) => c[0] > 0).sort((a, b2) => b2[0] - a[0])[0];
+    const low = miss && score >= r.okayScore ? `Scored ${score}, but with a missed preference (${miss}) it needs ${need2}` : `Scored ${score}, needs ${need2}. ${top && FIT[domain][work] >= need2 ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
     return {
       out,
+      open,
+      points,
       capped: lacks.length > 0 || reqs < 2 || keptGap,
-      score: Math.max(0, Math.min(100, x)),
+      score,
       chance,
       gaps: sentences2([said, ...extra2]),
       factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ""}`,
-      reason: out ? `Excluded: ${out}. Model: ${reason}` : reason
+      reason: open ? `Not judged, because the job came without a description. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need2 ? `${low}. Model: ${reason}` : reason
     };
   }
   function blurb(about, company) {
@@ -2286,11 +2310,17 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
     const u = safeUrl(i.url), t = escHtml(`${i.title} at ${i.company}`);
     return `<li>${i.tier || !fit(i) ? "" : escHtml(fit(i)) + " "}<b>${u ? `<a href="${escHtml(u)}">${t}</a>` : t}</b> <small>${escHtml(i.ref)}</small><br><small>${escHtml(facts(i))}</small>` + [i.about, i.reason, i.gaps && "Gaps: " + i.gaps].filter(Boolean).map((x) => `<br>${escHtml(x)}`).join("") + "</li>";
   };
+  var DROPPED = "Dropped, and why";
+  var OPEN = "Worth opening (no description, so not judged)";
+  var dropText = (i) => `${i.title} at ${i.company}: ${i.reason || "no reason recorded"}`;
   function summary(b2) {
+    var _a, _b;
     const s = b2.stats, f = b2.filtered || {};
     const filtered = Object.keys(f).sort((x, y) => f[y] - f[x]).map((k) => `${f[k]} ${k}`).join(", ");
     return [
       `${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? "" : " (waiting for alerts)"}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
+      ((_a = b2.open) == null ? void 0 : _a.length) ? `${b2.open.length} worth opening${b2.openMore ? `, ${b2.openMore} more in the next emails` : ""}.` : "",
+      ((_b = b2.dropped) == null ? void 0 : _b.length) ? `${b2.dropped.length + (b2.droppedMore || 0)} dropped${b2.droppedMore ? `, ${b2.droppedMore} of them only in the Jobs tab` : ""}.` : "",
       b2.preview && filtered ? `Filtered out: ${filtered}.` : "",
       b2.shadow ? "Shadow mode: your tracker was not changed." : "",
       b2.more.length ? `${b2.more.length} more matches available on request.` : "",
@@ -2303,19 +2333,27 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
   var APP = { added: "Added as Applied", updated: "Moved to Applied", "would add": "Would add as Applied", "would update": "Would move to Applied", check: "Please check" };
   var appText = (a) => `${APP[a.result]}: ${[a.title, a.company].filter(Boolean).join(" at ") || "Unknown role"} (${a.via}, ${a.day})` + (a.why ? `. Not recorded: ${a.why}. Email: "${a.subject}"` : "");
   function renderMail(subject, lines, b2) {
-    const groups = b2 ? ["Strong", "Okay", "Worth a look"].map((t) => [t, b2.picked.filter((i) => i.tier === t)]).concat([["Scored but rejected", b2.rejected || []], ["Not scored", b2.unscored]]) : [];
+    const groups = b2 ? ["Strong", "Okay", "Worth a look"].map((t) => [t, b2.picked.filter((i) => i.tier === t)]).concat([[OPEN, (b2.open || []).map((i) => ({ ...i, score: void 0, chance: void 0, gaps: void 0 }))], ["Scored but rejected", b2.rejected || []], ["Not scored", b2.unscored]]) : [];
     const shown = groups.filter((g) => g[1].length);
     const apps = ((b2 == null ? void 0 : b2.applications) || []).map(appText), AH = "Applications from email";
+    const lost = (b2 == null ? void 0 : b2.dropped) || [];
     const foot = b2 ? summary(b2).concat(b2.picked.length || !b2.preview ? [] : ["No matches in this sample."]) : [];
     return {
       subject: clean(subject, 150),
       text: [lines.join("\n"), ...shown.map(([t, l]) => `${t}
 ${l.map(itemText).join("\n")}`), apps.length ? `${AH}
-${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
-      html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${escHtml(l)}">${escHtml(l)}</a>` : escHtml(l)}</p>`).join("")}` + shown.map(([t, l]) => `<h3>${escHtml(t)}</h3><ul>${l.map(itemHtml).join("")}</ul>`).join("") + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${escHtml(a)}</li>`).join("")}</ul>` : "") + foot.map((l) => `<p><small>${escHtml(l)}</small></p>`).join("") + "</div>"
+${apps.join("\n")}` : "", lost.length ? `${DROPPED}
+${lost.map((i) => "- " + dropText(i)).join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
+      html: `<div style="font-family:sans-serif;line-height:1.4">${lines.map((l) => `<p>${/^https:\/\//.test(l) && safeUrl(l) ? `<a href="${escHtml(l)}">${escHtml(l)}</a>` : escHtml(l)}</p>`).join("")}` + shown.map(([t, l]) => `<h3>${escHtml(t)}</h3><ul>${l.map(itemHtml).join("")}</ul>`).join("") + (apps.length ? `<h3>${AH}</h3><ul>${apps.map((a) => `<li>${escHtml(a)}</li>`).join("")}</ul>` : "") + (lost.length ? `<h3>${escHtml(DROPPED)}</h3><ul>${lost.map((i) => {
+        const u = safeUrl(i.url), t = escHtml(`${i.title} at ${i.company}`);
+        return `<li><small>${u ? `<a href="${escHtml(u)}">${t}</a>` : t}: ${escHtml(i.reason || "no reason recorded")}</small></li>`;
+      }).join("")}</ul>` : "") + foot.map((l) => `<p><small>${escHtml(l)}</small></p>`).join("") + "</div>"
     };
   }
-  var renderBriefing = (b2) => renderMail(b2.picked.length ? `Job kit: ${b2.picked.length} role(s) for ${b2.day}` : `Job kit: no new roles for ${b2.day}`, b2.picked.length || b2.cap ? [] : ["The kit ran and found no new roles that fit."], b2);
+  var renderBriefing = (b2) => {
+    var _a, _b, _c;
+    return renderMail(b2.picked.length || ((_a = b2.open) == null ? void 0 : _a.length) ? `Job kit: ${[b2.picked.length && `${b2.picked.length} role(s)`, ((_b = b2.open) == null ? void 0 : _b.length) && `${b2.open.length} worth opening`].filter(Boolean).join(", ")} for ${b2.day}` : `Job kit: no new roles for ${b2.day}`, b2.picked.length || ((_c = b2.open) == null ? void 0 : _c.length) || b2.cap ? [] : ["The kit ran and found no new roles that fit."], b2);
+  };
 
   // src/tracker.ts
   var COLUMNS = {
@@ -2489,6 +2527,12 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     const f = run.filtered = run.filtered || {};
     f[why] = (f[why] || 0) + 1;
   };
+  var drop = (run, r) => {
+    const d = run.drops = run.drops || [];
+    if (d.indexOf(r.ref) < 0) d.push(r.ref);
+  };
+  var MAX_OPEN = 10;
+  var MAX_DROPPED = 25;
   var age = (r, now) => now - (r.redo || r.seen);
   var FIX = {
     auth: "The model API rejected the key. Create a new key and save it on the settings page.",
@@ -2515,6 +2559,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     pay: r.job.payText || void 0,
     unverified: r.job.verified ? void 0 : true,
     reason: r.reason,
+    points: r.points,
     gaps: r.gaps || void 0,
     about: r.about || void 0,
     miss: r.miss,
@@ -2994,6 +3039,20 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
               dup.looked = true;
               continue;
             }
+            if (dup && dup.pre !== void 0 && dup.state === "rejected" && (dup.pre !== run.v || j.verified && !dup.job.verified)) {
+              const v2 = evaluate(j, rules);
+              Object.assign(dup, { job: { ...j, aliases: (dup.job.aliases || []).concat(keysOf(dup.job)).slice(-6) }, dirty: true });
+              for (const k of keysOf(dup.job)) index.set(k, dup);
+              if (v2.ok) {
+                Object.assign(dup, { state: "queued", pre: void 0, reason: void 0, seen: now, miss: v2.miss, rank: prerank(j, rules, v2.miss) });
+                run.stats.fresh++;
+              } else {
+                Object.assign(dup, { pre: run.v, reason: v2.detail });
+                dup.job.description = void 0;
+                dup.job.detailUrl = void 0;
+              }
+              continue;
+            }
             if (dup) {
               this.merge(dup, j, rules);
               for (const k of keysOf(dup.job)) index.set(k, dup);
@@ -3010,6 +3069,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             const v = evaluate(j, rules);
             if (!v.ok) {
               count(run, v.why);
+              const r2 = { ref: "J" + ++seq, job: { ...j, description: void 0, detailUrl: void 0 }, seen: now, state: "rejected", rank: 0, reason: v.detail, pre: run.v, dirty: true };
+              jobs.push(r2);
+              recent2.push(r2);
+              for (const k of keysOf(j)) index.set(k, r2);
+              drop(run, r2);
               continue;
             }
             const r = { ref: "J" + ++seq, job: j, seen: now, state: "queued", rank: prerank(j, rules, v.miss), miss: v.miss, dirty: true };
@@ -3076,7 +3140,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         this.dropApplied(run, jobs);
         this.dropTracked(run, s, jobs.filter((r) => r.state === "queued"));
         this.score(run, rules, jobs, save, timeLeft);
-        if (run.phase === "done") this.dropTracked(run, s, jobs.filter((r) => r.state === "scored" && r.tier && !r.shown));
+        if (run.phase === "done") this.dropTracked(run, s, jobs.filter((r) => r.state === "scored" && (r.tier || r.open) && !r.shown));
       }
     }
     tracked(run, s) {
@@ -3096,7 +3160,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       const dec = this.decisions();
       for (const r of list3) {
         if (r.change || dec[r.ref] || !tracked.some((t) => inTracker(r.job, t))) continue;
-        Object.assign(r, { state: "rejected", reason: "in tracker", tier: null, dirty: true });
+        Object.assign(r, { state: "rejected", reason: "in tracker", tier: null, open: void 0, dirty: true });
         r.job.description = void 0;
         count(run, "in tracker");
       }
@@ -3140,7 +3204,10 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             }
             const j = { ...hits2[0], company: r.job.company, pay: hits2[0].pay || r.job.pay, payText: hits2[0].payText || r.job.payText };
             this.merge(r, j, rules);
-            if (r.state === "rejected") count(run, r.reason);
+            if (r.state === "rejected") {
+              count(run, evaluate(r.job, rules).why);
+              drop(run, r);
+            }
           }
         });
         if (!found && guessed) missed[name] = now;
@@ -3168,7 +3235,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         if (r.state === "queued") {
           const v = evaluate(r.job, rules);
           r.miss = v.miss;
-          if (!v.ok) Object.assign(r, { state: "rejected", reason: v.why });
+          if (!v.ok) {
+            Object.assign(r, { state: "rejected", reason: v.detail, pre: this.rules().v });
+            r.job.description = void 0;
+            r.job.detailUrl = void 0;
+          }
         }
       }
       if (rise && r.shown && r.state === "scored") {
@@ -3214,7 +3285,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           const v = evaluate(r.job, rules);
           if (!v.ok) {
             count(run, v.why);
-            Object.assign(r, { state: "rejected", reason: v.why, dirty: true });
+            drop(run, r);
+            Object.assign(r, { state: "rejected", reason: v.detail, pre: run.v, dirty: true });
             r.job.description = void 0;
             return false;
           }
@@ -3249,7 +3321,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
               if (isFinite(u.cost)) actual = u.cost;
               const sc = parseScore(u.text);
               const full = !!r.job.description;
-              const { out, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job);
+              const { out, open, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss);
               Object.assign(r, {
                 state: "scored",
                 score,
@@ -3257,11 +3329,14 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
                 gaps,
                 factors,
                 chance,
+                points,
+                open: open || void 0,
                 about: full ? blurb(sc.about, r.job.company) : "",
                 tier: out ? null : tierOf(score, r.miss, rules),
                 tries: 0,
                 ver: `${PROMPT_VERSION}/r${run.v}/${p.model}`
               });
+              if (!r.tier && !r.open) drop(run, r);
               r.job.description = void 0;
               run.stats.scored++;
               okCount++;
@@ -3302,11 +3377,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     brief(run, s, jobs, rules) {
       const dec = this.decisions(), now = this.env.now();
-      const open = jobs.filter((r) => {
-        if (r.state !== "scored" || !r.tier) return false;
+      const fresh = (r) => {
+        if (r.state !== "scored") return false;
         const d = dec[r.ref];
         if (d) return d.action === "later" && (d.until || 0) <= now;
         return !r.shown && age(r, now) < 7 * DAY3;
+      };
+      const open = jobs.filter((r) => r.tier && fresh(r));
+      const look = jobs.filter((r) => r.open && !r.tier && fresh(r)).sort((a, b2) => (b2.score || 0) - (a.score || 0) || b2.rank - a.rank);
+      const refs = run.drops || [], lost = jobs.filter((r) => refs.indexOf(r.ref) >= 0 && !r.tier && !r.open && r.state !== "queued").sort((a, b2) => {
+        var _a, _b;
+        return ((_a = b2.score) != null ? _a : -1) - ((_b = a.score) != null ? _b : -1);
       });
       const { picked, more } = select(open, rules, (r) => r.job.company);
       const queued = jobs.filter((r) => r.state === "queued").sort((a, b2) => b2.rank - a.rank);
@@ -3319,17 +3400,20 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         preview: run.preview || void 0,
         picked: picked.map(item),
         more: more.slice(0, 30).map(item),
+        open: look.slice(0, MAX_OPEN).map(item),
+        openMore: Math.max(0, look.length - MAX_OPEN),
+        ...run.preview ? {} : { dropped: lost.slice(0, MAX_DROPPED).map(item), droppedMore: Math.max(0, lost.length - MAX_DROPPED) },
         unscored: run.cap || run.modelError || queued.some((r) => r.parked) ? queued.slice(0, 5).map(item) : [],
         stats: run.stats,
         errors: run.errors.slice(0, 20),
         filtered: run.filtered,
-        rejected: run.preview ? jobs.filter((r) => r.state === "scored" && !r.tier).sort((a, b2) => (b2.score || 0) - (a.score || 0)).slice(0, 5).map(item) : void 0,
+        rejected: run.preview ? jobs.filter((r) => r.state === "scored" && !r.tier && !r.open).sort((a, b2) => (b2.score || 0) - (a.score || 0)).slice(0, 5).map(item) : void 0,
         cap: run.cap,
         modelError: run.modelError ? FIX[run.modelError] : void 0
       };
     }
     finish(run, s, jobs, save, rules) {
-      var _a, _b, _c;
+      var _a, _b, _c, _d, _e;
       const b2 = this.brief(run, s, jobs, rules);
       const st = this.env.get("apps"), prev = run.rescore ? this.env.get("briefing") : null;
       const news = (st == null ? void 0 : st.notes) || [];
@@ -3350,7 +3434,8 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         b2.errors.push("Tracker write failed: " + clean(e.message, 150));
       }
       const shadow = this.settings().shadow !== false;
-      for (const r of picked) {
+      const seen = refs.concat((b2.open || []).map((i) => i.ref));
+      for (const r of jobs) if (seen.indexOf(r.ref) >= 0) {
         r.shown = run.day;
         r.shadowShown = shadow;
         r.dirty = true;
@@ -3359,7 +3444,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         var _a2;
         const d = this.decisions();
         let ch = false;
-        for (const k of refs) if (((_a2 = d[k]) == null ? void 0 : _a2.action) === "later") {
+        for (const k of seen) if (((_a2 = d[k]) == null ? void 0 : _a2.action) === "later") {
           delete d[k];
           ch = true;
         }
@@ -3391,15 +3476,15 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       b2.next = this.nextRun();
       if (run.modelError) b2.modelError = this.problem(run);
       const before = run.rescore && !run.retry ? null : this.env.get("briefing");
-      this.env.set("briefing", before && before.day === run.day ? { ...b2, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b2.picked), applications: (before.applications || []).concat(news) } : b2);
+      this.env.set("briefing", before && before.day === run.day ? { ...b2, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b2.picked), open: (before.open || []).filter((i) => seen.indexOf(i.ref) < 0).concat(b2.open || []), dropped: (before.dropped || []).concat(b2.dropped || []).slice(-60), applications: (before.applications || []).concat(news) } : b2);
       if (st && st.notes.length) this.env.set("apps", { ...st, notes: [] });
       const wait = s.agentSync && s.notify === "email" && b2.picked.length > 0;
       run.notified = !wait;
       save();
       this.log(run);
-      if (b2.modelError) this.alert("model", `scoring paused, ${PAUSED[run.modelError] || "model error"}`, [b2.modelError, "Top unscored jobs are below."], { ...b2, picked: [], more: [] });
+      if (b2.modelError) this.alert("model", `scoring paused, ${PAUSED[run.modelError] || "model error"}`, [b2.modelError, "Top unscored jobs are below."], { ...b2, picked: [], more: [], open: [], dropped: [] });
       if (b2.errors.length) this.alert("source", "some sources failed", b2.errors.concat("Results below are partial."), wait || s.notify === "none" ? b2 : void 0);
-      const quiet = run.retry ? !b2.picked.length : !!(b2.modelError || b2.errors.length) && !b2.picked.length && !b2.applications && !(b2.cap && b2.unscored.length);
+      const quiet = run.retry ? !b2.picked.length && !((_d = b2.open) == null ? void 0 : _d.length) : !!(b2.modelError || b2.errors.length) && !b2.picked.length && !((_e = b2.open) == null ? void 0 : _e.length) && !b2.applications && !(b2.cap && b2.unscored.length);
       if (!wait && s.notify === "email" && !quiet) this.env.send(renderBriefing(b2));
     }
     /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
@@ -3456,7 +3541,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
             continue;
           }
           kept.push(r);
-          for (const k of ["score", "factors", "chance", "tier", "reason", "gaps", "about", "miss", "shown", "shadowShown", "parked", "tries", "ver"]) delete r[k];
+          for (const k of ["score", "factors", "chance", "tier", "reason", "gaps", "about", "miss", "shown", "shadowShown", "parked", "tries", "ver", "open", "points", "pre"]) delete r[k];
           Object.assign(r, { state: "queued", redo: now, looked: false, dirty: true });
           r.rank = prerank(r.job, rules);
           const b2 = r.job.verified ? boardOf(r.job, known) : null;
@@ -3517,7 +3602,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
           if (!b2) return { briefing: null };
           const dec = this.decisions(), keep = (i) => !dec[i.ref];
           this.pickedUp(b2);
-          return { ...b2, ageHours: Math.round((this.env.now() - b2.at) / 36e5), picked: b2.picked.filter(keep), moreCount: b2.more.length, more: req.more === true ? b2.more.filter(keep) : void 0 };
+          return { ...b2, ageHours: Math.round((this.env.now() - b2.at) / 36e5), picked: b2.picked.filter(keep), open: (b2.open || []).filter(keep), moreCount: b2.more.length, more: req.more === true ? b2.more.filter(keep) : void 0 };
         }
         case "applied":
         case "skip":
@@ -3587,14 +3672,15 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <div id="s2"><p><b>Step 2. Describe what you want.</b> Paste your CV and let Grok draft this, or fill it in yourself. The CV text is sent to Grok once and is not saved here.</p>
 <textarea id="cv" aria-label="CV text" placeholder="Paste your CV text (optional)"></textarea><button onclick="draft()">Draft from my CV</button>
 <label class="f">Job titles<input data-f="titles" placeholder="product manager, product lead"></label>
-<label class="f">Levels<input data-f="seniority" placeholder="senior, lead"><small>Any of intern, junior, mid, senior, lead, director, executive</small></label>
 <label class="f">Locations<input data-f="locations" placeholder="Singapore, Europe"><small>Blank means anywhere</small></label>
 <label class="f">Countries where you need no visa<input data-f="workAuth" placeholder="India"><small>Type none if you need sponsorship everywhere. Blank ignores visas</small></label>
+<details><summary>More preferences (your CV fills in most of these)</summary>
+<label class="f">Levels<input data-f="seniority" placeholder="senior, lead"><small>Any of intern, junior, mid, senior, lead, director, executive</small></label>
 <label class="f">Working languages<input data-f="languages" placeholder="English"></label>
 <label class="f">Minimum pay<input data-f="minPay" placeholder="90000 EUR per year"><small>Blank for none</small></label>
 <label class="f">Topics to avoid<input data-f="excludeKeywords" placeholder="crypto, gambling"></label>
 <label class="f">About you<textarea data-f="profile" placeholder="A few sentences on your experience"></textarea></label>
-<label class="f">What you want and want to avoid<textarea data-f="guidance" style="height:70px"></textarea></label></div>
+<label class="f">What you want and want to avoid<textarea data-f="guidance" style="height:70px"></textarea></label></details></div>
 <div id="s3"><p><b>Step 3. Choose a time and try it.</b></p><label>Daily run at hour (0-23) <input id="shour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="stz"></label><br>
 <button onclick="saveForm(function(){call('preview',{},function(h){$('spv').innerHTML=h;say('Preview ready. Press Start daily runs if it looks right.')})})">Save and preview</button>
 <button onclick="saveForm(function(){call('goLive')})"><b>Start daily runs</b></button><div id="spv"></div></div>
@@ -3746,7 +3832,7 @@ guidance: one or two plain sentences on the best-fit domains and roles.`;
     return sh;
   }
   var stateSheet = () => sheet("State", ["key", "json"]);
-  var JOB_HEAD = ["ref", "company", "role", "state", "tier", "json", "score", "reason", "location", "link"];
+  var JOB_HEAD = ["ref", "company", "role", "state", "tier", "json", "score", "reason", "location", "link", "points"];
   var jobSheet = () => sheet("Jobs", JOB_HEAD);
   var chunks = (s) => {
     const o = [];
@@ -3875,12 +3961,13 @@ guidance: one or two plain sentences on the best-fit domains and roles.`;
           "'" + r.job.company,
           "'" + r.job.title,
           r.state,
-          r.tier || "",
+          r.tier || (r.open ? "Worth opening" : ""),
           chunks(JSON.stringify(r))[0],
           (_a = r.score) != null ? _a : "",
           escCell(r.reason),
           escCell(r.job.location),
-          safeUrl(r.job.url)
+          safeUrl(r.job.url),
+          escCell(r.points)
         ];
       };
       const fresh = [];

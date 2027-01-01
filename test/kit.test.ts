@@ -23,7 +23,6 @@ import { COLUMNS, guessMap, Tracker } from '../src/tracker';
 import feeds from './fixtures/feeds.json';
 import apps from './fixtures/applications.json';
 import { draftRequest, formToRules, keyVerdict, parseDraft } from '../src/start';
-import { kitVersion, scriptId, template, updateScript } from '../src/push';
 import { appliedQuery, parseApplied, plan, verified, type Applied, type Row } from '../src/applied';
 
 const fx = (f: string) => readFileSync('test/fixtures/' + f, 'utf8');
@@ -163,7 +162,7 @@ test('e2e shadow: run, dedupe, decide, no repeats, no tracker writes', () => {
   w.kit.sync({ action: 'applied', ref: a }); w.kit.sync({ action: 'skip', ref: c, reason: 'too far' }); w.kit.sync({ action: 'later', ref: d, days: 2 });
   w.t += 864e5; w.kit.tick(); assert.equal((w.kit.sync({ action: 'briefing' }) as any).picked.length, 0);
   w.t += 864e5; w.kit.tick(); assert.deepEqual((w.kit.sync({ action: 'briefing' }) as any).picked.map((i: any) => i.ref), [d]);
-  assert.equal(w.g.writes, 0); assert.equal(w.jobs().length, 3);
+  assert.equal(w.g.writes, 0); assert.equal(w.jobs().length, 4); // three scored, one filtered out with its reason
   assert.ok(!JSON.stringify(w.kit.sync({ action: 'status' })).includes('test-key'));
 });
 
@@ -257,7 +256,7 @@ test('apps script bundle against stubbed services', () => {
   assert.ok(sent.every((m) => m.to === 'owner@example.com'));
   user = 'owner@example.com';
   const jobsTab = books.book0.getSheetByName('Jobs').d;
-  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link']); assert.equal(jobsTab[1][6], 76);
+  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points']); assert.equal(jobsTab[1][6], 76);
   books.book0.getSheetByName('Jobs').d.forEach((r: any[], i: number) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
   assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
   assert.match(ctx.api('state').settingsUrl, /#gid=7$/); assert.equal(books.book0.getSheetByName('Settings').d[3][3], 'titles');
@@ -335,36 +334,26 @@ test('first-run form, draft and key check', () => {
   assert.throws(() => keyVerdict({ status: 200, body: '{"api_key_disabled":true}' }), /turned off/);
 });
 
-test('update-script and make-template', () => {
-  const t = mkdtempSync(join(tmpdir(), 'jk-')), dist = join(process.cwd(), 'dist'), id = 'A'.repeat(57), calls: string[][] = [];
-  let code = 'var Kit = 1;', apps: any[] = [{ deploymentId: 'head' }, { deploymentId: 'd1', versionNumber: 3 }], access = 'MYSELF', signed = true, pushed: any = null;
-  const run = (args: string[], cwd: string) => {
-    calls.push(args);
-    if (args[0] === 'show-authorized-user') return JSON.stringify({ loggedIn: signed });
-    if (args[0] === 'pull') { writeFileSync(join(cwd, 'Code.js'), code); const m = JSON.parse(readFileSync(join(dist, 'appsscript.json'), 'utf8')); m.webapp.access = access; writeFileSync(join(cwd, 'appsscript.json'), JSON.stringify(m)); }
-    if (args[0] === 'push') pushed = { code: readFileSync(join(cwd, 'Code.js'), 'utf8'), m: JSON.parse(readFileSync(join(cwd, 'appsscript.json'), 'utf8')), id: JSON.parse(readFileSync(join(cwd, '.clasp.json'), 'utf8')).scriptId };
-    if (args[0] === 'list-deployments') return JSON.stringify(apps);
-    if (args[0] === 'create-version') return '{"versionNumber":4}';
-    if (args[0] === 'create-script') return JSON.stringify({ scriptId: id, parentId: 'sheet1' });
-    return '';
-  };
-  const did = (c: string) => calls.filter((a) => a[0] === c).length;
-  let n = 0; const o = (confirmed = true) => ({ confirmed, data: t, dist, run, stamp: 's' + n++ });
-  try {
-    assert.equal(scriptId(`https://script.google.com/d/${id}/edit?usp=sharing`), id); assert.throws(() => scriptId('https://example.com'), /script link/);
-    assert.throws(() => updateScript(undefined, o()), /first time/);
-    assert.equal(updateScript(id, o(false)).changed, false); assert.equal(did('push'), 0);
-    code = 'function other() {}'; assert.throws(() => updateScript(id, o()), /not a Job kit/);
-    code = '// Job kit 99.0.0\nvar Kit = 1;'; assert.throws(() => updateScript(id, o()), /newer than this copy/); assert.equal(did('push'), 0);
-    code = 'var Kit = 1;';
-    const r = updateScript(id, o()); assert.equal(r.changed, true); assert.equal(pushed.id, id); assert.ok(kitVersion(pushed.code)); assert.equal(r.newPermissions, undefined);
-    assert.deepEqual(calls.find((a) => a[0] === 'update-deployment')!.slice(1, 3), ['-V', '4']); assert.ok(existsSync(join(r.backup, 'Code.js')));
-    apps.push({ deploymentId: 'd2', versionNumber: 3 }); access = 'ANYONE_ANONYMOUS';
-    assert.match((updateScript(undefined, o()).next as string[])[0], /several web apps/); assert.equal(did('update-deployment'), 1); assert.equal(pushed.m.webapp.access, 'ANYONE_ANONYMOUS');
-    signed = false; const m = template({ data: t, dist, run }); assert.equal(did('login'), 1);
-    assert.match(m.copyLink, /sheet1\/copy$/); assert.ok(pushed.m.oauthScopes.some((s: string) => s.endsWith('container.ui')));
-    template({ data: t, dist, run }); assert.equal(did('create-script'), 1);
-  } finally { rmSync(t, { recursive: true }); }
+test('jobs without a description go to the user, and every drop is explained', () => {
+  const r = parseRules({ ...RULES, seniority: ['senior', 'lead'], locations: ['India', 'Europe'], homePlaces: ['India'], levelRules: ['place=India|title=senior product manager|action=below'], excludeKeywords: ['crypto'] });
+  const f = (domainFit: string, workOverlap: string, o: Partial<Job> = {}, x = {}) => applyFindings(parseScore(JSON.stringify({ domainFit, workOverlap, requirements: 'met', preference: 'none', reason: 'Payments role', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...x })), r, J({ location: 'Gurugram, India', ...o }));
+  const lead = f('core', 'general'); // the title is a clear target, the daily work is unknown
+  assert.equal(lead.out, ''); assert.equal(lead.open, true); assert.match(lead.reason, /^Not judged, because the job came without a description/); assert.match(lead.points, /^42 = 50 .*-8 your level rule "place=India/);
+  assert.equal(f('close', 'general', { location: 'Lisbon' }).open, true); // location bars need a description
+  const far = f('unrelated', 'general'); assert.equal(far.open, false); assert.match(far.out, /title points to a field that is unrelated/);
+  const text = 'Own payments products for clinics.', pl = { title: 'Product Lead', description: text }, low = f('core', 'some', pl, { domainQuote: 'payments products' });
+  assert.equal(low.open, false); assert.equal(low.score, 70); assert.equal(low.reason, 'Payments role');
+  assert.match(f('adjacent', 'some', pl).reason, /^Scored 52, needs 60\. Weak match: the field is adjacent and daily work is some overlap\. Model: Payments role$/);
+  assert.match(f('core', 'some', { description: text }, { domainQuote: 'payments products', requirements: 'notable' }).reason, /^Scored 59, needs 60\. Biggest cost: 8 points, your level rule/);
+  const why = (o: Partial<Job>) => evaluate(J(o), r).detail!;
+  assert.match(why({ location: 'Toronto' }), /"Toronto" is outside your places/); assert.match(why({ title: 'Product Manager Intern' }), /reads as intern level, and you want senior or lead/); assert.match(why({ title: 'Senior Product Manager, Crypto' }), /excluded keyword "crypto"/);
+
+  const w = world({}); w.kit.tick();
+  const b = w.kit.sync({ action: 'briefing' }) as any, mail = w.sent[w.sent.length - 1], gone = w.jobs().filter((j) => j.state === 'rejected');
+  assert.ok(gone.length && gone.every((j) => j.reason!.length > 15 && j.pre === 1)); assert.equal(b.dropped.length, gone.length);
+  assert.match(mail.text, /Dropped, and why/); assert.ok(mail.text.includes(gone[0].reason!));
+  const n = w.jobs().length; w.t += 864e5; w.kit.tick();
+  assert.equal(w.jobs().length, n); assert.equal((w.kit.sync({ action: 'briefing' }) as any).dropped.length, 0); // listed once
 });
 
 test('data dir stays outside the repo', () => {
@@ -491,7 +480,7 @@ test('rescore and legacy rules', () => {
   w.env.set('caps', { ...CAPS_EARLY, jobsPerDay: 7 });
   w.kit.rescore(); assert.equal(w.calls, 7);
   const live = world({ shadow: false }); live.kit.tick();
-  assert.throws(() => live.kit.rescore(), /No recent jobs/);
+  const before = live.calls; live.kit.rescore(); assert.equal(live.calls, before); // only the filtered job is checked again, without a model call
 });
 
 test('live rates with cache and fallback', () => {
@@ -541,7 +530,7 @@ test('rubric and grounded findings', () => {
   const tre = need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience');
   const ins = need('insurance underwriting', 'Hands-on insurance underwriting experience', 'contradicted', 'Has not worked in insurance');
 
-  assert.deepEqual(f({}), { out: '', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
+  assert.deepEqual(f({}), { out: '', open: false, points: '88 = 88 (field: close; daily work: the same)', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 88);
   const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 3-5 years' });
   assert.equal(jr.reason, 'Excluded: Too junior ("asks for 3-5 years"). Model: Good overlap');
@@ -557,7 +546,7 @@ test('rubric and grounded findings', () => {
   assert.equal(f({ missingLanguage: 'Portuguese', languageQuote: 'Fluent Portuguese' }).out, '');
   assert.equal(f({ missingLanguage: 'French', languageQuote: 'French is a plus' }).out, '');
 
-  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
+  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', open: false, points: '74 = 88 (field: close; daily work: the same) -14 missing treasury', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
   assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
   assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
   assert.match(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).out, /Missing CPA/);
@@ -629,7 +618,7 @@ test('rubric and grounded findings', () => {
   assert.match(sys, /domainFit, the specific field[\s\S]*workOverlap, how much/); assert.match(sys, /English, Portuguese/); assert.match(sys, /Do not give an overall score/);
   const w = world({ model: (q) => reply(88, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
   w.kit.setRules({ seniority: [] }); w.kit.tick();
-  assert.ok(w.jobs().every((j) => !j.tier && j.ver!.startsWith('p7/') && /Model: Fits/.test(j.reason!)));
+  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => !j.tier && j.ver!.startsWith('p7/') && /Model: Fits/.test(j.reason!)));
 });
 
 test('eval set', () => {
@@ -797,7 +786,7 @@ test('configured level, language and place rules', () => {
   assert.equal(beside.out, '');
   const away = applyFindings(parseScore(JSON.stringify({ domainFit: 'adjacent', workOverlap: 'some', requirements: 'met', preference: 'none', reason: 'Some overlap', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), base,
     job({ title: 'Senior Product Manager', location: 'Milan', description: 'Messaging products for clinics.' }));
-  assert.match(away.out, /closer experience match/);
+  assert.match(away.out, /Outside your home places a job needs/);
   assert.throws(() => parseRules({ ...RULES, specialistGap: 'maybe' }));
   assert.throws(() => parseSettings({ model: 'grok-9' }, DEFAULT_SETTINGS));
   assert.equal(parseSettings({ model: 'grok-4.6', reasoningEffort: 'high' }, DEFAULT_SETTINGS).model, 'grok-4.6');
@@ -817,17 +806,17 @@ test('regional match bars and closed year ranges', () => {
     domainFit, workOverlap, requirements: 'met', preference: 'none', reason: 'Match', gaps: '', company: '', violates: '',
     levelFit: 'fit', missingLanguage: '', missingMustHaves: [] })), bars, job(o));
 
-  assert.match(score('close', 'some', { location: 'Milan' }).out, /closer experience match/);
+  assert.match(score('close', 'some', { location: 'Milan' }).out, /Outside your home places a job needs/);
   assert.match(score('close', 'most', { location: 'Lisbon' }).out, /^$/);
-  assert.match(score('adjacent', 'most', { location: 'London' }).out, /closer experience match/);
+  assert.match(score('adjacent', 'most', { location: 'London' }).out, /Outside your home places a job needs/);
   assert.equal(score('close', 'some', { location: 'Dubai' }).out, '');
   assert.equal(score('close', 'some', { location: 'Abu Dhabi' }).out, '');
   assert.equal(score('close', 'some', { location: 'Singapore' }).out, '');
   assert.equal(score('close', 'some', { location: 'Bangkok' }).out, '');
-  assert.match(score('adjacent', 'some', { location: 'Singapore' }).out, /close domain match/);
+  assert.match(score('adjacent', 'some', { location: 'Singapore' }).out, /In this place a job needs/);
   assert.equal(score('adjacent', 'some', { location: 'Bengaluru' }).out, '');
   assert.equal(score('weak', 'general', { location: 'Mumbai' }).out, '');
-  assert.match(score('close', 'some', { location: 'Milan' }).out, /closer experience match/);
+  assert.match(score('close', 'some', { location: 'Milan' }).out, /Outside your home places a job needs/);
 
   const years = (description: string, title = 'Senior Product Manager', location = 'Bengaluru') =>
     evaluate(job({ title, location, description }), bars);

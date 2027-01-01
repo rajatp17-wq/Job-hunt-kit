@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 // src/cli.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { resolve as resolve2 } from "node:path";
 
@@ -408,16 +408,17 @@ function levelOf(title) {
   return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1;
 }
 function evaluate(j, r) {
-  const no = (why) => ({ ok: false, why });
+  const no = (why, detail = why) => ({ ok: false, why, detail });
   const misses = [];
-  if (!titleMatches(j.title, r)) return no("title");
-  if (r.excludeCompanies.some((c) => has(j.company, c))) return no("excluded company");
+  if (!titleMatches(j.title, r)) return no("title", "Title does not contain any of your job titles");
+  const bad = r.excludeCompanies.find((c) => has(j.company, c));
+  if (bad) return no("excluded company", `${bad} is on your excluded companies list`);
   const kw = r.excludeKeywords.find((k) => has(`${j.title} ${j.company} ${(j.tags || []).join(" ")}`, k));
-  if (kw) return no("excluded keyword");
+  if (kw) return no("excluded keyword", `Your excluded keyword "${kw}" is in the title, company or company tags`);
   if (r.seniority.length) {
     const lv = levelOf(j.title);
     const dist = lv < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
-    if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority");
+    if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority", `Title reads as ${LEVELS[lv]} level, and you want ${r.seniority.join(" or ")}`);
     if (dist === 1) misses.push(`seniority looks ${LEVELS[lv]}`);
   }
   const loc2 = j.location.trim();
@@ -434,22 +435,22 @@ function evaluate(j, r) {
     }
     if (!ok) {
       if (inAny(loc2, r.flexibleLocations)) misses.push(`location ${loc2}`);
-      else return no("location");
+      else return no("location", j.remote && !listed ? `Remote from "${loc2.slice(0, 80)}", outside your places` : `"${loc2.slice(0, 80)}" is outside your places`);
     }
   }
   if (r.minPay && j.pay) {
     const want = yearlyUsd(r.minPay.amount, r.minPay.currency, r.minPay.period), got = yearlyUsd(j.pay.max, j.pay.currency, j.pay.period);
     if (want && got && got < want) {
-      if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no("pay");
+      if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no("pay", `Pays up to ${j.pay.currency} ${j.pay.max} a ${j.pay.period}, about ${Math.round((1 - got / want) * 100)}% below your minimum`);
       misses.push(`pay about ${Math.round((1 - got / want) * 100)}% below target`);
     }
   }
-  if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === "needed") return no("no visa sponsorship");
+  if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === "needed") return no("no visa sponsorship", "Posting refuses visa sponsorship, and you need it there");
   if (j.description || r.levelRules.length) {
     const lv = checkLevel(j, r);
-    if (lv.out) return no(lv.out);
+    if (lv.out) return no(lv.out, lv.out + (lv.rule ? ` (level rule: ${lv.rule})` : ""));
   }
-  if (misses.length > 1) return no("several flexible misses");
+  if (misses.length > 1) return no("several flexible misses", `Misses more than one preference: ${misses.join("; ")}`);
   return { ok: true, miss: misses[0] };
 }
 function tierOf(score, miss, r = DEFAULT_RULES) {
@@ -492,7 +493,7 @@ function levelRule(j, r) {
     const company = !x.company || x.company.some((c) => hasPhrase(j.company, c));
     const title = !x.title || x.title.some((t) => hasPhrase(j.title, t));
     const blocked = (x.not || []).some((t) => hasPhrase(j.title, t));
-    if (place && company && title && !blocked) return x;
+    if (place && company && title && !blocked) return { ...x, raw };
   }
   return void 0;
 }
@@ -533,10 +534,10 @@ ${j.description || ""}`;
   const flex = r.flexibleLeveling && flexibleLevel(text);
   if ((closed || open && !senior) && !flex) {
     const y = closed || open;
-    return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "" };
+    return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "", rule: rule?.years !== void 0 ? rule.raw : void 0 };
   }
   if (rule?.action === "accept") return { out: "", off: 0, note: flex && (closed || open) ? "Level is flexible" : "" };
-  if (rule?.action === "exclude") return { out: "Excluded by a level rule", off: -2, note: "" };
+  if (rule?.action === "exclude") return { out: "Excluded by a level rule", off: -2, note: "", rule: rule.raw };
   const forced = rule?.action === "below" || rule?.level === -1 ? -1 : rule?.action === "far below" || rule?.level !== void 0 && rule.level <= -2 ? -2 : rule?.action === "above" || rule?.level === 1 ? 1 : rule?.action === "far above" || rule?.level === 2 ? 2 : 0;
   let off = forced;
   if (!off) {
@@ -548,10 +549,10 @@ ${j.description || ""}`;
       off = adj < lo ? Math.max(-2, adj - lo) : adj > hi ? Math.min(2, adj - hi) : 0;
     }
   }
-  if (forced <= -2) return { out: "Looks well below the target level", off: forced, note: "" };
-  if (forced >= 2) return { out: "Looks well above the target level", off: forced, note: "" };
+  if (forced <= -2) return { out: "Looks well below the target level", off: forced, note: "", rule: rule?.raw };
+  if (forced >= 2) return { out: "Looks well above the target level", off: forced, note: "", rule: rule?.raw };
   const note = flex && (closed || open) ? "Level is flexible" : off ? `Level looks ${off < 0 ? "below" : "above"} the target` : "";
-  return { out: "", off, note };
+  return { out: "", off, note, rule: forced || rule?.level ? rule?.raw : void 0 };
 }
 var LANGS = ["german", "french", "spanish", "dutch", "italian", "portuguese", "polish", "swedish", "danish", "norwegian", "finnish", "mandarin", "chinese", "cantonese", "japanese", "korean", "arabic", "russian", "hindi", "tamil", "thai", "vietnamese", "indonesian", "malay", "turkish", "hebrew"];
 var STRONG = /\b(highly (?:valued|recommended|preferred)|strongly preferred|strong preference|must|required|mandatory|essential|fluent|native)\b/i;
@@ -1136,7 +1137,9 @@ var sentences = (parts) => parts.map((s) => s.trim().replace(/[;,\s]+$/, "")).fi
 var FIT = [[10, 20, 32, 45, 55], [18, 30, 42, 55, 64], [25, 38, 52, 66, 76], [32, 46, 63, 77, 88], [38, 50, 70, 86, 96]];
 var REQ_COST = [24, 14, 3, 0];
 var cited = (j, quote) => !quote || !j.description || norm(j.title + " " + j.description).indexOf(norm(quote)) >= 0;
-function applyFindings(sc, r, j) {
+var FIELD = ["unrelated", "only loosely related", "adjacent", "close", "your own field"];
+var DAILY = ["different", "general overlap only", "some overlap", "mostly the same", "the same"];
+function applyFindings(sc, r, j, miss) {
   const full = !!j.description;
   let domain = sc.domain, work = sc.work;
   if (full && domain >= 3 && !cited(j, sc.domainQuote)) domain = Math.max(0, domain - 1);
@@ -1155,30 +1158,51 @@ function applyFindings(sc, r, j) {
   const keptGap = !!out && lacks.length === 1 && r.specialistGap === "keep" && close && /^Missing /.test(out);
   if (keptGap) out = "";
   const bar = matchBar(j, r);
-  if (!out && bar === "strict" && !close) out = "Needs a closer experience match outside your home places";
-  if (!out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = "Needs a close domain match in this place";
+  if (full && !out && bar === "strict" && !close) out = `Outside your home places a job needs a close field and mostly the same daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+  if (full && !out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = `In this place a job needs a close field and some overlap in daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
+  if (!full && !out && domain < 2) out = `The title points to a field that is ${FIELD[domain]} to yours`;
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
-  let x = FIT[domain][work] - REQ_COST[reqs] + pref - (lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0);
-  if (keptGap) x -= 10;
-  if (lang?.strength === "mild") x -= 4;
-  if (lv === "slightly_off" || lacks.length || reqs < 2 || keptGap) x = Math.min(x, r.strongScore - 1);
+  const levelCost = lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0;
+  const levelWhy = code.rule ? `your level rule "${code.rule}"` : code.off ? `level looks ${code.off < 0 ? "below" : "above"} your target` : lv === "slightly_off" ? "level is slightly off" : `role is ${lv === "too_junior" ? "too junior" : "too senior"}`;
+  const costs = [
+    [REQ_COST[reqs], why ? `requirement not met: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : lacks.length ? `missing ${lacks[0]}` : ["a required background is missing", "an important requirement is not met", "a small requirement gap", ""][reqs]],
+    [levelCost, levelWhy],
+    [keptGap ? 10 : 0, "one specialist gap"],
+    [lang?.strength === "mild" ? 4 : 0, `${lang?.language} is a plus`],
+    [-pref, pref > 0 ? "matches a stated preference" : "goes against a stated preference"]
+  ];
+  let x = FIT[domain][work] - costs.reduce((a, c) => a + c[0], 0);
+  const cap = (n, note) => {
+    if (x > n) {
+      costs.push([x - n, note]);
+      x = n;
+    }
+  };
+  if (lv === "slightly_off" || lacks.length || reqs < 2 || keptGap) cap(r.strongScore - 1, "a level or requirement gap rules out Strong");
   if (!full) {
     const head = `${j.title} ${j.company} ${(j.tags || []).join(" ")}`;
     const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b2) => norm(b2.company) === norm(j.company)) || domain === 4 && !!blurb(sc.about, j.company);
-    x = Math.min(x, signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1));
+    cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), "no description to confirm the fit");
   }
   const extra2 = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : "", full ? "" : "No full description found", code.note];
   const reason = dropVisa(sc.reason) || "Matches your search.";
   const chance = out || keptGap || reqs < 2 || lv === "slightly_off" || /^too_/.test(lv) || lang ? "low" : reqs < 3 || !full || domain < 3 || work < 3 ? "medium" : "high";
+  const score = Math.max(0, Math.min(100, x)), need2 = miss ? r.strongScore : r.okayScore;
+  const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : "unknown, no description"})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? "-" : "+"}${Math.abs(n)} ${t}`).join(";")}`;
+  const open = !full && !out && score < need2;
+  const top = costs.filter((c) => c[0] > 0).sort((a, b2) => b2[0] - a[0])[0];
+  const low = miss && score >= r.okayScore ? `Scored ${score}, but with a missed preference (${miss}) it needs ${need2}` : `Scored ${score}, needs ${need2}. ${top && FIT[domain][work] >= need2 ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
   return {
     out,
+    open,
+    points,
     capped: lacks.length > 0 || reqs < 2 || keptGap,
-    score: Math.max(0, Math.min(100, x)),
+    score,
     chance,
     gaps: sentences([said, ...extra2]),
     factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ""}`,
-    reason: out ? `Excluded: ${out}. Model: ${reason}` : reason
+    reason: open ? `Not judged, because the job came without a description. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need2 ? `${low}. Model: ${reason}` : reason
   };
 }
 function blurb(about, company) {
@@ -1491,105 +1515,14 @@ async function compare(a) {
 function outcome(c, r, reply) {
   const v = evaluate(c.job, r);
   if (!v.ok) return { got: "excluded:" + v.why, score: null, reason: "Filtered before scoring: " + v.why, gaps: "", factors: "" };
-  const f = applyFindings(parseScore(reply), r, c.job);
+  const f = applyFindings(parseScore(reply), r, c.job, v.miss);
   const tier = tierOf(f.score, v.miss, r);
-  const got = f.out ? "excluded:" + f.out : !tier ? "reject" : f.capped ? "capped" : tier.toLowerCase();
+  const got = f.out ? "excluded:" + f.out : !tier ? f.open ? "open" : "reject" : f.capped ? "capped" : tier.toLowerCase();
   return { got, score: f.score, reason: f.reason, gaps: f.gaps, factors: f.factors };
 }
 var passes = (c, got, score, above) => !(score != null && above != null && score >= above) && c.expect.some((e) => e.indexOf("excluded:") === 0 ? got.indexOf("excluded:") === 0 && got.toLowerCase().indexOf(e.slice(9).toLowerCase()) >= 0 : e === got);
 var filtered = (c, r) => !evaluate(c.job, r).ok;
 var evalRules = (s) => parseRules(s.rules);
-
-// src/push.ts
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { join as join3 } from "node:path";
-var CLASP = "@google/clasp@3.4.1";
-var clasp = (args, cwd, interactive) => {
-  try {
-    return execFileSync("npx", ["-y", CLASP, ...args], { cwd, encoding: "utf8", stdio: interactive ? "inherit" : ["ignore", "pipe", "pipe"] }) || "";
-  } catch (e) {
-    const out = `${e.stderr || ""}${e.stdout || ""}`;
-    if (/usersettings|Apps Script API/i.test(out)) throw new Error("Turn on the Apps Script API at https://script.google.com/home/usersettings, wait a minute and run this again");
-    throw new Error(`clasp ${args[0]} failed. ${out.replace(/^npm .*$/gm, "").trim().slice(0, 400) || e.message}`);
-  }
-};
-var json = (s) => {
-  const i = s.search(/[[{]/);
-  if (i < 0) throw new Error("Unexpected reply from clasp");
-  return JSON.parse(s.slice(i));
-};
-function scriptId(link) {
-  const m = link.match(/\/(?:d|projects)\/([-\w]{40,})/) || link.match(/^([-\w]{40,})$/);
-  if (!m) throw new Error("Pass the script link, like https://script.google.com/d/.../edit");
-  return m[1];
-}
-var kitVersion = (code) => code.match(/^\/\/ Job kit (\d+\.\d+\.\d+)/m)?.[1] || "";
-var newer = (a, b2) => {
-  const x = a.split(".").map(Number), y = b2.split(".").map(Number);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-};
-function login(run, cwd) {
-  if (!json(run(["show-authorized-user", "--json"], cwd)).loggedIn) run(["login"], cwd, true);
-}
-function stage(dir, dist, manifest, id) {
-  mkdirSync3(dir, { recursive: true });
-  copyFileSync(join3(dist, "Code.gs"), join3(dir, "Code.js"));
-  writeFileSync3(join3(dir, "appsscript.json"), JSON.stringify(manifest, null, 2));
-  writeFileSync3(join3(dir, ".clasp.json"), JSON.stringify({ scriptId: id, rootDir: "." }));
-}
-var manifestOf = (dist, sheet) => JSON.parse(readFileSync3(join3(dist, sheet ? "appsscript.sheet.json" : "appsscript.json"), "utf8"));
-function updateScript(link, o) {
-  const run = o.run || clasp, saved = join3(o.data, "script.json");
-  const id = link ? scriptId(link) : existsSync2(saved) ? JSON.parse(readFileSync3(saved, "utf8")).scriptId : "";
-  if (!id) throw new Error("Pass the script link the first time");
-  const backup = join3(o.data, "script-backups", o.stamp || (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-"));
-  mkdirSync3(backup, { recursive: true });
-  writeFileSync3(join3(backup, ".clasp.json"), JSON.stringify({ scriptId: id, rootDir: "." }));
-  login(run, backup);
-  run(["pull"], backup);
-  const code = readdirSync(backup).filter((f) => /\.(js|gs)$/.test(f)).map((f) => readFileSync3(join3(backup, f), "utf8")).join("\n");
-  if (!/\bvar Kit = /.test(code)) throw new Error("That script is not a Job kit, so nothing was changed");
-  const from = kitVersion(code), to = kitVersion(readFileSync3(join3(o.dist, "Code.gs"), "utf8"));
-  if (from && newer(from, to)) throw new Error(`The script runs ${from}, which is newer than this copy (${to}). Get the latest code first`);
-  const live = JSON.parse(readFileSync3(join3(backup, "appsscript.json"), "utf8"));
-  const sheet = (live.oauthScopes || []).some((s) => s.endsWith("/script.container.ui"));
-  const manifest = { ...manifestOf(o.dist, sheet), timeZone: live.timeZone, ...live.webapp ? { webapp: live.webapp } : {} };
-  const scopes = manifest.oauthScopes.filter((s) => (live.oauthScopes || []).indexOf(s) < 0);
-  const apps = json(run(["list-deployments", "--json"], backup)).filter((d) => d.versionNumber);
-  const info = { from: from || "before 0.2.0", to, backup, webApps: apps.length, newPermissions: scopes.length ? scopes : void 0 };
-  if (!o.confirmed) return { ...info, changed: false, next: "Run again with --confirmed to update." };
-  const dir = join3(o.data, "script-stage");
-  stage(dir, o.dist, manifest, id);
-  run(["push", "--force"], dir);
-  writeFileSync3(saved, JSON.stringify({ scriptId: id }));
-  const next = [];
-  if (apps.length === 1) {
-    const v = json(run(["create-version", `Job kit ${to}`, "--json"], dir)).versionNumber;
-    run(["update-deployment", "-V", String(v), "-d", `Job kit ${to}`, apps[0].deploymentId], dir);
-  } else if (apps.length > 1) {
-    next.push("You have several web apps with different access. In the script, use Deploy > Manage deployments > Edit > New version for each.");
-  }
-  next.push(scopes.length ? "Open the kit and approve the new permissions, then press Go live. The schedule is paused until you do." : "Open the kit to check it loads. If it was live, press Go live once to refresh the schedule.");
-  next.push(`To undo: cd "${backup}" && npx ${CLASP} push --force`);
-  return { ...info, changed: true, next };
-}
-function template(o) {
-  const run = o.run || clasp, dir = join3(o.data, "template"), saved = join3(dir, "template.json");
-  mkdirSync3(dir, { recursive: true });
-  login(run, dir);
-  if (!existsSync2(saved)) {
-    const r = json(run(["create-script", "--type", "sheets", "--title", "Job kit", "--json"], dir));
-    if (!r.scriptId || !r.parentId) throw new Error("Google did not return the new spreadsheet");
-    writeFileSync3(saved, JSON.stringify({ scriptId: r.scriptId, sheetId: r.parentId }));
-  }
-  const t = JSON.parse(readFileSync3(saved, "utf8")), src = join3(dir, "src");
-  stage(src, o.dist, manifestOf(o.dist, true), t.scriptId);
-  run(["push", "--force"], src);
-  const url = `https://docs.google.com/spreadsheets/d/${t.sheetId}`;
-  return { template: url + "/edit", copyLink: url + "/copy", next: ["Open the template once so it writes its Start here page. Do not run Job kit in it.", "Share it as Anyone with the link, Viewer.", "Give people the copyLink."] };
-}
 
 // src/sources.ts
 var MAX_DESC = 9e3;
@@ -1678,9 +1611,6 @@ var HELP = `jobkit <command>
   set-rules <version> <patch.json> --confirmed
   revert-rules --confirmed
   smoke [slug]               fetch one public board
-  update-script [link] [--confirmed]
-                             put this version's code into your Apps Script (shows the plan first)
-  make-template              maintainers: create or refresh the spreadsheet people copy
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
   compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
@@ -1700,9 +1630,9 @@ async function sync(body) {
   if (d.error) throw new Error(d.error);
   return d.ok;
 }
-var json2 = (f) => {
+var json = (f) => {
   if (!f) throw new Error("Missing file");
-  return JSON.parse(readFileSync4(resolve2(dataDir(), f), "utf8"));
+  return JSON.parse(readFileSync3(resolve2(dataDir(), f), "utf8"));
 };
 async function runEval(a) {
   let offline = false, cfg = "", file = "";
@@ -1714,13 +1644,13 @@ async function runEval(a) {
   }
   const custom = !!file;
   file = file || fileURLToPath2(new URL("../eval/cases.json", import.meta.url));
-  if (!existsSync3(file)) throw new Error("Eval file not found: " + file);
+  if (!existsSync2(file)) throw new Error("Eval file not found: " + file);
   const key2 = (process.env.XAI_API_KEY || "").trim();
   if (!offline && !key2) throw new Error("Set XAI_API_KEY to run the eval live, or pass --offline to use the canned replies");
-  const set = JSON.parse(readFileSync4(file, "utf8"));
+  const set = JSON.parse(readFileSync3(file, "utf8"));
   let r;
   if (cfg) {
-    const f = privateFile(cfg), text = readFileSync4(f, "utf8");
+    const f = privateFile(cfg), text = readFileSync3(f, "utf8");
     if (/\.md$/i.test(f)) r = fromMarkdown(text);
     else {
       let c;
@@ -1776,14 +1706,13 @@ async function runEval(a) {
   return lines.join("\n") + `
 ${sum} (${PROMPT_VERSION}, ${offline ? "offline" : `${grok.model}, $${usd.toFixed(3)}`})`;
 }
-var DIST = fileURLToPath2(new URL(".", import.meta.url));
 async function main([cmd, ...a]) {
   const confirmed = a.includes("--confirmed");
   switch (cmd) {
     case "data":
       return dataDir();
     case "check": {
-      const c = json2(a[0] || "config.json");
+      const c = json(a[0] || "config.json");
       parseRules(c.rules || c);
       parseSettings(c.settings || {}, DEFAULT_SETTINGS);
       return { valid: true };
@@ -1811,13 +1740,9 @@ async function main([cmd, ...a]) {
     case "push-prefs":
       return prefs(dataDir(), sync).push(confirmed);
     case "set-rules":
-      return sync({ action: "set_rules", version: Number(a[0]), patch: json2(a[1]), confirmed });
+      return sync({ action: "set_rules", version: Number(a[0]), patch: json(a[1]), confirmed });
     case "revert-rules":
       return sync({ action: "revert_rules", confirmed });
-    case "update-script":
-      return updateScript(a.find((x) => !x.startsWith("--")), { confirmed, data: dataDir(), dist: DIST });
-    case "make-template":
-      return template({ data: dataDir(), dist: DIST });
     case "eval":
       return runEval(a);
     case "compare":
@@ -1825,7 +1750,7 @@ async function main([cmd, ...a]) {
     case "smoke": {
       const b2 = DIRECTORY.find((x) => x.slug === (a[0] || "xendit"));
       if (!b2) throw new Error("Unknown board");
-      const jobs = parseFeed(b2, execFileSync2("curl", ["-fsSL", "-m", "30", feedUrl(b2)], { encoding: "utf8", maxBuffer: 64e6 }));
+      const jobs = parseFeed(b2, execFileSync("curl", ["-fsSL", "-m", "30", feedUrl(b2)], { encoding: "utf8", maxBuffer: 64e6 }));
       if (!jobs.length) throw new Error("Board returned no jobs");
       return { board: b2.company, jobs: jobs.length, sample: { title: jobs[0].title, location: jobs[0].location, url: jobs[0].url } };
     }

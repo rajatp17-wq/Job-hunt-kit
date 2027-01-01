@@ -121,20 +121,22 @@ export function levelOf(title: string): number {
   return /\b(mid|intermediate|ii)\b/.test(t) ? 2 : -1; // -1: no level in the title; the model judges
 }
 
-export interface Verdict { ok: boolean; miss?: string; why?: string }
+/** `why` is a short code for counts. `detail` is the same in plain words. */
+export interface Verdict { ok: boolean; miss?: string; why?: string; detail?: string }
 
 export function evaluate(j: Job, r: Rules): Verdict {
-  const no = (why: string): Verdict => ({ ok: false, why });
+  const no = (why: string, detail = why): Verdict => ({ ok: false, why, detail });
   const misses: string[] = [];
-  if (!titleMatches(j.title, r)) return no('title');
-  if (r.excludeCompanies.some((c) => has(j.company, c))) return no('excluded company');
+  if (!titleMatches(j.title, r)) return no('title', 'Title does not contain any of your job titles');
+  const bad = r.excludeCompanies.find((c) => has(j.company, c));
+  if (bad) return no('excluded company', `${bad} is on your excluded companies list`);
   const kw = r.excludeKeywords.find((k) => has(`${j.title} ${j.company} ${(j.tags || []).join(' ')}`, k));
-  if (kw) return no('excluded keyword');
+  if (kw) return no('excluded keyword', `Your excluded keyword "${kw}" is in the title, company or company tags`);
 
   if (r.seniority.length) {
     const lv = levelOf(j.title);
     const dist = lv < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
-    if (dist > 1 || (dist === 1 && !r.seniorityFlexible)) return no('seniority');
+    if (dist > 1 || (dist === 1 && !r.seniorityFlexible)) return no('seniority', `Title reads as ${LEVELS[lv]} level, and you want ${r.seniority.join(' or ')}`);
     if (dist === 1) misses.push(`seniority looks ${LEVELS[lv]}`);
   }
   const loc = j.location.trim();
@@ -149,21 +151,21 @@ export function evaluate(j: Job, r: Rules): Verdict {
         ok = !rest || inAny(loc, r.remoteFrom) || /^(global|worldwide|anywhere|international)$/.test(rest);
       }
     }
-    if (!ok) { if (inAny(loc, r.flexibleLocations)) misses.push(`location ${loc}`); else return no('location'); }
+    if (!ok) { if (inAny(loc, r.flexibleLocations)) misses.push(`location ${loc}`); else return no('location', j.remote && !listed ? `Remote from "${loc.slice(0, 80)}", outside your places` : `"${loc.slice(0, 80)}" is outside your places`); }
   }
   if (r.minPay && j.pay) {
     const want = yearlyUsd(r.minPay.amount, r.minPay.currency, r.minPay.period), got = yearlyUsd(j.pay.max, j.pay.currency, j.pay.period);
     if (want && got && got < want) {
-      if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no('pay');
+      if (!r.minPay.flexible || got < want * (1 - r.minPay.margin)) return no('pay', `Pays up to ${j.pay.currency} ${j.pay.max} a ${j.pay.period}, about ${Math.round((1 - got / want) * 100)}% below your minimum`);
       misses.push(`pay about ${Math.round((1 - got / want) * 100)}% below target`);
     }
   }
-  if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === 'needed') return no('no visa sponsorship');
+  if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === 'needed') return no('no visa sponsorship', 'Posting refuses visa sponsorship, and you need it there');
   if (j.description || r.levelRules.length) {
     const lv = checkLevel(j, r);
-    if (lv.out) return no(lv.out);
+    if (lv.out) return no(lv.out, lv.out + (lv.rule ? ` (level rule: ${lv.rule})` : ''));
   }
-  if (misses.length > 1) return no('several flexible misses');
+  if (misses.length > 1) return no('several flexible misses', `Misses more than one preference: ${misses.join('; ')}`);
   return { ok: true, miss: misses[0] };
 }
 
