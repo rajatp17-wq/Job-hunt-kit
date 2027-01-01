@@ -1256,3 +1256,12 @@ test('backup keys: shows how often it agrees with the main AI, without changing 
   w.kit.tick(); assert.deepEqual(w.kit.keyViews()[1].cmp, [2, 3]); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'grok' && j.tier && !j.backup));
   w.kit.firstKey('k2'); assert.deepEqual(w.kit.keyViews().map((k) => [k.p, k.cmp]), [['claude', undefined], ['grok', undefined]]);
 });
+
+test('after an upgrade: the kit looks for the latest alert and checks the tracker before it reports a problem', () => {
+  const w = world(); let looked = 0; w.env.mail = () => { looked++; return [mail({ at: w.t - 36e5 })]; };
+  w.env.set('run', { day: '2027-01-04', phase: 'done', daily: true, started: w.t, stats: {}, errors: [] });
+  assert.match(w.kit.gmailLine(), /not looked yet/); w.kit.tick();
+  assert.equal(w.env.get('lastAlert'), w.t - 36e5); assert.doesNotMatch(w.kit.gmailLine(), /none|not looked/);
+  w.kit.tick(); assert.equal(looked, 1);
+  const none = world(); none.env.mail = () => []; none.env.set('run', w.env.get('run')); none.kit.tick(); assert.match(none.kit.gmailLine(), /none in the last 3 days/);
+});

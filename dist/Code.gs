@@ -3603,7 +3603,17 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     gmailLine() {
       var _a;
       const at = this.env.get("lastAlert");
-      return `${((_a = this.env.control) == null ? void 0 : _a.owner) || "This account"}. Last LinkedIn alert: ${at ? this.clock(at) : "none seen yet"}`;
+      return `${((_a = this.env.control) == null ? void 0 : _a.owner) || "This account"}. Last LinkedIn alert: ${at ? this.clock(at) : this.env.get("alertLook") ? "none in the last 3 days" : "not looked yet"}`;
+    }
+    /** A kit that was live before it kept these facts looks once, so the page does not report a problem that is not there. */
+    catchUp() {
+      if (!this.env.get("lastAlert") && !this.env.get("alertLook")) try {
+        const s = this.settings(), at = this.env.mail(gmailQuery(s.forwarders, this.env.now() - 3 * DAY3), s.includeTrash).filter((e) => isAlert(e, s.forwarders)).reduce((a, e) => Math.max(a, e.at || 0), 0);
+        if (at) this.env.set("lastAlert", at);
+        this.env.set("alertLook", this.env.now());
+      } catch {
+      }
+      if (this.env.control && this.settings().tracker && !this.env.get("trackerState")) this.checkTracker();
     }
     // ---- learning ----
     signals() {
@@ -3958,6 +3968,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
         this.checkIn(true);
         return "checked";
       }
+      this.catchUp();
       this.checkIn(true);
       try {
         return this.step();
@@ -5170,7 +5181,7 @@ return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits'
 function draw(){if(!S||typed)return;if(!S.keys.length&&S.rulesVersion&&!form)form={};
 var ready=S.rulesVersion&&S.keys.length,tr=S.tracker,root=el('div',{},[hero(),ready?el('div',{className:'acts'},[S.live?btn('Run now',function(){act('runNow')},'p'):null,S.stopped||(!S.live&&S.started)?btn('Turn on daily runs',function(){act('goLive')},'p'):null,running()?null:btn('Run a check',function(){open.check=true;act('startCheck',{},function(){say('')})}),S.live?btn('Turn off daily runs',function(){act('stop')}):null]):null,check(),
 ready?null:el('div',{className:'box'},[el('b',{text:S.rulesVersion?'Your search is filled in':'First, say what you are looking for'}),el('div',{},S.rulesVersion?[link('Open Settings tab',S.settingsUrl),' to change it.']:['Ask an AI chat to do it with you (see below), or fill in the ',link('Settings tab',S.settingsUrl),' yourself.'])]),form?keyForm():null].concat(keys(),[
-row(S.alertAt?(S.now-S.alertAt>6048e5?'no':'ok'):S.started?'no':'','Gmail',S.owner+'. '+(S.alertAt?'Last LinkedIn alert '+day(S.alertAt):'No LinkedIn alert seen yet')),
+row(S.alertAt?(S.now-S.alertAt>6048e5?'no':'ok'):S.started&&S.alertLook?'no':'','Gmail',S.owner+'. '+(S.alertAt?'Last LinkedIn alert '+day(S.alertAt):!S.started?'No LinkedIn alert seen yet':S.alertLook?'No LinkedIn alert in the last 3 days':'Looking for your latest LinkedIn alert. This updates within 15 minutes')),
 row(!tr.on?'':tr.bad?'no':'ok','Tracker',tr.on?(tr.name||'Applications tab')+'. '+tr.line:'Off. Matches are only emailed',tr.url?link('Open',tr.url):null),
 row(S.live?'ok':S.stopped?'no':'','Schedule','Every day at '+clock(S.hour)+', '+S.timeZone+(S.live?'':'. Not running yet')),
 ready?el('div',{className:'box'},[el('b',{text:'What you are looking for lives in the sheet'}),el('div',{},['Job titles, places, pay and everything else. ',link('Open Settings tab',S.settingsUrl),', or ask your AI chat.'])]):null,
@@ -5815,6 +5826,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find })),
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
+        alertLook: env.get("alertLook"),
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),

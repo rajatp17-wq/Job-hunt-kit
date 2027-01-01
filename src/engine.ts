@@ -425,7 +425,16 @@ export class Kit {
     return `${r.filter((x) => x.row?.ok).length} of ${CHECKS.length} passed (${this.clock(c.at)})${bad.length ? `. To fix: ${bad.map((x) => `${CHECK_NAMES[x.id]}: ${x.row!.text}`).join('; ')}` : ''}${wait.length ? `. Still to run: ${wait.map((x) => CHECK_NAMES[x.id]).join(', ')}` : ''}${c.sample ? `. Sample: ${c.sample}` : ''}`;
   }
   checkView() { const c = this.env.get<Check>('check'); return c && { at: c.at, done: c.done, sample: c.sample, rows: CHECKS.map((id) => ({ id, name: CHECK_NAMES[id], ...(c.rows[id] || {}) })) }; }
-  gmailLine(): string { const at = this.env.get<number>('lastAlert'); return `${this.env.control?.owner || 'This account'}. Last LinkedIn alert: ${at ? this.clock(at) : 'none seen yet'}`; }
+  gmailLine(): string { const at = this.env.get<number>('lastAlert'); return `${this.env.control?.owner || 'This account'}. Last LinkedIn alert: ${at ? this.clock(at) : this.env.get('alertLook') ? 'none in the last 3 days' : 'not looked yet'}`; }
+  /** A kit that was live before it kept these facts looks once, so the page does not report a problem that is not there. */
+  private catchUp() {
+    if (!this.env.get('lastAlert') && !this.env.get('alertLook')) try {
+      const s = this.settings(), at = this.env.mail(gmailQuery(s.forwarders, this.env.now() - 3 * DAY), s.includeTrash).filter((e) => isAlert(e, s.forwarders)).reduce((a, e) => Math.max(a, e.at || 0), 0);
+      if (at) this.env.set('lastAlert', at);
+      this.env.set('alertLook', this.env.now());
+    } catch { /* the next run reads Gmail anyway */ }
+    if (this.env.control && this.settings().tracker && !this.env.get('trackerState')) this.checkTracker();
+  }
 
   // ---- learning ----
   private signals(): Signal[] { return this.env.get<Signal[]>('signals') || []; }
@@ -680,7 +689,7 @@ export class Kit {
     // While runs are off, the timer only reads the Settings tab, so an edit there can turn them on.
     if (off()) { this.syncSettings(); this.recheck(); const ran = this.stopped() ? false : this.finishCheck(); this.checkIn(true); if (off()) return 'off'; if (ran) return 'checked'; }
     else if (this.finishCheck()) { this.checkIn(true); return 'checked'; }
-    this.checkIn(true);
+    this.catchUp(); this.checkIn(true);
     try { return this.step(); } finally { this.checkIn(); }
   }
   private step(): string {

@@ -423,7 +423,7 @@ const actions: Record<string, (a: any) => unknown> = {
     kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
-      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find })), check: kit.checkView(), alertAt: env.get('lastAlert'), now: Date.now(),
+      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
       waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
   },
