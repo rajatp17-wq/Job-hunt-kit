@@ -8,7 +8,7 @@ export const chatPrompt = (url: string) => `Help me set up Job kit. Open this Go
 
 /** Instructions for an AI chat that sets the kit up with the user. Lives in the repo as AI-SETUP.md, and the Job kit page can copy it. */
 export const GUIDE: string[] = [
-  'Guide for AI (version 6)',
+  'Guide for AI (version 7)',
   'You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user\'s own account. Do everything you can yourself and ask the user only for what you cannot find or do.',
   '',
   'RULES',
@@ -79,7 +79,7 @@ export const GUIDE: string[] = [
   'STEP 8. OFFER THE DAILY FOLLOW-UP',
   'Ask: "Which AI tool should message you every day about your matches and open jobs?" Offer yourself first if you can run on a daily schedule and read their sheet.',
   '- You: set up a daily schedule for 30 minutes after Daily run time, and save the whole message below with it, with the real link, time and time zone filled in.',
-  '- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the message from there.',
+  '- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the prompt from there. For Grok it goes into an automation at grok.com/automations, set to Daily.',
   '- None: the daily email still lists everything.',
   'DAILY MESSAGE', ...followPrompt('(link to the To do tab)', '(time)', '(time zone)').split('\n').filter(Boolean).map((l) => (/^[A-Z ]+$/.test(l) ? (l.charAt(0) + l.slice(1).toLowerCase()).replace(' i ', ' I ') + ':' : l)), 'END OF MESSAGE',
   '',

@@ -1,20 +1,25 @@
 import { ANSWERS, NEXT, TODO } from './todo';
 
-/** The AI tools a user can pick for the daily follow-up. `how` says where the message goes. `note` is what to know before choosing. */
-export interface Tool { id: string; name: string; how: string; note: string; url: string }
+/** The AI tools a user can pick for the daily follow-up. `how` says where the prompt goes. `note` is what to know before choosing. */
+export interface Tool { id: string; name: string; how: string; note: string; url: string; /** It has its own form with a schedule, so the prompt does not ask for one. */ form?: boolean }
 export const TOOLS: Tool[] = [
-  { id: 'duet', name: 'Claude Duet', url: 'https://claude.ai/duet', how: 'Connect Google Drive and Google Sheets in Claude, open Duet and paste the message.', note: 'Messages you first and keeps everything in one thread. Needs a paid Claude plan.' },
-  { id: 'claude', name: 'Claude (scheduled task)', url: 'https://claude.ai', how: 'Connect Google Drive and Google Sheets in Claude, start a chat, paste the message and choose Schedule.', note: 'Runs in the cloud, but each day is a new chat. Needs a paid Claude plan.' },
-  { id: 'grok', name: 'Grok Bot', url: 'https://grok.com', how: 'Use Connect apps to add Google Drive, paste the message in the Bot\'s chat and confirm the routine.', note: 'Posts in the Bot\'s chat. It may be able to read your sheet but not edit it. Then you answer in the sheet.' },
-  { id: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com', how: 'Connect Google Drive in ChatGPT, paste the message in a new chat and confirm the scheduled task.', note: 'Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet.' },
-  { id: 'gemini', name: 'Gemini', url: 'https://gemini.google.com', how: 'Turn on Google Workspace in Gemini, paste the message and confirm the schedule.', note: 'Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet.' },
-  { id: 'other', name: 'Another AI tool', url: '', how: 'Paste the message into a chat that is connected to your Google Drive and can run every day.', note: 'It needs access to your Google Sheets and a daily schedule.' },
+  { id: 'duet', name: 'Claude Duet', url: 'https://claude.ai/duet', how: 'Connect Google Drive and Google Sheets in Claude, open Duet and paste the prompt.', note: 'Messages you first and keeps everything in one thread. Needs a paid Claude plan.' },
+  { id: 'claude', name: 'Claude (scheduled task)', url: 'https://claude.ai', how: 'Connect Google Drive and Google Sheets in Claude, start a chat, paste the prompt and choose Schedule.', note: 'Runs in the cloud, but each day is a new chat. Needs a paid Claude plan.' },
+  { id: 'grok', name: 'Grok', url: 'https://grok.com/automations', form: true, how: 'Connect Google Drive in Grok first. Then open Automations, create one, paste the prompt as its instructions, choose Daily at the time below, turn on app notifications and save.', note: 'Works on every Grok plan and runs by itself. Grok may be able to read your sheet but not edit it. Then you answer in the sheet.' },
+  { id: 'grokbot', name: 'Grok Bot', url: 'https://grok.com', how: 'Use Connect apps to add Google Drive, paste the prompt in the Bot\'s chat and confirm the routine.', note: 'One ongoing chat, on the plans that include Grok Bot. It may be able to read your sheet but not edit it. Then you answer in the sheet.' },
+  { id: 'chatgpt', name: 'ChatGPT', url: 'https://chatgpt.com', how: 'Connect Google Drive in ChatGPT, paste the prompt in a new chat and confirm the scheduled task.', note: 'Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet.' },
+  { id: 'gemini', name: 'Gemini', url: 'https://gemini.google.com', how: 'Turn on Google Workspace in Gemini, paste the prompt and confirm the schedule.', note: 'Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet.' },
+  { id: 'none', name: 'No AI, the daily email is enough', url: '', how: '', note: 'If you set up a schedule in an AI tool before, turn it off there too.' },
+  { id: 'other', name: 'Another AI tool', url: '', how: 'Paste the prompt into a chat that is connected to your Google Drive and can run every day.', note: 'It needs access to your Google Sheets and a daily schedule.' },
 ];
 export const followTime = (hour: number) => `${hour}:30`;
 
 /** What the AI tool does every day. It stands alone, because most tools start each run without any memory. */
 export const followPrompt = (url: string, time: string, zone: string, tool = ''): string => [
-  `Every day at ${time} (${zone}), ${tool === 'duet' ? 'check' : 'start a run that checks'} my Job kit sheet and follow up with me in this chat. Please set this up now as a daily schedule, save all of these instructions with it, and do the first check right away.`,
+  TOOLS.some((t) => t.id === tool && t.form)
+    ? 'This runs every day by itself. Use @Google Drive to check my Job kit sheet and send me my open jobs as a task list.'
+    : `Every day at ${time} (${zone}), ${tool === 'duet' ? 'check' : 'start a run that checks'} my Job kit sheet and follow up with me in this chat. Please set this up now as a daily schedule, save all of these instructions with it, and do the first check right away.`,
+  'Once it is set up, never wait for me to ask, and never ask whether to start. Read the sheet fresh each time and send the list. If you cannot open the sheet, say so and why, and do not guess or reuse an old list.',
   '',
   `The sheet: ${url}`,
   '',

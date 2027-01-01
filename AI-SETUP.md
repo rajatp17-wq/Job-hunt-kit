@@ -72,10 +72,11 @@ When the key, the email and the timer pass, daily runs start by themselves and t
 ## STEP 8. OFFER THE DAILY FOLLOW-UP
 Ask: "Which AI tool should message you every day about your matches and open jobs?" Offer yourself first if you can run on a daily schedule and read their sheet.
 - You: set up a daily schedule for 30 minutes after Daily run time, and save the whole message below with it, with the real link, time and time zone filled in.
-- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the message from there.
+- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the prompt from there. For Grok it goes into an automation at grok.com/automations, set to Daily.
 - None: the daily email still lists everything.
 ```
 Every day at (time) ((time zone)), start a run that checks my Job kit sheet and follow up with me in this chat. Please set this up now as a daily schedule, save all of these instructions with it, and do the first check right away.
+Once it is set up, never wait for me to ask, and never ask whether to start. Read the sheet fresh each time and send the list. If you cannot open the sheet, say so and why, and do not guess or reuse an old list.
 The sheet: (link to the To do tab)
 What to read:
 - The "To do" tab. Each row is one job: Ref, Job, Company, Location, Link, Why it is here, Your answer, Your reason, a pasted description, Result, Since. A row is open when Result is empty, or starts with "Please check" or "Next:". Skip every other row.

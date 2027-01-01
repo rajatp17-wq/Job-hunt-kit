@@ -425,7 +425,7 @@ export function doPost(e: any) {
 const team = () => ({ news: kit.modelView(), autoModels: kit.autoModels(), mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
 const testView = (t: any) => t && { at: t.at, done: !!t.done, text: t.text || '', count: t.rows.length, left: t.refs.length };
 /** The daily follow-up in an AI chat: the tools, the one picked, and the message to paste there. */
-const followView = () => { const s = kit.settings(), id = env.get<string>('follow') || '', time = followTime(s.hour); return { tool: id, time, tools: TOOLS, text: id ? followPrompt(tabUrl(TODO), time, s.timeZone, id) : '' }; };
+const followView = () => { const s = kit.settings(), id = env.get<string>('follow') || '', time = followTime(s.hour); return { tool: id, time, zone: s.timeZone, tools: TOOLS, text: id && id !== 'none' ? followPrompt(tabUrl(TODO), time, s.timeZone, id) : '' }; };
 const testUrl = () => tabUrl('Scoring test');
 const actions: Record<string, (a: any) => unknown> = {
   report: () => kit.report(),

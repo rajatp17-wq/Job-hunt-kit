@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build af8a322
+// Job kit 0.3.0, build 5a32283
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -6310,9 +6310,10 @@ function fold(id,name,kids){var d=el('details',{open:!!open[id]},[el('summary',{
 function copy(t,done){var a=el('textarea',{value:t});document.body.appendChild(a);a.select();var ok=document.execCommand('copy');a.remove();say(ok?done:'Could not copy. Select the text instead.',!ok)}
 function chat(){var t=el('textarea',{'aria-label':'Settings from an AI chat',placeholder:'Job titles: …'});
 return [el('div',{className:'box',style:'margin-top:0',text:S.prompt}),el('div',{className:'acts',style:'margin-top:0'},[btn('Copy message',function(){copy(S.prompt,'Copied. Paste it into your AI chat.')},'p'),btn('Copy the full guide',function(){copy(S.prompt+'\\n\\n'+S.guide,'The message and the whole guide are copied. Paste them into your AI chat.')})]),el('p',{className:'n',text:'Use the full guide if the chat cannot open links.'}),el('p',{className:'n',style:'margin:14px 0 0',text:'If the chat cannot edit your sheet, it gives you a block of text. Paste all of it here.'}),t,el('div',{className:'acts'},[btn('Save these answers',function(){typed=false;act('paste',{text:t.value})},'p')])]}
-function follow(){var f=S.follow,sel=el('select',{'aria-label':'AI tool for the daily follow-up'},[el('option',{value:'',disabled:true,selected:!f.tool,text:'Pick your AI tool'})].concat(f.tools.map(function(t){return el('option',{value:t.id,selected:f.tool===t.id,text:t.name})}))),t=f.tools.filter(function(x){return x.id===f.tool})[0];
-sel.addEventListener('change',function(){typed=false;say('Saving…');api('setFollow',{tool:sel.value},function(x){typed=false;S.follow=x;open.follow=true;say('Saved. Now copy the message.');draw()},function(e){say(e,true);draw()})});
-return [el('p',{className:'n',style:'margin-bottom:10px',text:'Your AI tool reads the To do tab every day at '+f.time+', sends you a task list in its chat, and writes your answers back to the sheet.'}),sel,t?el('p',{className:'n',text:t.note}):null,t?el('div',{className:'box'},[el('b',{text:'Set it up once'}),el('div',{},[t.how+' ',t.url?link('Open '+t.name.replace(/ \\(.*/,''),t.url):null])]):null,t?el('div',{className:'acts',style:'margin-top:0'},[btn('Copy message',function(){copy(f.text,'Copied. Paste it into '+t.name.replace(/ \\(.*/,'')+'.')},'p')]):null]}
+function follow(){var f=S.follow,sel=el('select',{'aria-label':'AI tool for the daily follow-up'},[el('option',{value:'',disabled:true,selected:!f.tool,text:'Pick the AI that messages you'})].concat(f.tools.map(function(t){return el('option',{value:t.id,selected:f.tool===t.id,text:t.name})}))),t=f.tools.filter(function(x){return x.id===f.tool})[0];
+sel.addEventListener('change',function(){typed=false;say('Saving…');api('setFollow',{tool:sel.value},function(x){typed=false;S.follow=x;open.follow=true;say(x.text?'Saved. Now copy the prompt.':'Saved.');draw()},function(e){say(e,true);draw()})});
+var on=t&&t.id!=='none',nm=t?t.name.replace(/ \\(.*/,''):'';
+return [el('p',{className:'n',style:'margin-bottom:10px',text:'The AI you pick reads your To do tab every day, sends you a task list in its chat, and writes your answers back to the sheet if it can. Change it here at any time.'}),sel,t?el('p',{className:'n',text:t.note}):null,on?el('div',{className:'box'},[el('b',{text:'Set it up once'}),el('div',{},[t.how+' ',t.url?link('Open '+nm,t.url):null]),el('div',{style:'margin-top:8px'},[el('b',{text:'Schedule: '}),'every day at '+f.time+', '+f.zone+'. That is 30 minutes after the kit starts.'])]):null,on?el('textarea',{readOnly:true,rows:8,value:f.text,'aria-label':'Daily prompt'}):null,on?el('div',{className:'acts',style:'margin-top:0'},[btn('Copy prompt',function(){copy(f.text,'Copied. Paste it into '+nm+'.')},'p')]):null]}
 function more(){var N={jobsPerDay:'Jobs a day',callsPerRun:'AI calls a run',callsPerDay:'AI calls a day',usdPerDay:'US dollars a day',usdPerMonth:'US dollars a month'},caps=el('div',{className:'two'},Object.keys(S.caps).map(function(k){return el('label',{},[N[k]||k,el('input',{type:'number',step:'any',value:S.caps[k],'data-c':k})])})),am=el('input',{type:'checkbox',checked:S.autoModels}),tr=el('input',{type:'checkbox',checked:S.includeTrash}),ws=el('input',{value:S.workspaceUrl});am.addEventListener('change',function(){act('setAutoModels',{on:am.checked})});
 return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits',function(){var o={};[].forEach.call(caps.querySelectorAll('input'),function(i){o[i.getAttribute('data-c')]=+i.value});typed=false;act('saveCaps',o)}),btn('Score recent jobs again',function(){act('rescore')})]),el('label',{className:'c'},[am,'Keep the models the kit picks up to date']),el('label',{className:'c'},[tr,'Also read job alerts in Trash']),el('label',{},['Agent workspace link',ws]),el('div',{className:'acts',style:'margin-top:0'},[btn('Save',function(){typed=false;act('saveSettings',{includeTrash:tr.checked,workspaceUrl:ws.value.trim()})}),btn('Create agent sync token',function(){api('newToken',{},function(t){say('Shown once. Store it as the JOBKIT_TOKEN secret: '+t,true)})})]),el('p',{className:'n',text:'The link and the token are only for the optional agent connection. A new token stops the old one from working.'})]}
 function draw(){if(!S||typed)return;if(!S.keys.length&&S.rulesVersion&&!form)form={};
@@ -6322,7 +6323,7 @@ row(S.alertAt?(S.now-S.alertAt>6048e5?'no':'ok'):S.started&&S.alertLook?'no':'',
 row(!tr.on?'':tr.bad?'no':'ok','Tracker',tr.on?(tr.name||'Applications tab')+'. '+tr.line:'Off. Matches are only emailed',tr.url?link('Open',tr.url):null),
 row(S.live?'ok':S.stopped?'no':'','Schedule','Every day at '+clock(S.hour)+', '+S.timeZone+(S.live?'':'. Not running yet')),
 ready?el('div',{className:'box'},[el('b',{text:'What you are looking for lives in the sheet'}),el('div',{},['Job titles, places, pay and everything else. ',link('Open Settings tab',S.settingsUrl),', or ask your AI chat.'])]):null,
-fold('chat','Use an AI chat to fill in or change settings',chat()),ready?fold('follow','Daily follow-up in your AI chat'+(S.follow.tool?': '+S.follow.tools.filter(function(x){return x.id===S.follow.tool})[0].name:''),follow()):null,S.keys.length&&S.started?fold('trial','Test how well the AI scores',trial()):null,fold('more','Advanced',more()),el('p',{className:'n',style:'margin-top:16px',text:'Job kit build '+S.build})]));
+fold('chat','Use an AI chat to fill in or change settings',chat()),ready?fold('follow','Daily follow-up in your AI chat'+(S.follow.tool&&S.follow.tool!=='none'?': '+S.follow.tools.filter(function(x){return x.id===S.follow.tool})[0].name:''),follow()):null,S.keys.length&&S.started?fold('trial','Test how well the AI scores',trial()):null,fold('more','Advanced',more()),el('p',{className:'n',style:'margin-top:16px',text:'Job kit build '+S.build})]));
 if(!S.rulesVersion&&open.chat===undefined){root.querySelectorAll('details')[0].open=true}
 var app=$('app');app.textContent='';app.appendChild(root)}
 setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
@@ -6330,16 +6331,19 @@ setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
 
   // src/follow.ts
   var TOOLS = [
-    { id: "duet", name: "Claude Duet", url: "https://claude.ai/duet", how: "Connect Google Drive and Google Sheets in Claude, open Duet and paste the message.", note: "Messages you first and keeps everything in one thread. Needs a paid Claude plan." },
-    { id: "claude", name: "Claude (scheduled task)", url: "https://claude.ai", how: "Connect Google Drive and Google Sheets in Claude, start a chat, paste the message and choose Schedule.", note: "Runs in the cloud, but each day is a new chat. Needs a paid Claude plan." },
-    { id: "grok", name: "Grok Bot", url: "https://grok.com", how: "Use Connect apps to add Google Drive, paste the message in the Bot's chat and confirm the routine.", note: "Posts in the Bot's chat. It may be able to read your sheet but not edit it. Then you answer in the sheet." },
-    { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com", how: "Connect Google Drive in ChatGPT, paste the message in a new chat and confirm the scheduled task.", note: "Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet." },
-    { id: "gemini", name: "Gemini", url: "https://gemini.google.com", how: "Turn on Google Workspace in Gemini, paste the message and confirm the schedule.", note: "Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet." },
-    { id: "other", name: "Another AI tool", url: "", how: "Paste the message into a chat that is connected to your Google Drive and can run every day.", note: "It needs access to your Google Sheets and a daily schedule." }
+    { id: "duet", name: "Claude Duet", url: "https://claude.ai/duet", how: "Connect Google Drive and Google Sheets in Claude, open Duet and paste the prompt.", note: "Messages you first and keeps everything in one thread. Needs a paid Claude plan." },
+    { id: "claude", name: "Claude (scheduled task)", url: "https://claude.ai", how: "Connect Google Drive and Google Sheets in Claude, start a chat, paste the prompt and choose Schedule.", note: "Runs in the cloud, but each day is a new chat. Needs a paid Claude plan." },
+    { id: "grok", name: "Grok", url: "https://grok.com/automations", form: true, how: "Connect Google Drive in Grok first. Then open Automations, create one, paste the prompt as its instructions, choose Daily at the time below, turn on app notifications and save.", note: "Works on every Grok plan and runs by itself. Grok may be able to read your sheet but not edit it. Then you answer in the sheet." },
+    { id: "grokbot", name: "Grok Bot", url: "https://grok.com", how: "Use Connect apps to add Google Drive, paste the prompt in the Bot's chat and confirm the routine.", note: "One ongoing chat, on the plans that include Grok Bot. It may be able to read your sheet but not edit it. Then you answer in the sheet." },
+    { id: "chatgpt", name: "ChatGPT", url: "https://chatgpt.com", how: "Connect Google Drive in ChatGPT, paste the prompt in a new chat and confirm the scheduled task.", note: "Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet." },
+    { id: "gemini", name: "Gemini", url: "https://gemini.google.com", how: "Turn on Google Workspace in Gemini, paste the prompt and confirm the schedule.", note: "Not tried with the kit yet. If it cannot edit your sheet, you answer in the sheet." },
+    { id: "none", name: "No AI, the daily email is enough", url: "", how: "", note: "If you set up a schedule in an AI tool before, turn it off there too." },
+    { id: "other", name: "Another AI tool", url: "", how: "Paste the prompt into a chat that is connected to your Google Drive and can run every day.", note: "It needs access to your Google Sheets and a daily schedule." }
   ];
   var followTime = (hour) => `${hour}:30`;
   var followPrompt = (url, time, zone, tool = "") => [
-    `Every day at ${time} (${zone}), ${tool === "duet" ? "check" : "start a run that checks"} my Job kit sheet and follow up with me in this chat. Please set this up now as a daily schedule, save all of these instructions with it, and do the first check right away.`,
+    TOOLS.some((t) => t.id === tool && t.form) ? "This runs every day by itself. Use @Google Drive to check my Job kit sheet and send me my open jobs as a task list." : `Every day at ${time} (${zone}), ${tool === "duet" ? "check" : "start a run that checks"} my Job kit sheet and follow up with me in this chat. Please set this up now as a daily schedule, save all of these instructions with it, and do the first check right away.`,
+    "Once it is set up, never wait for me to ask, and never ask whether to start. Read the sheet fresh each time and send the list. If you cannot open the sheet, say so and why, and do not guess or reuse an old list.",
     "",
     `The sheet: ${url}`,
     "",
@@ -6381,7 +6385,7 @@ setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
   var chatPrompt = (url) => `Help me set up Job kit. Open this Google Sheet: ${url}
 Read the setup guide at ${RAW} and follow it step by step. If you cannot open the guide, ask me to paste it. If you cannot edit the sheet, give me the block to paste.`;
   var GUIDE = [
-    "Guide for AI (version 6)",
+    "Guide for AI (version 7)",
     "You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user's own account. Do everything you can yourself and ask the user only for what you cannot find or do.",
     "",
     "RULES",
@@ -6452,7 +6456,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
     "STEP 8. OFFER THE DAILY FOLLOW-UP",
     'Ask: "Which AI tool should message you every day about your matches and open jobs?" Offer yourself first if you can run on a daily schedule and read their sheet.',
     "- You: set up a daily schedule for 30 minutes after Daily run time, and save the whole message below with it, with the real link, time and time zone filled in.",
-    '- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the message from there.',
+    '- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the prompt from there. For Grok it goes into an automation at grok.com/automations, set to Daily.',
     "- None: the daily email still lists everything.",
     "DAILY MESSAGE",
     ...followPrompt("(link to the To do tab)", "(time)", "(time zone)").split("\n").filter(Boolean).map((l) => /^[A-Z ]+$/.test(l) ? (l.charAt(0) + l.slice(1).toLowerCase()).replace(" i ", " I ") + ":" : l),
@@ -6948,7 +6952,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "af8a322");
+    env.set("timerFor", "5a32283");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -7017,7 +7021,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
   var testView = (t) => t && { at: t.at, done: !!t.done, text: t.text || "", count: t.rows.length, left: t.refs.length };
   var followView = () => {
     const s = kit.settings(), id = env.get("follow") || "", time = followTime(s.hour);
-    return { tool: id, time, tools: TOOLS, text: id ? followPrompt(tabUrl(TODO), time, s.timeZone, id) : "" };
+    return { tool: id, time, zone: s.timeZone, tools: TOOLS, text: id && id !== "none" ? followPrompt(tabUrl(TODO), time, s.timeZone, id) : "" };
   };
   var testUrl = () => tabUrl("Scoring test");
   var actions = {
@@ -7030,7 +7034,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "af8a322") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "5a32283") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
@@ -7054,7 +7058,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "af8a322",
+        build: "5a32283",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),
