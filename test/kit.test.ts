@@ -23,7 +23,8 @@ import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
 import { COLUMNS, guessMap, Tracker } from '../src/tracker';
 import feeds from './fixtures/feeds.json';
 import apps from './fixtures/applications.json';
-import { draftRequest, formToRules, keyVerdict, parseDraft } from '../src/start';
+import { google } from './google';
+import { change, examples, lesson } from '../src/learn';
 import { appliedQuery, parseApplied, plan, verified, type Applied, type Row } from '../src/applied';
 
 const fx = (f: string) => readFileSync('test/fixtures/' + f, 'utf8');
@@ -212,128 +213,91 @@ test('checkpoint, lock, kill switch, agent watchdog, rules', () => {
 });
 
 test('apps script bundle against stubbed services', () => {
-  const store: Record<string, string> = {}, books: Record<string, any> = {}, sent: any[] = [], triggers: any[] = [];
-  let user = 'owner@example.com';
-  const mkSheet = (name: string) => {
-    const d: any[][] = [];
-    const vals = (r: number, c: number, nr: number, nc: number) => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => d[r - 1 + i]?.[c - 1 + j] ?? ''));
-    const s: any = { d, getName: () => name, setName: (n: string) => { name = n; return s; }, getLastRow: () => d.length, getLastColumn: () => Math.max(0, ...d.map((r) => r.length)),
-      getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {}, setColumnWidth() {}, getSheetId: () => 7,
-      getDataRange: () => s.getRange(1, 1, d.length, s.getLastColumn()),
-      getRange: (r: number, c: number, nr = 1, nc = 1) => ({ setFontWeight() { return this; }, setWrap() {}, setWrapStrategy() {}, setFontColor() {}, setNumberFormat() {}, insertCheckboxes() { return this; }, getValues: () => vals(r, c, nr, nc), getDisplayValues: () => vals(r, c, nr, nc), setDataValidation() {},
-        setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues(v: any[][]) { v.forEach((row, i) => { d[r - 1 + i] = [...row]; }); return this; } }) };
-    return s;
-  };
-  const ctx: any = {
-    PropertiesService: { getUserProperties: () => ({ getProperty: (k: string) => store[k] ?? null, setProperty: (k: string, v: string) => { store[k] = v; }, deleteProperty: (k: string) => { delete store[k]; } }) },
-    LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    SpreadsheetApp: { WrapStrategy: {}, flush() {}, openById: (id: string) => books[id], newDataValidation: () => ({ requireValueInList: () => ({ build() {} }) }),
-      create: () => { const id = 'book' + Object.keys(books).length, sh = [mkSheet('Sheet1')]; return (books[id] = { getId: () => id, getSheets: () => sh, getSheetByName: (n: string) => sh.find((s) => s.getName() === n), insertSheet: (n: string) => { sh.push(mkSheet(n)); return sh[sh.length - 1]; } }); } },
-    Session: { getActiveUser: () => ({ getEmail: () => user }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
-    Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 13).replace('T', ' '), getUuid: () => crypto.randomUUID(), sleep() {}, base64DecodeWebSafe: (s: string) => Buffer.from(s, 'base64url'), newBlob: (b: Buffer) => ({ getDataAsString: () => b.toString() }) },
-    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({ getUniqueId: () => 'u1' }) }) }) }) },
-    Gmail: { Users: { Messages: { list: (_u: string, o: any) => ({ messages: [{ id: /application/.test(o.q) ? '2' : '1' }] }), get: (_u: string, id: string) => id === '2' ? { internalDate: String(Date.now() + 1000), payload: { mimeType: 'text/plain', body: { data: Buffer.from('We received your application for the Data Analyst role at Fabrikam.').toString('base64url') },
-      headers: [{ name: 'From', value: 'Fabrikam <no-reply@hire.lever.co>' }, { name: 'Subject', value: 'Thank you for applying to Fabrikam' }, { name: 'Authentication-Results', value: 'mx.google.com; dmarc=pass header.from=hire.lever.co' }] } } : ({ payload: { headers: [{ name: 'From', value: 'jobalerts-noreply@linkedin.com' }], parts: [{ mimeType: 'text/plain', body: { data: Buffer.from(fx('linkedin.txt')).toString('base64url') } }] } }) } } },
-    UrlFetchApp: { fetchAll: (r: any[]) => r.map((q) => ({ getResponseCode: () => 200, getContentText: () => (q.method ? reply(90, { domainFit: 4, company: 'Global card payments network' }).body : '{"jobs":[]}') })) },
-    MailApp: { sendEmail: (m: any) => sent.push(m) },
-    HtmlService: { createHtmlOutput: (h: string) => ({ setTitle: () => h }) },
-    ContentService: { MimeType: { JSON: 1 }, createTextOutput: (t: string) => ({ t, setMimeType() { return t; } }) },
-  };
-  vm.createContext(ctx); vm.runInContext(fx('../../dist/Code.gs'), ctx);
+  const g = google({ http: (q) => (q.method ? reply(90, { domainFit: 4, company: 'Global card payments network' }) : { status: 200, body: '{"jobs":[]}' }) as any, mail: [
+    { id: '1', app: false, from: 'jobalerts-noreply@linkedin.com', text: fx('linkedin.txt') },
+    { id: '2', app: true, at: Date.now() + 1000, from: 'Fabrikam <no-reply@hire.lever.co>', subject: 'Thank you for applying to Fabrikam', auth: 'mx.google.com; dmarc=pass header.from=hire.lever.co', text: 'We received your application for the Data Analyst role at Fabrikam.' }] });
+  const { ctx, sent, triggers } = g;
   ctx.setup();
-  new vm.Script(ctx.doGet().match(/<script>([\s\S]*)<\/script>/)[1]);
-  ctx.api('saveKey', { key: 'k'.repeat(30) });
-  ctx.api('saveConfig', { json: JSON.stringify({ rules: { ...RULES, boards: [] }, settings: { hour: 0 } }) });
-  assert.ok(!JSON.stringify(ctx.api('state')).includes('k'.repeat(30)));
-  ctx.api('preview'); ctx.api('testEmail');
-  const token = ctx.api('newToken'); ctx.api('goLive');
-  user = '';
+  new vm.Script(ctx.doGet().h.match(/<script>([\s\S]*)<\/script>/)[1]);
+  const main = Object.values(g.books)[0] as any, tab = (n: string) => main.getSheetByName(n).d as string[][], key = 'k'.repeat(30);
+  let st = ctx.api('state'); assert.equal(st.started, false); assert.match(st.nextStep, /Job titles/); assert.equal(triggers[0].m, 5);
+  const added = ctx.api('addKey', { p: 'grok', key }); assert.equal(added.mask, 'kk••••••••kk'); assert.equal(added.problem, '');
+  assert.match(ctx.api('paste', { text: 'JOB KIT SETTINGS\nJob titles: product manager, product lead\nLocations: Europe\nProfile summary: Synthetic PM with payments experience.\nDaily run time: 0:00\nAdd matches to my tracker: no\nEND' }), /Saved 5/);
+  st = ctx.api('state'); assert.ok(!JSON.stringify(st).includes(key)); assert.ok(!JSON.stringify(tab('Settings')).includes(key)); assert.match(g.cellOf(main, '_key').v, /^Grok kk•+kk works/);
+  ctx.api('startCheck'); for (const id of ['key', 'alerts', 'pages', 'tracker', 'email']) ctx.api('checkStep', { id });
+  assert.throws(() => ctx.api('checkStep', { id: 'timer' }));
+  const token = ctx.api('newToken');
+  g.user = '';
   assert.throws(() => ctx.api('state')); assert.throws(() => ctx.tick({ triggerUid: 'nope' })); assert.equal(ctx.doGet().t, 'Not available');
-  assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done');
+  assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done'); // the timer passes the last test and starts the first run
+  assert.match(g.cellOf(main, '_check').v, /^6 of 6 passed/); assert.equal(triggers[0].m, 15);
   const post = (o: object) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(o) } }));
   assert.equal(post({ action: 'status', token: 'bad' }).error, 'Unauthorized');
   const b = post({ action: 'briefing', token }).ok; assert.equal(b.review.length, 2); assert.equal(b.shadow, true);
-  const asks = () => books.book0.getSheetByName('Manual review').d; assert.equal(asks().length, 3); assert.equal(asks()[1][0], b.review[0].ref); assert.match(b.reviewUrl, /#gid=7$/);
-  assert.equal(Object.keys(books).length, 1);
-  assert.ok(sent.every((m) => m.to === 'owner@example.com'));
-  user = 'owner@example.com';
-  const jobsTab = books.book0.getSheetByName('Jobs').d;
-  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points']); assert.deepEqual([jobsTab[1][3], jobsTab[1][4]], ['review', 'Manual review required']);
-  books.book0.getSheetByName('Jobs').d.forEach((r: any[], i: number) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
+  const asks = tab('Manual review'); assert.equal(asks.length, 3); assert.equal(asks[1][0], b.review[0].ref); assert.match(b.reviewUrl, /#gid=\d+$/);
+  assert.equal(Object.keys(g.books).length, 1); assert.ok(sent.every((m) => m.to === 'owner@example.com'));
+  g.user = 'owner@example.com';
+  const jobsTab = tab('Jobs');
+  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points', 'reviewed by', 'model', 'reviewed at']);
+  assert.deepEqual([jobsTab[1][3], jobsTab[1][4], jobsTab[1][11]], ['review', 'Manual review required', 'Waiting for you']);
+  jobsTab.forEach((r, i) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
   assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
-  assert.match(ctx.api('state').settingsUrl, /#gid=7$/); assert.equal(books.book0.getSheetByName('Settings').d[3][3], 'titles');
-  ctx.api('shadow', { on: false });
-  assert.equal(post({ action: 'applied', token, ref: b.review[0].ref }).ok.tracker, 'added');
-  const run = () => books.book0.getSheetByName('Settings').d.find((r: any[]) => r[3] === '_run')[1];
-  assert.match(run(), /^Live\. Last check-in: \d{4}-/);
-  ctx.api('stop'); assert.equal(triggers.length, 0); assert.match(run(), /^Stopped/);
-  assert.match(ctx.api('resume'), /schedule is running/); assert.equal(triggers.length, 1); assert.match(run(), /^Live/); assert.equal(ctx.api('state').live, true);
 
-  const trk = books.book1.getSheets()[0];
-  trk.copyTo = (b: any) => { const c = b.insertSheet('copy'); c.d.push(...trk.d.map((r: any[]) => [...r])); return c; };
-  const before = trk.d.length;
-  books.book0.getSheetByName('Settings').d.find((r: any[]) => r[3] === '_track')[1] = 'yes';
-  const state = books.book0.getSheetByName('State').d; state.splice(state.findIndex((r: any[]) => r[0] === 'run'), 1);
+  // The built-in tracker lives in the same file.
+  g.cellOf(main, '_tracker').v = 'yes'; ctx.api('state'); assert.match(g.cellOf(main, '_trackerCheck').v, /^Can edit/);
+  assert.equal(post({ action: 'applied', token, ref: b.review[0].ref }).ok.tracker, 'added'); assert.equal(tab('Applications').length, 2); assert.equal(Object.keys(g.books).length, 1);
+  assert.match(g.cellOf(main, '_run').v, /^Live\. Last check-in: \d{4}-/);
+  ctx.api('stop'); assert.match(g.cellOf(main, '_run').v, /^Stopped/); assert.match(ctx.api('goLive'), /Daily runs are on/); assert.equal(triggers.length, 1); assert.equal(ctx.api('state').live, true);
+
+  const trk = tab('Applications'), before = trk.length;
+  g.cellOf(main, '_track').v = 'yes';
+  const state = tab('State'); state.splice(state.findIndex((r) => r[0] === 'run'), 1);
   assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done');
-  assert.equal(post({ action: 'briefing', token }).ok.applications[0].result, 'added');
-  assert.equal(trk.d.length, before + 1);
-  const copy = books.book1.getSheets()[1]; assert.match(copy.getName(), /^Backup before email tracking/); assert.equal(copy.d.length, before);
+  assert.equal(post({ action: 'briefing', token }).ok.applications[0].result, 'added'); assert.equal(trk.length, before + 1);
+  const copy = main.getSheets().find((s: any) => /^Backup before email tracking/.test(s.getName())); assert.equal(copy.d.length, before);
 });
 
-test('apps script inside a copied spreadsheet: menu, first-run form, no second sheet', () => {
-  const store: Record<string, string> = {}, menus: string[] = [], triggers: any[] = [], urls: string[] = [];
-  let status = 200, dialog = '', grok = '{}';
-  const mk = (name: string) => {
-    const d: any[][] = [];
-    const range = (r: any, c = 1, nr = 1, nc = 1): any => { const o: any = { setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues: (v: any[][]) => { v.forEach((row, i) => { d[r - 1 + i] = [...row]; }); return o; },
-      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => d[r - 1 + i]?.[c - 1 + j] ?? '')) }; o.getDisplayValues = o.getValues;
-      for (const k of ['setWrap', 'setFontWeight', 'setFontSize', 'setFontColor', 'setNumberFormat', 'insertCheckboxes']) o[k] = () => o; return o; };
-    const s: any = { d, hidden: false, getName: () => name, setName: (n: string) => { name = n; return s; }, hideSheet: () => { s.hidden = true; }, getLastRow: () => d.length, getLastColumn: () => Math.max(0, ...d.map((r) => r.length)),
-      getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {}, setColumnWidth: () => s, getSheetId: () => 7, getRange: range, getDataRange: () => range(1, 1, d.length, s.getLastColumn()) };
-    return s;
-  };
-  const sheets = [mk('Sheet1')], tab = (n: string) => sheets.find((s) => s.getName() === n);
-  const ss = { getId: () => 'copy', getSheets: () => sheets, getSheetByName: tab, insertSheet: (n: string) => { const s = mk(n); sheets.push(s); return s; } };
-  const menu: any = { addItem: (_: string, f: string) => { menus.push(f); return menu; }, addToUi() {} };
-  const html: any = (h: string) => { const o: any = { h, setTitle: () => o, setWidth: () => o, setHeight: () => o }; return o; };
-  const ctx: any = {
-    PropertiesService: { getUserProperties: () => ({ getProperty: (k: string) => store[k] ?? null, setProperty: (k: string, v: string) => { store[k] = v; }, deleteProperty: (k: string) => { delete store[k]; } }) },
-    LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    SpreadsheetApp: { flush() {}, getActiveSpreadsheet: () => ss, openById: () => ss, create: () => assert.fail('must not create a second spreadsheet'), getUi: () => ({ createMenu: () => menu, showModalDialog: (o: any) => { dialog = o.h; } }) },
-    Session: { getActiveUser: () => ({ getEmail: () => 'new@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'new@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
-    Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 16).replace(/[T:]/g, ' '), sleep() {} },
-    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: () => triggers.pop(), newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => triggers.push({}) }) }) }) },
-    UrlFetchApp: { fetchAll: (r: any[]) => r.map((q) => { urls.push(q.url); return { getResponseCode: () => status, getContentText: () => grok }; }) },
-    HtmlService: { createHtmlOutput: html },
-  };
-  vm.createContext(ctx); vm.runInContext(fx('../../dist/Code.gs'), ctx);
+test('a copied spreadsheet: tabs without permission, the key check, then it starts by itself', () => {
+  let status = 200, body = '';
+  const g = google({ bound: true, owner: 'new@example.com', http: (q) => (q.method ? (status === 200 ? reply(90) : { status, body }) : { status: 404, body: '' }) as any, mail: [{ id: '1', app: false, from: 'jobalerts-noreply@linkedin.com', text: fx('linkedin.txt') }] });
+  const { ctx, book } = g, cell = (k: string) => g.cellOf(book, k);
   ctx.onOpen();
-  assert.deepEqual(menus, ['openKit']); assert.equal(sheets[0].getName(), 'Start here'); assert.equal(Object.keys(store).length, 0);
-  const welcome = JSON.stringify(sheets[0].d); ctx.onOpen(); assert.equal(JSON.stringify(sheets[0].d), welcome);
-  ctx.openKit(); assert.match(dialog, /Get started/);
-  let st = ctx.api('state'); assert.equal(st.started, false); assert.equal(store.settingsSheet, 'copy'); assert.equal(tab('State')!.hidden, true);
-  status = 401; grok = '{"error":"bad"}';
-  assert.throws(() => ctx.api('saveKey', { key: 'k'.repeat(30) }), /rejected this key/); assert.equal(store.apiKey, undefined);
-  status = 200; grok = '{"api_key_blocked":false,"api_key_disabled":false,"team_blocked":false}';
-  assert.equal(ctx.api('saveKey', { key: 'k'.repeat(30) }), 'Key checked and saved'); assert.match(urls[urls.length - 1], /\/v1\/api-key$/);
-  grok = reply(0).body.replace(/"text":"(?:[^"\\]|\\.)*"/, '"text":' + JSON.stringify(JSON.stringify({ profile: 'PM, 9 years.', titles: ['product manager'], seniority: ['senior'], locations: ['Lisbon'], languages: [], guidance: '' })));
-  const d = ctx.api('draft', { cv: 'Product manager. '.repeat(30) }); assert.equal(d.titles, 'product manager');
-  const spent = JSON.parse(store.ledger); assert.equal(spent.calls, 1); assert.ok(spent.usd > 0 && spent.usd < 0.01);
-  assert.throws(() => ctx.api('saveForm', { form: { titles: '' }, hour: 8, timeZone: 'Europe/Lisbon' }), /Add at least one job title/);
-  assert.throws(() => ctx.api('saveForm', { form: { ...d, seniority: 'wizard' }, hour: 8, timeZone: 'Europe/Lisbon' }), /Levels must be one of/);
-  ctx.api('saveForm', { form: { ...d, workAuth: 'Portugal', minPay: '90000 EUR per year' }, hour: 7, timeZone: 'Europe/Lisbon' });
-  st = ctx.api('state'); assert.equal(st.settings.hour, 7); assert.equal(st.form.minPay, '90000 EUR per year'); assert.equal(st.rules.workAuth[0], 'Portugal');
-  assert.ok(tab('Settings')); ctx.api('goLive'); assert.equal(triggers.length, 1); assert.equal(ctx.api('state').started, true);
+  assert.deepEqual(g.menus, ['openKit']); assert.equal(Object.keys(g.store).length, 0);
+  assert.deepEqual(book.getSheets().map((s: any) => s.getName()), ['Settings', 'Applications', 'Manual review', 'Learning', 'Guide for AI']);
+  // An AI chat fills in the sheet before the user has approved anything.
+  cell('titles').v = 'product manager, product lead'; cell('locations').v = 'Europe'; cell('minPay').v = '90000 EUR per year'; cell('hour').v = '7:00'; cell('timeZone').v = 'Europe/Lisbon';
+  ctx.onOpen(); assert.equal(cell('titles').v, 'product manager, product lead');
+  ctx.openKit(); assert.match(g.dialog, /Save and check key/);
+  let st = ctx.api('state'); assert.equal(st.rulesVersion, 1); assert.equal(st.hour, 7); assert.match(cell('_next').v, /paste your AI key/); assert.equal(book.getSheetByName('State').hidden, true); assert.equal(st.tracker.on, true); assert.equal(st.tracker.name, 'Applications tab');
+  // A rejected key is not saved. A key without credit is, and says what to do.
+  const key = 'xai-' + 'k'.repeat(30);
+  status = 401; assert.throws(() => ctx.api('addKey', { p: 'grok', key }), /rejected this key, so it was not saved/); assert.equal(ctx.api('state').keys.length, 0);
+  status = 429; body = 'used all available credits'; assert.match(ctx.api('addKey', { p: 'grok', key }).problem, /no credit.*do not need a new key/); assert.match(cell('_key').v, /no credit/);
+  assert.throws(() => ctx.api('addKey', { p: 'grok', key }), /already saved/);
+  assert.notEqual(ctx.tick({ triggerUid: 'u1' }), 'done'); assert.match(cell('_check').v, /To fix: AI key/); assert.equal(ctx.api('state').live, false);
+  status = 200; assert.equal(ctx.api('checkKey', { id: 'k1' }).problem, '');
+  assert.equal(ctx.tick({ triggerUid: 'u1' }), 'checked'); assert.match(cell('_check').v, /^6 of 6|^5 of 6/); assert.equal(ctx.api('state').live, true); assert.match(g.sent.map((m) => m.subject).join(), /your email works/);
+  assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done'); assert.equal(Object.keys(g.books).length, 1);
+  // A key typed into the sheet is wiped, never used, and the user is told to replace it.
+  cell('_key').v = 'xai-' + 'z'.repeat(30); ctx.api('state'); assert.ok(!/zzz/.test(JSON.stringify(book.getSheetByName('Settings').d) + JSON.stringify(g.store))); assert.match(cell('_next').v, /delete that key/);
 });
 
-test('first-run form, draft and key check', () => {
-  assert.deepEqual(formToRules({ titles: 'a, b', workAuth: '', languages: '' }), { titles: ['a', 'b'], workAuth: null, languages: [] });
-  assert.throws(() => formToRules({ titles: 'a', minPay: 'lots' }), /Minimum pay: use a format/);
-  assert.throws(() => draftRequest('k', 'short'), /Paste more/); assert.throws(() => draftRequest('k', 'x'.repeat(20001)), /too long/);
-  const { req, cost } = draftRequest('k', 'x'.repeat(20000)); assert.ok(cost < 0.03); assert.equal(JSON.parse(req.body!).store, false);
-  assert.equal(parseDraft('{"titles":["a, b"],"profile":1}').titles, 'a b');
-  assert.match(keyVerdict({ status: 0, body: '' }), /could not be reached/); assert.match(keyVerdict({ status: 200, body: '{"team_blocked":true}' }), /blocked its team/);
-  assert.throws(() => keyVerdict({ status: 200, body: '{"api_key_disabled":true}' }), /turned off/);
+test('trackers in another format: matched, checked, replaced by the built-in tab, or copied', () => {
+  const g = google({ bound: true, http: (q) => (q.method ? reply(90) : { status: 404, body: '' }) as any }), { ctx, book } = g, cell = (k: string) => g.cellOf(book, k);
+  const old = g.mkBook('tracker'.padEnd(30, 'y'), 'My jobs'), sh = old.getSheets()[0], link = `https://docs.google.com/spreadsheets/d/${old.getId()}/edit#gid=${sh.getSheetId()}`;
+  sh.d.push(['My job hunt 2026'], [], ['Employer', 'Position', 'Stage', 'Recruiter', 'Link'], ['Contoso', 'Product Lead', 'Sent', 'Ana', 'Apply'], ['Globex', 'PM', 'To apply', '', ''], ['Initech', 'PM', 'Ghosted', '=1', '']); sh.links['4,5'] = 'https://jobs.example.com/1';
+  const orig = JSON.stringify(sh.d);
+  ctx.onOpen(); cell('titles').v = 'product manager'; cell('_trackerLink').v = link; ctx.api('state');
+  assert.match(cell('_trackerCols').v, /^Company = Employer; Job title = Position; Posting link = Link; Status = Stage$/); assert.equal(cell('_trackerStatus').v, 'Shortlisted = To apply; Applied = Sent'); assert.match(cell('_trackerCheck').v, /^Can edit/);
+  assert.ok(old.getSheets().some((s: any) => /^Backup/.test(s.getName())));
+  cell('_trackerStatus').v = 'Shortlisted = To apply; Applied = Sent; Rejected = Ghosted'; cell('_trackerCols').v = 'Notes = Recruiter'; ctx.api('state'); assert.match(cell('_trackerCols').v, /Notes = Recruiter/); assert.match(cell('_trackerStatus').v, /Rejected = Ghosted/);
+  cell('_trackerCols').v = 'Notes = Nope'; ctx.api('state'); assert.match(cell('_status').v, /No column "Nope"/); cell('_trackerCols').v = 'Notes = Recruiter'; ctx.api('state');
+  g.readOnly.push(old.getId()); ctx.api('startCheck'); ctx.api('checkStep', { id: 'tracker' }); assert.match(cell('_trackerCheck').v, /can view your tracker but not edit/);
+  // Copying keeps every row, extra column and link, and never changes the source.
+  cell('_trackerCopy').v = link; ctx.api('state'); assert.match(cell('_trackerCopy').v, /^3 of 3 rows copied/); assert.equal(cell('_trackerLink').v, ''); assert.equal(JSON.stringify(sh.d), orig);
+  const apps = book.getSheetByName('Applications').d; assert.deepEqual(apps.length, 4); assert.ok(apps[0].includes('Notes') && apps[1].includes('Ana') && apps[1].includes('Applied') && apps[1].includes('https://jobs.example.com/1'));
+  cell('_trackerCopy').v = link; ctx.api('state'); assert.match(cell('_trackerCopy').v, /^0 of 3 rows copied, 3 were already there/); assert.equal(apps.length, 4);
+  cell('_trackerLink').v = 'https://docs.google.com/spreadsheets/d/' + 'q'.repeat(30); ctx.api('state'); assert.match(cell('_status').v, /cannot open this sheet\. Share it with owner@example\.com/);
 });
 
 test('every drop is explained', () => {
@@ -349,7 +313,7 @@ test('every drop is explained', () => {
   const w = world({}); w.kit.tick();
   const b = w.kit.sync({ action: 'briefing' }) as any, mail = w.sent[w.sent.length - 1], gone = w.jobs().filter((j) => j.state === 'rejected');
   assert.ok(gone.length && gone.every((j) => j.reason!.length > 15 && j.pre === 1)); assert.equal(b.dropped.length, gone.length);
-  assert.match(mail.text, /Dropped, and why/); assert.ok(mail.text.includes(gone[0].reason!));
+  assert.match(mail.text, new RegExp(`${gone.length} dropped: `)); assert.ok(!mail.text.includes(gone[0].reason!)); // counts in the email, reasons in the Jobs tab
   const n = w.jobs().length; w.t += 864e5; w.kit.tick();
   assert.equal(w.jobs().length, n); assert.equal((w.kit.sync({ action: 'briefing' }) as any).dropped.length, 0); // listed once
 });
@@ -616,7 +580,7 @@ test('rubric and grounded findings', () => {
   assert.match(sys, /domainFit, the specific field[\s\S]*workOverlap, how much/); assert.match(sys, /English, Portuguese/); assert.match(sys, /Do not give an overall score/);
   const w = world({ model: (q) => reply(88, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
   w.kit.setRules({ seniority: [] }); w.kit.tick();
-  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => !j.tier && j.ver!.startsWith('p7/') && /Model: Fits/.test(j.reason!)));
+  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => !j.tier && j.ver!.startsWith('p8/') && /Model: Fits/.test(j.reason!)));
 });
 
 test('eval set', () => {
@@ -663,7 +627,7 @@ test('settings tab', () => {
   const row = (k: string) => rows.find((r) => r[3] === k)!;
   const val = (k: string) => row(k)[1];
   const edit = (k: string, v: string) => { row(k)[1] = v; };
-  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }, add: (i, c) => { rows[i] = c; } });
+  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }});
   assert.deepEqual(FIELDS.map((f) => f[0]).sort(), Object.keys(DEFAULT_RULES).sort());
   assert.equal(w.kit.syncSettings(), ''); assert.equal(val('titles'), 'product manager, product lead'); assert.equal(val('minPay'), '80000 EUR per year');
   assert.ok(!/test-key|usdPerDay|shadow|apiKey/i.test(JSON.stringify(rows)));
@@ -981,16 +945,17 @@ test('application emails: tracking runs', () => {
 test('application emails: settings switch', () => {
   const w = world();
   let rows: string[][] = [];
-  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }, add: (i, c) => { rows[i] = c; } });
+  w.env.settingsTab = () => ({ read: () => rows.map((r) => r.slice()), write: (r) => { rows = r.map((x) => x.slice()); }, set: (i, v) => { rows[i][1] = v; }});
   w.kit.syncSettings();
-  assert.deepEqual([rows[41][3], rows[42][3], rows[42][1]], ['_run', '_track', 'no']);
-  rows.pop(); w.kit.syncSettings(); assert.equal(rows[42][1], 'no'); // added on upgrade
-  rows[42][1] = 'Yes'; w.kit.tick();
-  assert.ok(w.kit.tracking()); assert.equal(w.env.get('trackSince'), w.t); assert.equal(rows[42][1], 'yes');
+  const row = () => rows.find((r) => r[3] === '_track')!;
+  assert.equal(row()[1], 'no');
+  rows.splice(rows.indexOf(row()), 1); w.kit.syncSettings(); assert.equal(row()[1], 'no'); // added on upgrade
+  row()[1] = 'Yes'; w.kit.tick();
+  assert.ok(w.kit.tracking()); assert.equal(w.env.get('trackSince'), w.t); assert.equal(row()[1], 'yes');
   w.t += 60e3; w.kit.setRules({ keywords: ['cards'] });
-  assert.equal(rows[42][1], 'yes'); assert.equal(w.env.get('trackSince'), w.t - 60e3);
-  rows[42][1] = 'maybe'; assert.match(w.kit.syncSettings(), /yes or no/); assert.equal(rows[42][1], 'yes');
-  rows[42][1] = 'no'; w.kit.syncSettings(); assert.ok(!w.kit.tracking());
+  assert.equal(row()[1], 'yes'); assert.equal(w.env.get('trackSince'), w.t - 60e3);
+  row()[1] = 'maybe'; assert.match(w.kit.syncSettings(), /yes or no/); assert.match(rows.find((r) => r[3] === '_status')![1], /Not applied.*Track applications/); assert.ok(w.kit.tracking());
+  row()[1] = 'no'; assert.equal(w.kit.syncSettings(), ''); assert.ok(!w.kit.tracking());
 });
 
 test('run visibility: an early rescore or manual run keeps the scheduled run', () => {
@@ -1005,7 +970,7 @@ test('run visibility: an early rescore or manual run keeps the scheduled run', (
   w.t += 36e5; assert.equal(w.kit.rescore(), 'done'); assert.equal(w.kit.tick(), 'idle'); // a later rescore does not repeat it
   assert.deepEqual(w.kit.report().log.map((l) => l.kind), ['Rescore', 'Daily run', 'Run now', 'Rescore', 'Daily run']);
   const day = w.env.get<any[]>('history')!.find((h) => h.day === '2027-01-05'); assert.equal(day.scored, 6);
-  w.env.set('killed', true); assert.match(w.kit.nextRun(), /Resume/);
+  w.env.set('killed', true); assert.match(w.kit.nextRun(), /daily runs are off/);
 });
 
 test('run visibility: paused scoring is explained and retries by itself', () => {
@@ -1027,7 +992,7 @@ test('run visibility: paused scoring is explained and retries by itself', () => 
 test('run visibility: progress, crashes and the Run log tab', () => {
   const w = world({ feed: (q) => { if (/greenhouse|lever|ashby/.test(q.url)) w.t += 5 * 60e3; return undefined; } });
   let tab: string[][] = [];
-  w.env.settingsTab = () => ({ read: () => [], write() {}, set() {}, add() {} }); w.env.runLog = (rows) => { tab = rows; };
+  w.env.settingsTab = () => ({ read: () => [], write() {}, set() {} }); w.env.runLog = (rows) => { tab = rows; };
   assert.equal(w.kit.tick(), 'checkpoint');
   assert.match(tab[0][1], /^Running: /); assert.equal(tab[6][2], 'Running'); assert.match(w.kit.nextRun(), /^tomorrow/);
   w.kit.tick(); assert.equal(tab[6][2], 'Finished'); assert.match(tab[1][1], /^tomorrow/);
@@ -1157,4 +1122,69 @@ test('every daily run picks up jobs that were never scored, however old', () => 
   assert.equal(waiting(), 0); assert.equal(w.jobs().find((j) => j.ref === old.ref)!.state, 'scored');
   assert.ok((w.kit.sync({ action: 'briefing' }) as any).picked.some((i: any) => i.ref === old.ref)); // still shown after ten days
   assert.ok(['scored', 'review'].includes(w.jobs().find((j) => j.ref === 'J900')!.state)); // dropped by an older version without being scored
+});
+
+const reviewRows = () => {
+  const rows: string[][] = [['Ref', 'Job', 'Company', 'Location', 'Link', 'Why', 'Answer', 'Reason', 'Description', 'Result']];
+  return { rows, tab: { read: () => rows.map((r) => r.slice()), add: (x: string[][]) => { rows.push(...x.map((r) => r.slice())); }, result: (i: number, v: string) => { rows[i][9] = v; }, remove: (i: number) => { rows.splice(i, 1); }, url: () => 'https://sheet.example/#gid=1' } };
+};
+
+test('close calls: listed in the email, answered in the sheet, other drops only counted', () => {
+  // Scores 52 to 55 against a bar of 60.
+  const w = world({ shadow: false, model: () => reply(60, { domainFit: 'adjacent', workOverlap: 'some' }) }), { rows, tab } = reviewRows(); w.env.reviewTab = () => tab;
+  w.kit.tick();
+  const b = w.env.get<any>('briefing'), mail = w.sent[w.sent.length - 1];
+  assert.equal(b.picked.length, 0); assert.equal(b.close.length, 3); assert.match(mail.text, /Close calls/); assert.match(mail.text, /3 close calls are listed below/); assert.match(mail.text, /Scored 5\d, needs 60/);
+  const close = rows.filter((r) => /^Close call: Scored 5/.test(r[5])); assert.equal(close.length, 3); assert.ok(close.every((r) => !r[9]));
+  close[0][6] = 'Interested'; close[1][6] = 'Not for me'; close[1][7] = 'Too junior'; w.t += 9e5; w.kit.tick();
+  assert.match(close[0][9] || rows.find((r) => r[0] === close[0][0])![9], /Added to your tracker/); assert.ok(w.g.rows.some((r) => r.includes('Shortlisted')));
+  const sig = w.env.get<any[]>('signals')!; assert.deepEqual(sig.map((s) => [s.want, s.kit, s.why]), [[true, false, ''], [false, false, 'Too junior']]);
+  w.t += 864e5; w.kit.tick(); assert.equal(w.env.get<any>('briefing').close.length, 0); // shown once
+  w.t += 8 * 864e5; w.kit.tick(); assert.ok(!rows.some((r) => r[0] === close[2][0])); // an unanswered one is cleared after a week
+});
+
+const S = (i: number, want: boolean, title: string, o: object = {}) => ({ ref: 'J' + i, at: Date.parse('2027-01-03') + i, want, why: '', title, company: 'Co ' + i, place: 'Bengaluru, India', kit: false, score: 50, ...o });
+test('learning: small score changes apply, hiding asks first and never hides a liked job', () => {
+  const r = parseRules({ ...RULES, locations: ['India'] }), now = Date.parse('2027-01-04');
+  const plain = [1, 2, 3].map((i) => S(i, false, 'Product Manager', { why: 'Too junior', kit: true, score: 70 }));
+  const [hide] = lesson(plain, r, [], now);
+  assert.equal(hide.state, 'ask'); assert.equal(hide.rule, 'levelRules'); assert.match(hide.plan, /unless the title says senior/); assert.match(hide.tested, /hidden 3 of 3 you turned down, and none of the 0 you liked/);
+  const on = parseRules(change(hide, r, true), r);
+  assert.match(evaluate(J({ title: 'Product Manager', location: 'Pune, India' }), on).detail!, /level rule/); assert.equal(evaluate(J({ title: 'Senior Product Manager', location: 'Pune, India' }), on).ok, true);
+  assert.deepEqual(parseRules(change(hide, on, false), on).levelRules, r.levelRules);
+  assert.equal(lesson(plain.concat(S(4, true, 'Product Manager')), r, [], now).filter((i) => i.rule === 'levelRules').length, 0); // one they liked would be hidden
+  assert.equal(lesson(plain.slice(1), r, [], now).length, 0); assert.equal(lesson(plain, r, [hide], now).length, 0); // too few, or already suggested
+
+  const mix = [1, 2, 3].map((i) => S(i, true, 'Product Manager, Lending')).concat([4, 5, 6, 7].map((i) => S(i, false, 'Product Manager, Gaming', { kit: true, score: 65 })));
+  const small = lesson(mix, r, [], now); assert.deepEqual(small.map((i) => [i.value, i.state]), [['title:gaming=-3', 'on'], ['title:lending=+3', 'on']]);
+  const tuned = { ...r, adjust: small.map((i) => i.value) }, sc = () => parseScore(JSON.stringify({ domainFit: 'adjacent', workOverlap: 'most', requirements: 'met', preference: 'none', reason: 'x', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [] }));
+  const at = (title: string, x: typeof r) => applyFindings(sc(), x, J({ title, description: 'Requirements\nProduct work' }));
+  assert.equal(at('Product Manager, Lending', tuned).score, at('Product Manager, Lending', r).score + 3); assert.match(at('Product Manager, Lending', tuned).points, /\+3 learned from your answers about "lending"/);
+  assert.equal(at('Product Manager', tuned).score, at('Product Manager', r).score);
+  assert.throws(() => parseRules({ ...RULES, adjust: ['title:lending=+9'] }), /at most 5/);
+  assert.equal(lesson([S(1, false, 'PM', { why: 'Not this company', company: 'Globex' })], r, [], now)[0].value, 'Globex');
+
+  const q = buildPrompt(J({ description: 'x' }), r, '', examples(mix)); assert.match(q.user, /pastAnswers/); assert.match(q.system, /Never let it change any other answer/); assert.doesNotMatch(buildPrompt(J(), r).system + buildPrompt(J(), r).user, /pastAnswers/);
+});
+
+test('learning: the tab applies answers, and a self-applied change can be undone', () => {
+  const w = world(); let tab: string[][] = [];
+  w.env.learnTab = () => ({ read: () => tab.map((r) => r.slice()), write: (r) => { tab = r.map((x) => x.slice()); } });
+  w.env.set('signals', [1, 2, 3].map((i) => S(i, true, 'Product Manager, Lending')).concat([4, 5, 6, 7].map((i) => S(i, false, 'Product Manager', { why: 'Too junior', place: 'Lisbon, Portugal', kit: true }))));
+  w.kit.tick();
+  assert.match(tab[0][0], /^This month the kit agreed with you on 0 of 7 jobs/); assert.deepEqual(w.kit.rules().rules.adjust, ['title:lending=+3']);
+  const find = (x: RegExp) => tab.find((r) => x.test(r[1]))!; assert.match(find(/Score "lending"/)[4], /Applied by itself/); assert.equal(find(/^Hide/)[4], '');
+  assert.match(w.sent[w.sent.length - 1].text, /1 suggestion waits for your yes or no in the Learning tab/);
+  find(/^Hide/)[3] = 'Yes, do it'; find(/Score/)[3] = 'Undo'; w.t += 9e5; w.kit.tick();
+  assert.match(w.kit.rules().rules.levelRules[0], /^place=Portugal\|title=product manager\|not=.*\|action=exclude$/); assert.deepEqual(w.kit.rules().rules.adjust, []);
+  assert.equal(find(/Score/)[4], 'Undone'); assert.equal(find(/Score/)[3], ''); assert.match(find(/^Hide/)[4], /^On/);
+});
+
+test('first check: reports each part, and only the key and the email can hold the start back', () => {
+  const w = world({ settings: { shadow: true } }), on: boolean[] = []; w.env.set('live', null); w.env.mail = () => [];
+  w.env.control = { daily: (x) => { on.push(x); w.env.set('live', true); w.env.set('liveAt', w.t); }, writes() {}, page: 'Open the page', owner: 'me@example.com', trackerLink() {}, trackerMap() {}, trackerCheck: () => '', trackerCopy: () => '', builtin: () => null };
+  w.kit.startCheck(); assert.equal(w.kit.tick(), 'checked'); assert.deepEqual(on, [true]);
+  const c = w.kit.checkView()!; assert.deepEqual(c.rows.map((r) => r.ok), [true, false, true, true, true, true]); assert.match(c.rows[1].text!, /linkedin\.com\/jobs\/jam/); assert.match(w.kit.checkLine(), /^5 of 6 passed.*To fix: LinkedIn alerts/);
+  assert.equal(w.kit.tick(), 'done'); assert.equal(w.jobs().filter((j) => j.by === 'grok' && j.model).length, 3);
+  const v = world({ model: () => ({ status: 401, body: '' }) }); v.env.set('live', null); v.env.control = { ...w.env.control!, daily: () => assert.fail('must not start') }; v.kit.startCheck(); v.kit.tick(); assert.match(v.kit.nextStep(), /rejected/);
 });

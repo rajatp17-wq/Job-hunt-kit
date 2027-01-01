@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { writeTemplate } from './template.mjs';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 const fns = ['setup', 'tick', 'doGet', 'doPost', 'api', 'onOpen', 'openKit'];
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -11,3 +12,8 @@ sheet.oauthScopes.push('https://www.googleapis.com/auth/script.container.ui');
 writeFileSync('dist/appsscript.sheet.json', JSON.stringify(sheet, null, 2) + '\n');
 await build({ entryPoints: ['src/cli.ts'], bundle: true, platform: 'node', format: 'esm', target: 'node18', outfile: 'dist/jobkit.mjs', banner: { js: '#!/usr/bin/env node' } });
 await build({ entryPoints: ['test/kit.test.ts'], bundle: true, platform: 'node', format: 'esm', outfile: '.build/test.mjs', logLevel: 'error' });
+// The guide for AI chats, as a page any of them can read.
+await build({ entryPoints: ['src/template.ts'], bundle: true, platform: 'node', format: 'esm', outfile: '.build/template.mjs', logLevel: 'error' });
+const { guideMarkdown, tabs } = await import('./.build/template.mjs');
+writeFileSync('AI-SETUP.md', guideMarkdown());
+writeTemplate('template/Job kit.xlsx', tabs());

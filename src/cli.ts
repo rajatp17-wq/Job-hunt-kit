@@ -105,7 +105,7 @@ async function main([cmd, ...a]: string[]) {
       const st: any = await sync({ action: 'status' });
       const stale = st.live && st.lastRun && (st.lastRun.hoursAgo > 26 || (st.lastRun.phase !== 'done' && st.lastRun.hoursAgo > 2));
       const b: any = await sync({ action: 'briefing', more: a.includes('--more') });
-      return { warning: st.stopped ? 'The kit is stopped.' : !st.live ? 'The kit is not live.' : stale ? 'No fresh run. Open the settings page and press Go live, or check Executions at script.google.com.' : undefined, ...b };
+      return { warning: st.stopped ? 'Daily runs are off.' : !st.live ? 'Daily runs are not on yet.' : stale ? 'No fresh run. Open the Job kit page and check that daily runs are on, or check Executions at script.google.com.' : undefined, ...b };
     }
     case 'applied': return sync({ action: 'applied', ref: a[0], reason: a.slice(1).join(' ') });
     case 'skip': return sync({ action: 'skip', ref: a[0], reason: a.slice(1).join(' ') });

@@ -44,6 +44,7 @@ export interface Rules {
   languagePreference: 'required' | 'strong'; // strong also excludes a strong preference the candidate lacks
   homePlaces: string[];        // inside these, the location match bars are not applied; empty with relaxedMatchPlaces empty = off
   relaxedMatchPlaces: string[]; // close domain is enough even if day-to-day work is only a partial overlap
+  adjust: string[];            // score changes learned from the user's answers, like "title:lending=+5"
 }
 
 /** Settings only the owner changes, on the settings page or the Settings tab. */
@@ -61,7 +62,7 @@ export const DEFAULT_RULES: Rules = {
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
   minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
   strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [], languages: [], maxPerCompany: 2,
-  juniorYearsMax: 0, flexibleLeveling: true, openYearsNeedSenior: false, levelRules: [], specialistGap: 'exclude', languagePreference: 'required', homePlaces: [], relaxedMatchPlaces: [],
+  juniorYearsMax: 0, flexibleLeveling: true, openYearsNeedSenior: false, levelRules: [], specialistGap: 'exclude', languagePreference: 'required', homePlaces: [], relaxedMatchPlaces: [], adjust: [],
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
@@ -120,6 +121,8 @@ function checkLevelRules(v: unknown): string[] {
     return s;
   });
 }
+/** "title:lending=+5". Kinds are title, company and place, and one entry moves a score by at most 5. */
+export const readAdjust = (s: string) => { const m = s.match(/^(title|company|place)\s*:\s*(.+?)\s*=\s*([+-]?[1-5])$/i); return m ? { kind: m[1].toLowerCase() as 'title' | 'company' | 'place', text: m[2], by: +m[3] } : null; };
 export const pair = (s: string) => { const [a, b, c] = s.split('=').map((x) => x.trim().toLowerCase()); return a && b && c === undefined ? [a, b] : null; };
 
 const fail = (m: string): never => { throw new Error('Invalid config: ' + m); };
@@ -169,6 +172,7 @@ export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
   if (!r.titles.length) fail('add at least one title');
   if (r.okayScore >= r.strongScore) fail('okayScore must be below strongScore');
   for (const a of r.locationAliases) if (!pair(a)) fail('locationAliases entries look like "alias=place"');
+  for (const a of r.adjust) if (!readAdjust(a)) fail('adjust entries look like "title:lending=+5", with at most 5 points');
   for (const a of r.seniorityWords) if (!pair(a) || LEVELS.indexOf(pair(a)![1]) < 0) fail('seniorityWords entries look like "word=level"');
   return r;
 }

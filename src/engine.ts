@@ -1,14 +1,17 @@
 import { appliedQuery, asJob, parseApplied, plan, rowTitle, sameApplied, type Applied, type Row } from './applied';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, type Board, type Job, type Rules, type Settings } from './config';
-import { clearRescore, showRun, syncTab, trackSwitch, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
+import { applySwitches, clearRescore, nameOf, parsePaste, putCells, showInfo, syncTab, SWITCH_ROWS, wantsRescore, yes, type SettingsTab, type Switch, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
-import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, maxCost, parseScore, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
 import { FIND_COST, nearMiss, parseLinks, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
 import { clean, clip, has, norm, payLabel, setRates, yearlyUsd } from './text';
-import { Tracker, type Grid } from './tracker';
+import { readColumns, readStatuses, showColumns, showStatuses, STATUSES, Tracker, type Grid } from './tracker';
+import { agreement, change, examples, learnRows, lesson, type Idea, type LearnTab, type Signal } from './learn';
+import { maskKey, SAMPLE_JOB, SAMPLE_RULES } from './start';
+import type { TrackerMap } from './config';
 
 export interface Env {
   now(): number;
@@ -27,6 +30,16 @@ export interface Env {
   provider: Provider;
   settingsTab?: () => SettingsTab;
   runLog?(rows: string[][]): void; // replaces the Run log tab
+  /** What only the host can do: timers, tracker files, and where the user finds the kit's page. */
+  control?: {
+    daily(on: boolean): void; writes(on: boolean): void; page: string; owner: string; jobsUrl?: string;
+    trackerLink(link: string): void;       // '' goes back to the built-in tracker
+    trackerMap(given: Partial<TrackerMap>): void;
+    trackerCheck(): string;                // '' when the tracker can be edited, else what is wrong
+    trackerCopy(link: string): string;     // copies another tracker's rows into the built-in one
+    builtin(create: boolean): TrackerMap | null;
+  };
+  learnTab?: () => LearnTab;
   reviewTab?: () => ReviewTab;     // where the user answers for jobs without a posting
 }
 
@@ -43,13 +56,15 @@ export interface Rec {
   near?: string;     // what that search left us with when nothing matched
   fetches?: number;  // failed attempts to open its page
   pre?: number;      // rules version that filtered it out before scoring
+  by?: string; model?: string; backup?: boolean; // the AI that scored it
+  close?: string;    // day it was shown as a close call
 }
 /** The Manual review tab. Rows are 0-based and include the heading. */
 export interface ReviewTab { read(): string[][]; add(rows: string[][]): void; result(row: number, text: string): void; remove(row: number): void; url(): string }
 interface Decision { action: 'applied' | 'skip' | 'later' | 'interested'; at: number; until?: number; reason?: string }
 interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
-  day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; review?: Item[]; reviewMore?: number; waiting?: number; reviewUrl?: string; dropped?: Item[]; droppedMore?: number; filtered?: Record<string, number>;
+  day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; review?: Item[]; reviewMore?: number; waiting?: number; reviewUrl?: string; dropped?: Item[]; droppedMore?: number; close?: Item[]; lost?: Record<string, number>; jobsUrl?: string; notes?: string[]; filtered?: Record<string, number>;
   stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number; searched?: number; located?: number };
   errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[]; next?: string;
 }
@@ -67,10 +82,19 @@ interface Run {
   retry?: number; probe?: boolean; nextTry?: number;
   shown?: number; crash?: string;
   drops?: string[];    // refs dropped in this run
+  switched?: string;   // which backup key took over, and why
   base?: { scored: number; picked: number; usd: number }; // earlier runs on the same day
 }
 /** One row of the run log. */
 export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
+/** An AI key. Keys are used in order, and a later one only when the ones before it fail. */
+export interface KeyRec { id: string; p: string; key: string; at: number; ok?: number; bad?: string; badAt?: number; cmp?: [number, number] }
+export interface KeyView { id: string; p: string; label: string; mask: string; model: string; ok?: number; bad?: string; problem: string; cmp?: [number, number] }
+/** The six tests of every part, run once before the first full run and whenever the user asks. */
+export const CHECKS = ['key', 'alerts', 'pages', 'tracker', 'email', 'timer'] as const;
+export type CheckId = typeof CHECKS[number];
+export interface Check { at: number; rows: Partial<Record<CheckId, { ok: boolean; text: string; at: number }>>; done?: number; sample?: string }
+const CHECK_NAMES: Record<CheckId, string> = { key: 'AI key', alerts: 'LinkedIn alerts', pages: 'Company job pages', tracker: 'Tracker', email: 'Email to you', timer: 'Scheduler' };
 export interface Report { state: 'Live' | 'Stopped' | 'Not live'; now: string; next: string; last: string; problem: string; running: boolean; log: LogRow[] }
 
 const MIN = 60e3, DAY = 864e5;
@@ -83,13 +107,22 @@ const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filte
 const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if (d.indexOf(r.ref) < 0) d.push(r.ref); };
 /** Results in the Manual review tab. Rows that start with CHECK or NOTED are looked at again. */
 const CHECK = 'Please check: ', NOTED = 'Noted: ', WAITING = 'Waiting to be scored', MIN_TEXT = 300;
-const MAX_REVIEW = 25, MAX_DROPPED = 25;
+const MAX_REVIEW = 25, MAX_DROPPED = 25, MAX_CLOSE = 3, CLOSE_BY = 10;
+const CLOSE = 'Close call: ';
+/** Why a job was dropped before scoring, in the words of the email. */
+const PLAIN: Record<string, string> = { location: 'in the wrong place', seniority: 'at the wrong level', pay: 'paying too little', 'excluded company': 'at a company you exclude', 'excluded keyword': 'about a topic you exclude',
+  'no visa sponsorship': 'without visa sponsorship', 'language in the title': 'needing another language', 'several flexible misses': 'missing several of your preferences', closed: 'already closed' };
 const age = (r: Rec, now: number) => now - (r.redo || r.seen);
 const FIX: Record<string, string> = {
-  auth: 'The model API rejected the key. Create a new key and save it on the settings page.',
+  auth: 'The model API rejected the key. Create a new key and save it on the Job kit page.',
   credit: 'The model API account is out of credit or hit its spending limit. Add credit or raise the limit in the provider console. You do not need a new key.',
   fatal: 'The model API refused the request. The pinned model may have changed; check for a kit update.',
   outage: 'The model API failed on three attempts in a row.',
+};
+const LABEL = (p: string) => PROVIDERS[p]?.label || p;
+const KEY_FIX: Record<string, string> = {
+  auth: 'This key was rejected. Create a new key and add it here.', credit: 'The key is right, but the account has no credit or reached its own limit. Add credit, then check again. You do not need a new key.',
+  fatal: 'The AI company refused the request. Check for a kit update.', outage: 'It is not answering. The kit checks again by itself.', unchecked: 'Saved, but not checked yet, because it did not answer. The kit checks again by itself.', cap: 'Saved, but not checked yet, because your spending limit is reached.',
 };
 
 const PAUSED: Record<string, string> = { auth: 'API key rejected', credit: 'out of API credit', fatal: 'model request refused', outage: 'model API not responding' };
@@ -129,31 +162,331 @@ export class Kit {
   /** Two-way sync with the Settings tab. Returns the error for invalid edits, or ''. */
   syncSettings(): string {
     const tab = this.env.settingsTab;
-    if (!tab || !this.rules().v) return '';
+    if (!tab || this.syncing) return '';
     return this.env.mutex(() => {
       const st = this.env.get<TabState>('tabState');
       this.syncing = true;
       try {
+        const list = this.switches(), sw: Record<string, string> = {};
+        for (const x of list) sw[x.key] = x.value();
         const t = tab(), next = syncTab(t, st, this.rules(), (p) => this.setRules(p), { settings: this.settings() }, (p) => {
           const s = parseSettings(p, this.settings()); this.env.set('settings', s); return s;
-        });
-        if (next !== st) this.env.set('tabState', next);
-        const want = trackSwitch(t, this.tracking());
-        if (want === null) return next.error || 'Track applications from email: use yes or no';
-        if (want !== this.tracking()) this.setTracking(want);
-        return next.error || '';
+        }, sw);
+        const done = applySwitches(t, next, list), out: TabState = { ...next, sw: done.sw, swError: done.error || undefined };
+        if (!next.error && done.error) showInfo(t, { _status: `Not applied. ${done.error}.` });
+        else if (!next.error && st?.swError) showInfo(t, { _status: this.rules().v ? `Up to date (version ${next.v})` : 'Waiting for your answers. Fill in Job titles to start' });
+        if (JSON.stringify(out) !== JSON.stringify(st)) this.env.set('tabState', out);
+        return next.error || done.error;
       } catch (e) { return 'Settings tab unavailable: ' + clean((e as Error).message, 150); }
       finally { this.syncing = false; }
     });
   }
-  /** Records run state and the last scheduled check-in on the Settings tab. */
+  private switches(): Switch[] {
+    const onOff = (b: boolean) => (b ? 'yes' : 'no'), host = this.env.control, s = () => this.settings();
+    const need = () => { if (!host) throw new Error('only the Job kit page can change this'); return host; };
+    const built = () => { const t = s().tracker, h = host?.builtin(false); return !t || (!!h && h.sheetId === t.sheetId && h.tab === t.tab); };
+    const remap = (given: Partial<TrackerMap>) => { need().trackerMap(given); this.checkTracker(); };
+    const all: Record<string, Omit<Switch, 'key'>> = {
+      // A key typed into the sheet is wiped, not used, and the user is told to replace it.
+      _key: { value: () => this.keyLine(), set: (v) => { if (/^\S{20,}$/.test(v)) this.env.set('leak', this.env.now()); } },
+      _trackerLink: { value: () => (built() ? '' : `https://docs.google.com/spreadsheets/d/${s().tracker!.sheetId}/edit`), set: (v) => { need().trackerLink(v); this.checkTracker(); } },
+      _trackerCols: { value: () => (s().tracker ? showColumns(s().tracker!) : ''), set: (v) => { if (v && s().tracker) remap({ columns: readColumns(v) }); } },
+      _trackerStatus: { value: () => (s().tracker ? showStatuses(s().tracker!) : ''), set: (v) => {
+        if (!s().tracker) return;
+        const given = readStatuses(v), all: Record<string, string> = {};
+        for (const k of STATUSES) all[k] = given[k] || k;
+        remap({ statuses: all });
+      } },
+      _trackerCopy: { value: () => this.env.get<string>('copied') || '', set: (v) => { if (v) this.env.set('copied', need().trackerCopy(v)); } },
+      _tracker: { value: () => onOff(s().shadow === false), set: (v) => { const on = yes(v); if (on !== (s().shadow === false)) { need().writes(on); if (on) this.checkTracker(); } } },
+      _track: { value: () => onOff(this.tracking()), set: (v) => { const on = yes(v); if (on !== this.tracking()) this.setTracking(on); } },
+    };
+    return SWITCH_ROWS.map(([key]) => ({ key, ...all[key] }));
+  }
+  /** What the user still has to do, in one line. An AI chat reads this from the Settings tab. */
+  nextStep(): string {
+    const page = this.env.control?.page || 'Open the Job kit page', st = this.env.get<TabState>('tabState'), keys = this.keys(), leak = this.env.get<number>('leak'), c = this.env.get<Check>('check');
+    if (leak && !keys.some((k) => k.at > leak)) return `An AI key was typed into this sheet and removed. It can still be read in the version history, so delete that key and create a new one. Then: ${page} and paste the new key`;
+    if (!this.rules().v) return 'Fill in Job titles' + (keys.length ? '' : `. Then: ${page} and paste your AI key`);
+    if (!keys.length) return `${page} and paste your AI key. Never put the key in this sheet or in a chat`;
+    if (st?.error || st?.swError) return 'Fix the setting named in Status';
+    if (this.stopped()) return `Nothing runs, because daily runs are off. To turn them on: ${page}`;
+    if (!this.env.get('live')) return this.keyProblem() || (c && !c.done ? 'Nothing. The first check is running' : c ? 'See First check for what to fix' : `${page} to start the first check`);
+    return this.report().problem || 'Nothing. Daily runs are on';
+  }
+
+  // ---- AI keys ----
+  keys(): KeyRec[] {
+    const old = this.env.get<string>('apiKey');
+    return this.env.get<KeyRec[]>('keys') || (old ? [{ id: 'k1', p: 'grok', key: old, at: this.env.get<number>('keyAt') || 0 }] : []);
+  }
+  private saveKeys(l: KeyRec[]) { this.env.set('keys', l); if (this.env.get('apiKey')) this.env.set('apiKey', null); }
+  private mark(id: string, patch: Partial<KeyRec>) { this.env.mutex(() => this.saveKeys(this.keys().map((k) => (k.id === id ? { ...k, ...patch } : k)))); }
+  /** The AI behind a key. */
+  private ai(k: KeyRec): Provider {
+    const s = this.settings();
+    if (k.p !== 'grok') return PROVIDERS[k.p];
+    return s.model && s.model !== this.env.provider.model ? grokModel(s.model, s.reasoningEffort) : this.env.provider;
+  }
+  /** The first key that works. When none does, the first one, so a retry starts there. */
+  private current(): KeyRec | undefined { const l = this.keys(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
+  keyViews(): KeyView[] { return this.keys().map((k) => ({ id: k.id, p: k.p, label: LABEL(k.p), mask: maskKey(k.key), model: this.ai(k).model, ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', cmp: k.cmp })); }
+  keyProblem(): string { const l = this.keys(), k = l[0]; return k?.bad && k.bad !== 'unchecked' && !l.some((x) => !x.bad) ? `${LABEL(k.p)}: ${KEY_FIX[k.bad] || KEY_FIX.fatal}` : ''; }
+  private keyLine() { return this.keyViews().map((k, i) => `${i ? 'Backup: ' : ''}${k.label} ${k.mask} ${k.problem ? '- ' + k.problem : k.ok ? `works. Last used or checked ${this.clock(k.ok)}` : 'saved'}`).join('. ') || 'Missing'; }
+  /** Scores one made-up job with a key. Returns '' when it works, else a short code. */
+  private tryKey(k: KeyRec): string {
+    const p = this.ai(k), q = buildPrompt(SAMPLE_JOB, SAMPLE_RULES), cost = maxCost(p, q);
+    const cap = this.env.mutex(() => { const l = this.ledger(), was = l.tripped; l.tripped = ''; const c = reserve(l, this.caps(), cost, 0, false); l.tripped = was; if (!c) this.env.set('ledger', l); return c; });
+    if (cap) return 'cap';
+    const res = this.env.http([p.request(k.key, q.system, q.user)])[0] || { status: 0, body: '' };
+    let bad = res.status === 200 ? '' : p.classify(res), actual = res.status >= 400 && res.status < 500 ? 0 : cost;
+    if (!bad) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; parseScore(u.text); } catch { bad = 'retry'; }
+    this.env.mutex(() => { const l = this.ledger(); settle(l, cost, actual); this.env.set('ledger', l); });
+    return bad === 'retry' ? 'unchecked' : bad;
+  }
+  /** Checks a saved key and records the result. */
+  checkKey(id: string): KeyView {
+    const k = this.keys().find((x) => x.id === id);
+    if (!k) throw new Error('That key is no longer saved. Reload the page');
+    const bad = this.tryKey(k), now = this.env.now();
+    if (bad === 'cap') throw new Error('Your spending limit is reached, so the key cannot be checked now');
+    this.mark(id, bad ? { bad, badAt: now } : { bad: undefined, badAt: undefined, ok: now });
+    if (!bad) { this.clearTrip(); this.retrySoon(); }
+    return this.keyViews().find((x) => x.id === id)!;
+  }
+  private clearTrip() { this.env.mutex(() => { const l = this.ledger(); if (l.tripped || l.fails) { l.tripped = ''; l.fails = 0; this.env.set('ledger', l); } }); }
+  /** Saves a key only after it has scored a sample job. A right key without credit is kept, because it needs no replacing. */
+  addKey(p: string, key: string, replace = ''): KeyView {
+    if (!PROVIDERS[p]) throw new Error('Choose the company the key is from');
+    const k = key.trim(), looks = Object.keys(PROVIDERS).find((x) => PROVIDERS[x].keyLike.test(k));
+    if (!/^[\x21-\x7e]{20,300}$/.test(k)) throw new Error('That does not look like an AI key. Copy the whole key and paste it again');
+    if (looks && looks !== p) throw new Error(`This looks like a key from ${LABEL(looks)}, not ${LABEL(p)}. Choose ${LABEL(looks)} and paste it again`);
+    const list = this.keys();
+    if (list.some((x) => x.key === k && x.id !== replace)) throw new Error('This key is already saved');
+    if (!replace && list.length >= 4) throw new Error('You can save up to 4 keys. Remove one first');
+    const rec: KeyRec = { id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
+    const bad = this.tryKey(rec);
+    if (bad === 'auth' || bad === 'fatal') throw new Error(bad === 'auth' ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${PROVIDERS[p].model}`);
+    if (bad) { rec.bad = bad; rec.badAt = rec.at; } else rec.ok = rec.at;
+    this.env.mutex(() => { const l = this.keys(); this.saveKeys(l.some((x) => x.id === rec.id) ? l.map((x) => (x.id === rec.id ? rec : x)) : l.concat(rec)); });
+    if (!bad) { this.clearTrip(); this.retrySoon(); }
+    return this.keyViews().find((x) => x.id === rec.id)!;
+  }
+  removeKey(id: string) { this.env.mutex(() => this.saveKeys(this.keys().filter((k) => k.id !== id))); }
+  /** Moves a key to the top, so it becomes the main one. */
+  firstKey(id: string) { this.env.mutex(() => { const l = this.keys(); this.saveKeys(l.filter((k) => k.id === id).concat(l.filter((k) => k.id !== id))); }); }
+  /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
+  private dailyKeys() {
+    const l = this.keys();
+    if (l.length > 1) for (const [i, k] of l.entries()) if (k.bad || (i && this.env.now() - (k.ok || 0) > 20 * 60 * MIN)) try { this.checkKey(k.id); } catch { /* spending limit */ }
+  }
+  /** A key that never answered is tried again every hour. */
+  private recheckKeys() { for (const k of this.keys()) if (k.bad === 'unchecked' && this.env.now() - (k.badAt || 0) >= 60 * MIN) try { this.checkKey(k.id); } catch { /* spending limit */ } }
+  /** Records a failure and returns the key that takes over, or null when none is left. */
+  private switchKey(run: Run, l: Ledger, k: KeyRec, jobs: Rec[]): KeyRec | null {
+    if (!k.bad) this.mark(k.id, { bad: l.tripped, badAt: this.env.now() });
+    const next = this.keys().find((x) => !x.bad && x.id !== k.id);
+    if (!next) return null;
+    const why = PAUSED[l.tripped] || 'not working';
+    l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
+    for (const r of jobs) if (r.parked === run.day && r.state === 'queued') { delete r.parked; r.dirty = true; }
+    run.switched = `${LABEL(k.p)}: ${why}. ${LABEL(next.p)} took over at ${this.clock(this.env.now()).slice(11)}.`;
+    return next;
+  }
+
+  /** Tells who decided about a job, with which model and when. For the Jobs tab. */
+  reviewer(): (r: Rec) => [string, string, string] {
+    const dec = this.decisions(), zone = this.settings().timeZone, two = (n: number) => (n < 10 ? '0' : '') + n;
+    const at = (ms?: number) => { if (!ms) return ''; const t = this.env.local(ms, zone); return `${t.day} ${two(t.hour)}:${two(t.min || 0)}`; };
+    return (r) => {
+      const d = dec[r.ref];
+      if (d && d.action !== 'later') return ['You', '', at(d.at)];
+      if (r.score !== undefined) { const model = r.model || (r.ver || '').split('/')[2] || ''; return [(r.by ? LABEL(r.by) : /^grok/.test(model) ? 'Grok' : /^claude/.test(model) ? 'Claude' : 'AI') + (r.backup ? ' (backup)' : ''), model, at(r.doneAt)]; }
+      return r.state === 'queued' ? ['', '', ''] : r.state === 'review' ? ['Waiting for you', '', ''] : ['Kit rule, no AI', '', at(r.seen)];
+    };
+  }
+  reviewCount(): number { const dec = this.decisions(); return this.env.loadJobs().filter((r) => r.state === 'review' && !dec[r.ref]).length; }
+  /** Saves the block of settings an AI chat printed, through the Settings tab so every route takes the same path. */
+  paste(text: string): string {
+    const v = parsePaste(text), keys = Object.keys(v), tab = this.env.settingsTab;
+    if (!keys.length) throw new Error('No settings found. Paste the whole block, with lines like "Job titles: product manager"');
+    if (!tab) throw new Error('No Settings tab');
+    this.env.mutex(() => {
+      this.syncSettings();
+      const undo = putCells(tab(), v), bad = this.syncSettings();
+      if (bad) { undo(); this.syncSettings(); throw new Error(bad); }
+      this.checkIn();
+    });
+    return `Saved ${keys.length} setting(s): ${keys.map(nameOf).join(', ')}`;
+  }
+
+  // ---- tracker health ----
+  /** Checks that the tracker can be edited, and keeps the result for the sheet, the page and the email. */
+  checkTracker(): string {
+    const c = this.env.control, s = this.settings();
+    if (!c || !s.tracker) return '';
+    let bad = '';
+    try { bad = c.trackerCheck(); } catch (e) { bad = clean((e as Error).message, 200); }
+    this.env.set('trackerState', { at: this.env.now(), bad });
+    return bad;
+  }
+  trackerLine(): string {
+    const st = this.env.get<{ at: number; bad: string }>('trackerState'), s = this.settings();
+    if (!s.tracker || s.shadow !== false) return 'Off. Set Add matches to my tracker to yes';
+    return !st ? 'Not checked yet' : st.bad ? `Cannot edit: ${st.bad}. New matches go to the Applications tab in this file until it works` : `Can edit. Checked ${this.clock(st.at)}`;
+  }
+  /** Writes to the user's tracker, or to the built-in one when theirs cannot be written. */
+  private write<T>(fn: (t: Tracker) => T, failed?: (why: string) => void): T {
+    const s = this.settings();
+    try { return fn(this.tracker(s)!); } catch (e) {
+      const b = this.env.control?.builtin(true), why = clean((e as Error).message, 150);
+      if (!b || (b.sheetId === s.tracker!.sheetId && b.tab === s.tracker!.tab)) throw e;
+      this.env.set('trackerState', { at: this.env.now(), bad: why }); this.env.set('fallback', true);
+      failed?.(why);
+      return fn(new Tracker(this.env.grid(b.sheetId, b.tab), b, false));
+    }
+  }
+
+  // ---- first check ----
+  startCheck(): Check { const c: Check = { at: this.env.now(), rows: {} }; this.env.set('check', c); return c; }
+  /** Runs one test. The scheduler test can only pass when the timer itself calls. */
+  checkStep(id: CheckId): Check {
+    const c = this.env.get<Check>('check') || this.startCheck(), now = this.env.now();
+    if (c.rows[id]) return c; // the page and the timer can both be working on it
+    let ok = true, text = '';
+    try { [ok, text] = this.test(id, c); } catch (e) {
+      const m = clean((e as Error).message, 250);
+      if (/in progress/.test(m)) throw e; // tried again at the next timer call
+      ok = false; text = m;
+    }
+    const cur = this.env.get<Check>('check') || c;
+    cur.rows[id] = { ok, text, at: now }; if (c.sample) cur.sample = c.sample;
+    this.env.set('check', cur);
+    return cur;
+  }
+  private test(id: CheckId, c: Check): [boolean, string] {
+    const s = this.settings(), now = this.env.now();
+    if (id === 'key') {
+      const l = this.keys();
+      if (!l.length) return [false, 'No AI key yet. Add one on the Job kit page'];
+      const seen = l.map((k) => (k.ok && !k.bad && now - k.ok < 10 * MIN ? this.keyViews().find((x) => x.id === k.id)! : this.checkKey(k.id))), good = seen.filter((k) => !k.problem), bad = seen.filter((k) => k.problem);
+      return [good.length > 0, [good.length ? `${good.map((k) => k.label).join(' and ')} scored a sample job` : '', ...bad.map((k) => `${k.label}: ${k.problem}`)].filter(Boolean).join('. ')];
+    }
+    if (id === 'alerts') {
+      const all = this.env.mail(gmailQuery(s.forwarders, now - 14 * DAY), s.includeTrash).filter((e) => isAlert(e, s.forwarders)).sort((a, b) => (b.at || 0) - (a.at || 0)), e = all[0];
+      if (!e) return [false, `No LinkedIn job alert in this Gmail in the last 14 days. Turn on daily email alerts at https://www.linkedin.com/jobs/jam/, or forward them here. The kit still checks company job pages`];
+      if (e.at) this.env.set('lastAlert', e.at);
+      const n = parseLinkedIn(e, s.forwarders).length;
+      return [n > 0, n ? `Read the latest alert${e.at ? ` (${this.clock(e.at)})` : ''} and found ${n} job${n === 1 ? '' : 's'} in it` : 'The latest alert could not be read'];
+    }
+    if (id === 'pages') {
+      const boards = this.newRun().boards.slice(0, 20), bad: string[] = [];
+      this.env.http(boards.map((b) => ({ url: feedUrl(b) }))).forEach((r, i) => { if (r.status !== 200) bad.push(boards[i].company); });
+      return [!boards.length || bad.length * 2 <= boards.length, boards.length ? `${boards.length - bad.length} of ${boards.length} pages answered${bad.length ? `. Not answering: ${bad.slice(0, 5).join(', ')}` : ''}` : 'No company pages are on your list'];
+    }
+    if (id === 'tracker') {
+      if (!s.tracker || s.shadow !== false) return [true, 'Off, by your settings. Matches are only emailed'];
+      const bad = this.checkTracker();
+      return [!bad, bad ? `${bad}. New matches go to the Applications tab in this file until it works` : 'Can edit, and the needed columns are there'];
+    }
+    if (id === 'email') {
+      let b: Briefing | undefined, why = '';
+      try { b = this.preview(); } catch (e) { why = clean((e as Error).message, 150); if (/in progress/.test(why)) throw e; }
+      const n = b ? [b.picked.length && `${b.picked.length} match${b.picked.length === 1 ? '' : 'es'}`, b.review?.length && `${b.review.length} for manual review`, b.rejected?.length && `${b.rejected.length} dropped`].filter(Boolean).join(', ') : '';
+      this.env.send(renderMail('Job kit test: your email works', [n ? `This is a test with a few real jobs: ${n}. They are not saved, and can appear again in your daily email.` : 'This is a test. ' + (why || 'No new jobs were found for it, which is fine.')], b && { ...b, notes: undefined }));
+      c.sample = n || why || 'No new jobs found for the sample';
+      return [true, `Sent a test to ${this.env.control?.owner || 'you'}`];
+    }
+    return [true, 'The timer started a run by itself'];
+  }
+  /** Finishes a check from the timer, then starts daily runs the first time. Returns true when it did slow work. */
+  private finishCheck(): boolean {
+    const c = this.env.get<Check>('check');
+    if (!c || c.done || !this.rules().v || !this.keys().length) return false;
+    const left = CHECKS.filter((id) => id !== 'timer' && !c.rows[id]);
+    for (const id of left) try { this.checkStep(id); } catch { return true; }
+    const now = this.checkStep('timer');
+    now.done = this.env.now(); this.env.set('check', now);
+    // Only the key and the email must work. Anything else is reported, and the kit runs without it.
+    if (!this.env.get('live') && !this.env.get('liveAt') && !this.stopped() && now.rows.key?.ok && now.rows.email?.ok) { this.env.control?.daily(true); this.env.set('askRun', true); }
+    return left.length > 0;
+  }
+  /** A new key after a failed first check starts the check again. */
+  recheck() { const c = this.env.get<Check>('check'); if (!this.env.get('liveAt') && this.rules().v && this.keys().length && (!c || c.done)) this.startCheck(); }
+  checkLine(): string {
+    const c = this.env.get<Check>('check');
+    if (!c) return 'Not run yet';
+    const r = CHECKS.map((id) => ({ id, row: c.rows[id] })), bad = r.filter((x) => x.row && !x.row.ok), wait = r.filter((x) => !x.row);
+    return `${r.filter((x) => x.row?.ok).length} of ${CHECKS.length} passed (${this.clock(c.at)})${bad.length ? `. To fix: ${bad.map((x) => `${CHECK_NAMES[x.id]}: ${x.row!.text}`).join('; ')}` : ''}${wait.length ? `. Still to run: ${wait.map((x) => CHECK_NAMES[x.id]).join(', ')}` : ''}${c.sample ? `. Sample: ${c.sample}` : ''}`;
+  }
+  checkView() { const c = this.env.get<Check>('check'); return c && { at: c.at, done: c.done, sample: c.sample, rows: CHECKS.map((id) => ({ id, name: CHECK_NAMES[id], ...(c.rows[id] || {}) })) }; }
+  gmailLine(): string { const at = this.env.get<number>('lastAlert'); return `${this.env.control?.owner || 'This account'}. Last LinkedIn alert: ${at ? this.clock(at) : 'none seen yet'}`; }
+
+  // ---- learning ----
+  private signals(): Signal[] { return this.env.get<Signal[]>('signals') || []; }
+  /** Remembers what the user said about a job, and what the kit had thought of it. */
+  private signal(r: Rec, want: boolean, why = '') {
+    const old = this.signals(), was = old.find((s) => s.ref === r.ref);
+    if (was && was.want === want && (!why || was.why === why)) return;
+    const s: Signal = { ref: r.ref, at: this.env.now(), want, why: clip(why, 200), title: r.job.title, company: r.job.company, place: r.job.location, kit: was ? was.kit : r.score === undefined ? null : !!r.tier, score: r.score };
+    this.env.mutex(() => this.env.set('signals', old.filter((x) => x.ref !== r.ref).concat(s).slice(-300)));
+  }
+  /** Reads what the user did with matches in the tracker: moved forward, or marked Skipped. */
+  private trackerSignals(jobs: Rec[]) {
+    const s = this.settings();
+    if (!s.tracker || s.shadow !== false) return;
+    let rows: Row[];
+    try { rows = this.tracker(s, true)!.rows(); } catch { return; }
+    const is = (v: string, ...keys: string[]) => keys.some((k) => norm(v) === norm(s.tracker!.statuses[k] || k)), known = this.signals();
+    const moved = rows.filter((r) => is(r.status, 'Applied', 'Interviewing', 'Offer', 'Skipped'));
+    if (moved.length) for (const r of jobs) {
+      if (!r.shown || known.some((x) => x.ref === r.ref)) continue;
+      const row = moved.find((x) => inTracker(r.job, x));
+      if (row) this.signal(r, !is(row.status, 'Skipped'));
+    }
+  }
+  ideas(): Idea[] { return this.env.get<Idea[]>('ideas') || []; }
+  /** The weekly lesson: small score changes apply by themselves, anything that hides jobs waits for a yes. */
+  private learn() {
+    const now = this.env.now(), last = this.env.get<number>('lessonAt') || 0, all = this.signals();
+    if (now - last < 7 * DAY - 60 * MIN || !all.some((s) => s.at > last)) return;
+    this.env.set('lessonAt', now);
+    const ideas = this.ideas(), fresh = lesson(all, this.rules().rules, ideas, now);
+    for (const i of fresh) if (i.state === 'on') try { this.setRules(change(i, this.rules().rules, true)); } catch { i.state = 'ask'; delete i.self; }
+    if (fresh.length) this.env.set('ideas', ideas.concat(fresh).slice(-60));
+  }
+  /** Applies answers in the Learning tab and refreshes it. */
+  private lessons() {
+    if (!this.env.learnTab) return;
+    try {
+      const t = this.env.learnTab(), rows = t.read(), ideas = this.ideas();
+      let moved = false;
+      for (const c of rows.slice(2)) {
+        const i = ideas.find((x) => x.id === c[5]), a = String(c[3] || '').trim();
+        if (!i || !a) continue;
+        const on = /^yes/i.test(a) ? true : /^(no|undo)/i.test(a) ? false : null;
+        moved = true; delete i.note;
+        if (on === null) { i.note = 'Please choose Yes, do it, No or Undo'; continue; }
+        try {
+          if (on !== (i.state === 'on')) this.setRules(change(i, this.rules().rules, on));
+          i.state = on ? 'on' : i.state === 'on' ? 'undone' : i.state === 'undone' ? 'undone' : 'no';
+        } catch (e) { i.note = clean((e as Error).message, 150); }
+      }
+      if (moved) this.env.set('ideas', ideas);
+      const next = learnRows(ideas, agreement(this.signals(), (at) => this.env.local(at, this.settings().timeZone).day, this.env.now()));
+      if (moved || JSON.stringify(next.map((r) => r.map(String))) !== JSON.stringify(rows.map((r) => r.map(String)))) t.write(next);
+    } catch { /* the tab catches up at the next check */ }
+  }
+
+  /** Records run state, the next step and the last scheduled check-in on the Settings tab. */
   checkIn(tick = false) {
     const tab = this.env.settingsTab;
-    if (!tab || !this.rules().v) return;
+    if (!tab) return;
     try {
       if (tick) this.env.set('checkIn', this.env.now());
       const at = this.env.get<number>('checkIn'), r = this.report();
-      showRun(tab(), `${r.state}. Last check-in: ${at ? `${this.clock(at)} ${this.settings().timeZone}` : 'never'}. Next run: ${r.next}${r.problem ? ` Needs attention: ${r.problem}` : ''}`);
+      showInfo(tab(), { _run: `${r.state}. Last check-in: ${at ? `${this.clock(at)} ${this.settings().timeZone}` : 'never'}. Next run: ${r.next}${r.problem ? ` Needs attention: ${r.problem}` : ''}`, _next: this.nextStep(), _gmail: this.gmailLine(), _check: this.checkLine(), _trackerCheck: this.trackerLine() });
+      if (!this.rules().v) return;
       this.env.runLog?.([['Now', r.now], ['Next run', r.next], ['Last run', r.last], ['Needs attention', r.problem || 'Nothing'], [],
         ['Started', 'Type', 'Result', 'Matching titles', 'New jobs', 'Scored', 'Shown to you', 'Waiting', 'Cost (USD)', 'Finished', 'Problem'],
         ...r.log.map((l) => [l.start, l.kind, l.result, String(l.found), String(l.fresh), String(l.scored), String(l.shown), String(l.waiting), l.usd.toFixed(3), l.end, l.problem])]);
@@ -167,8 +500,8 @@ export class Kit {
   }
   /** When the next scheduled run starts, in words. */
   nextRun(): string {
-    if (this.stopped()) return 'none while the kit is stopped. Press Resume on the settings page.';
-    if (!this.env.get('live')) return 'none until you press Go live on the settings page.';
+    if (this.stopped()) return 'none while daily runs are off.';
+    if (!this.env.get('live')) return 'none until daily runs are on.';
     const run = this.env.get<Run>('run'), { day, hour } = this.today(), s = this.settings();
     const at = (d: string) => `${d} ${s.hour < 10 ? '0' : ''}${s.hour}:00 ${s.timeZone}`;
     if (run && run.day === day && isDaily(run)) return `tomorrow, ${at(this.env.local(this.env.now() + DAY, s.timeZone).day)}.`;
@@ -198,7 +531,7 @@ export class Kit {
     const s = run.stats, done = run.phase === 'done', problem = this.problem(run);
     const result = run.crash ? (done ? 'Failed' : 'Error, will retry') : !done ? 'Running' : run.modelError ? `Scoring paused: ${PAUSED[run.modelError] || 'model error'}` : run.cap ? 'Stopped at cap' : run.errors.length ? 'Finished with problems' : 'Finished';
     const row: LogRow = { id: run.started, day: run.day, kind: run.rescore ? 'Rescore' : run.manual ? 'Run now' : 'Daily run', start: this.clock(run.started), end: done ? this.clock(run.doneAt || this.env.now()) : '', result,
-      found: s.found, fresh: s.fresh, scored: s.scored, shown: run.shown || 0, waiting: s.queued, usd: s.usd, problem: clean(problem, 400) };
+      found: s.found, fresh: s.fresh, scored: s.scored, shown: run.shown || 0, waiting: s.queued, usd: s.usd, problem: clean([problem, run.switched].filter(Boolean).join(' '), 400) };
     const rest = (this.env.get<LogRow[]>('log') || []).filter((l) => l.id !== run.started);
     this.env.set('log', [row, ...rest].sort((a, b) => b.id - a.id).slice(0, 30));
   }
@@ -222,7 +555,8 @@ export class Kit {
   today() { return this.env.local(this.env.now(), this.settings().timeZone); }
   caps(): Caps {
     const first = this.env.get<number>('liveAt');
-    return this.env.get<Caps>('caps') || (first && this.env.now() - first > 14 * DAY ? CAPS_LATER : CAPS_EARLY);
+    const c = this.env.get<Caps>('caps') || (first && this.env.now() - first > 14 * DAY ? CAPS_LATER : CAPS_EARLY), limit = this.env.get<number>('limit');
+    return limit === null ? c : { ...c, usdPerMonth: limit, usdPerDay: Math.min(c.usdPerDay, limit) };
   }
   ledger(): Ledger { return rollLedger(this.env.get<Ledger>('ledger'), this.today().day); }
   stopped() { return !!this.env.get('killed'); }
@@ -337,16 +671,25 @@ export class Kit {
 
   /** Called by the 15-minute trigger. */
   tick(): string {
-    if (this.stopped() || !this.env.get('live')) return 'off';
+    const off = () => this.stopped() || !this.env.get('live');
+    // While runs are off, the timer only reads the Settings tab, so an edit there can turn them on.
+    if (off()) { this.syncSettings(); this.recheck(); const ran = this.stopped() ? false : this.finishCheck(); this.checkIn(true); if (off()) return 'off'; if (ran) return 'checked'; }
+    else if (this.finishCheck()) { this.checkIn(true); return 'checked'; }
     this.checkIn(true);
     try { return this.step(); } finally { this.checkIn(); }
   }
   private step(): string {
     const run = this.env.get<Run>('run'), { day, hour } = this.today();
     if (active(run, day)) return this.guarded(day);
+    this.recheckKeys();
     const asked = this.sheetRescore();
     if (asked) return asked;
+    if (this.env.get('askRun')) {
+      this.env.set('askRun', null);
+      return this.guarded(day, run && run.day === day && run.modelError && run.stats.queued ? 'retry' : 'manual');
+    }
     const pasted = this.leased(() => this.answers());
+    this.lessons();
     if (pasted === true && run && run.day === day && !run.modelError && !run.cap) return this.guarded(day, 'answer');
     // A rescore or manual run earlier in the day must not use up the scheduled run.
     if (hour >= this.settings().hour && !(run && run.day === day && isDaily(run))) return this.guarded(day, 'daily');
@@ -354,7 +697,7 @@ export class Kit {
     if (run.nextTry && this.env.now() >= run.nextTry) return this.guarded(day, 'retry');
     return this.watchdog(run);
   }
-  private guarded(day: string, how?: 'daily' | 'retry' | 'answer') {
+  private guarded(day: string, how?: 'daily' | 'retry' | 'answer' | 'manual') {
     return String(this.leased(() => {
       try { return this.advance(how); } catch (e) {
         const r = this.env.get<Run>('run');
@@ -398,14 +741,15 @@ export class Kit {
     let run = this.env.get<Run>('run');
     const fresh = !run || run.day !== day || how === 'manual' || (how === 'daily' && !isDaily(run));
     if (fresh) {
-      this.answers();
+      this.answers(); this.dailyKeys();
       run = this.newRun();
       if (how === 'manual') run.manual = true;
       // A manual run counts as the scheduled one only once the scheduled hour has come.
       if (how !== 'manual' || this.today().hour >= s.hour) run.daily = true;
       this.env.set('run', run);
     } else if (how === 'retry') {
-      const l = this.ledger(); l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
+      this.clearTrip();
+      if (this.keys().some((k) => k.bad)) this.saveKeys(this.keys().map((k) => ({ ...k, bad: undefined, badAt: undefined })));
       Object.assign(run!, { phase: 'score', retry: (run!.retry || 0) + 1, probe: true, modelError: undefined, cap: undefined, nextTry: undefined, doneAt: undefined });
       this.env.set('run', run);
     } else if (how === 'answer') {
@@ -482,6 +826,7 @@ export class Kit {
             if (!isAlert(e, s.forwarders)) continue;
             const found = parseLinkedIn(e, s.forwarders);
             run.stats.alerts++;
+            if (!run.preview && e.at && e.at > (this.env.get<number>('lastAlert') || 0)) this.env.set('lastAlert', e.at);
             if (!found.length && /jobs\/view/i.test(e.text + e.html)) bad++;
             ingest(found.filter((j) => titleMatches(j.title, rules) || (count(run, 'title'), false)));
           }
@@ -527,10 +872,11 @@ export class Kit {
   }
 
   private tracked(run: Run, s: Settings) {
-    try { return this.tracker(s, true)?.jobs() || []; } catch (e) {
+    const spare = () => { try { const b = this.env.get('fallback') ? this.env.control?.builtin(false) : null; return b ? new Tracker(this.env.grid(b.sheetId, b.tab), b, true).jobs() : []; } catch { return []; } };
+    try { return (this.tracker(s, true)?.jobs() || []).concat(spare()); } catch (e) {
       const m = 'Tracker unreadable: ' + clean((e as Error).message, 150);
       if (run.errors.indexOf(m) < 0) run.errors.push(m);
-      return [];
+      return spare();
     }
   }
   private dropTracked(run: Run, s: Settings, list: Rec[]) {
@@ -587,8 +933,9 @@ export class Kit {
 
   /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
   private find(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean): boolean {
-    const p = this.env.provider, key = this.env.get<string>('apiKey'), caps = this.caps(), now = this.env.now(), dec = this.decisions();
-    if (!p.find || !key) return true;
+    const k = this.keys().find((x) => x.p === 'grok' && (!x.bad || x.bad === 'unchecked')) || this.current(), p = k && this.ai(k), caps = this.caps(), now = this.env.now(), dec = this.decisions();
+    if (!p?.find || !k) return true;
+    const key = k.key;
     // Jobs never searched go first, oldest first. Jobs still waiting for a manual answer get one more try on a later day.
     const leads = jobs.filter((r) => !r.job.verified && !r.job.description && r.findDay !== run.day && r.parked !== run.day && (r.state === 'queued' || (r.state === 'review' && !run.preview && !dec[r.ref] && (r.finds || 0) < 2)))
       .sort((a, b) => (a.finds || 0) - (b.finds || 0) || Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
@@ -623,7 +970,7 @@ export class Kit {
         for (const url of urls) got.push({ r, url });
       });
       if (ok) run.probe = false;
-      if (trip) record(l, false, trip);
+      if (trip) { record(l, false, trip); this.mark(k.id, { bad: trip, badAt: now }); }
       this.env.set('ledger', l);
       if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
         const { r, url } = got[i];
@@ -666,13 +1013,14 @@ export class Kit {
   // ---- manual review ----
   private review(r: Rec, why: string) {
     r.job.description = undefined; delete r.job.detailUrl;
-    Object.assign(r, { state: 'review', reason: `No full posting found, so not scored.${why}`, doneAt: this.env.now(), shown: undefined, score: undefined, tier: null, dirty: true });
+    Object.assign(r, { state: 'review', reason: `No full posting found, so not scored.${why}`, doneAt: this.env.now(), shown: undefined, score: undefined, by: undefined, model: undefined, tier: null, dirty: true });
   }
   /** Queued jobs that still have no posting go to the user, once the kit has really looked. */
   private toReview(run: Run, jobs: Rec[]) {
-    const now = this.env.now();
+    const now = this.env.now(), k = this.current(), blind = !!k && !this.ai(k).find;
     for (const r of jobs) {
       if (r.state !== 'queued' || r.job.description || r.job.detailUrl) continue;
+      if (blind && !r.job.verified && !r.finds) { this.review(r, ' Searching the web for it needs a working Grok key.'); continue; }
       if (r.job.verified ? age(r, now) > 3 * DAY : r.finds) this.review(r, r.job.verified ? ' Its page could not be read.' : r.near || '');
       else if (!r.job.verified && (run.preview || age(r, now) > 2 * DAY)) this.review(r, ' The kit could not search the web for it yet, and will when it can.');
     }
@@ -706,6 +1054,7 @@ export class Kit {
     return score;
   }
   private answer(r: Rec, kind: 'interested' | 'not_for_me' | 'description', text: string): string {
+    if (kind !== 'description') { this.signal(r, kind === 'interested', text); r.dirty = true; }
     if (kind === 'not_for_me') {
       const { tracker } = this.decide({ action: 'skip', ref: r.ref, reason: text || 'Not for me' });
       if (r.state === 'review' || r.state === 'queued') Object.assign(r, { state: 'rejected', reason: 'You said no' + (text ? ': ' + text : ''), dirty: true });
@@ -716,7 +1065,7 @@ export class Kit {
       d[r.ref] = { action: 'interested', at: this.env.now(), reason: text || undefined };
       this.env.set('decisions', d);
       if (!s.tracker || s.shadow !== false) return NOTED + 'it goes to your tracker once tracker writes are on (shadow mode off)';
-      const n = this.tracker(s)!.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in manual review.', note: text }], inTracker);
+      const n = this.write((t) => t.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in manual review.', note: text }], inTracker));
       return n ? 'Added to your tracker as Shortlisted' : 'Already in your tracker';
     });
     if (text.trim().length < MIN_TEXT) throw new Error('the job description is too short');
@@ -733,17 +1082,18 @@ export class Kit {
   /** Adds new jobs to the Manual review tab, fills in results, and clears rows settled a week ago. */
   private syncReview(jobs: Rec[]) {
     if (!this.env.reviewTab) return;
-    const need = jobs.filter((r) => r.state === 'review'), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old: number[] = [];
+    const day = this.today().day, need = jobs.filter((r) => r.state === 'review' || (r.close === day && r.state === 'scored' && !r.tier)), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old: number[] = [];
     rows.forEach((c, i) => {
       const r = i ? jobs.find((j) => j.ref === c[0]) : undefined, was = String(c[9] || '');
       if (!r) return;
+      if (r.close && r.state === 'scored' && !was && !c[6] && !c[8]) { if (now - (r.doneAt || r.seen) > 7 * DAY) old.push(i); return; }
       if (was === WAITING || (!was && !c[6] && !c[8])) {
         if (r.state === 'scored') t.result(i, r.tier ? `Scored ${r.score}: ${r.tier}` : clip(`Dropped: ${r.reason || 'below your bar'}`, 400));
         else if (r.state === 'rejected') t.result(i, clip(`Dropped: ${r.reason}`, 400));
       } else if (was && was.indexOf(CHECK) && was.indexOf(NOTED) && now - (dec[r.ref]?.at || r.doneAt || r.seen) > 7 * DAY) old.push(i);
     });
     const add = need.filter((r) => !dec[r.ref] && !rows.some((c) => c[0] === r.ref));
-    if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, r.reason || '', '', '', '', '']));
+    if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, (r.state === 'scored' ? CLOSE : '') + (r.reason || ''), '', '', '', '']));
     old.reverse().forEach((i) => t.remove(i));
   }
 
@@ -764,14 +1114,17 @@ export class Kit {
   }
 
   private score(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
-    const chosen = this.settings().model, p = chosen && chosen !== this.env.provider.model ? grokModel(chosen, this.settings().reasoningEffort) : this.env.provider, caps = this.caps(), key = this.env.get<string>('apiKey');
+    let k = this.current()!, p = k && this.ai(k);
+    const caps = this.caps(), past = examples(this.signals()), main = this.keys()[0]?.id;
     const limit = run.preview ? 5 : Infinity;
     // Jobs left from earlier runs go first.
     const queue = () => jobs.filter((r) => r.state === 'queued' && (r.job.description || r.job.detailUrl) && r.parked !== run.day).sort((a, b) => Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
-    if (!key && jobs.some((r) => r.state === 'queued')) { run.modelError = 'auth'; run.phase = 'done'; return; }
+    if (!k) { if (jobs.some((r) => r.state === 'queued')) run.modelError = 'auth'; run.phase = 'done'; return; }
+    const takeOver = (l: Ledger) => { const n = k.bad || !this.keys().some((x) => x.id === k.id && !x.bad) || l.tripped ? this.switchKey(run, l, k, jobs) : null; if (n) { k = n; p = this.ai(n); } return !!n; };
     while (timeLeft()) {
       const l = this.ledger();
       if (run.stats.scored >= limit) break;
+      if (l.tripped && takeOver(l)) continue;
       let batch = queue().slice(0, Math.min(run.probe ? 1 : BATCH, limit - run.stats.scored));
       if (!batch.length) { if (l.tripped && jobs.some((r) => r.state === 'queued')) run.modelError = l.tripped; break; }
       if (l.tripped) { run.modelError = l.tripped; break; }
@@ -792,14 +1145,14 @@ export class Kit {
       });
       const calls: { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number }[] = [];
       for (const r of batch) {
-        const q = buildPrompt(r.job, rules, r.miss), cost = maxCost(p, q);
+        const q = buildPrompt(r.job, rules, r.miss, past), cost = maxCost(p, q);
         const cap = reserve(l, caps, cost, run.calls, !r.tries);
         if (cap) { run.cap = cap; break; }
         run.calls++; calls.push({ r, q, cost });
       }
       if (!calls.length) { if (run.cap) break; continue; }
       this.env.set('ledger', l); // persisted before any call
-      const results = this.env.http(calls.map((c) => p.request(key!, c.q.system, c.q.user)));
+      const results = this.env.http(calls.map((c) => p.request(k.key, c.q.system, c.q.user)));
       let okCount = 0, retry = false, trip = '';
       calls.forEach((c, i) => {
         const res = results[i] || { status: 0, body: '' }, r = c.r;
@@ -811,9 +1164,9 @@ export class Kit {
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text);
             const full = !!r.job.description;
-            const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss);
+            const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, past.length > 0);
             Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(),
-              about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
+              about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}`, by: k.p, model: p.model, backup: k.id !== main || undefined });
             if (!r.tier) drop(run, r);
             if (!r.pasted) r.job.description = undefined;
             run.stats.scored++; okCount++;
@@ -826,10 +1179,10 @@ export class Kit {
         if (r.state === 'queued' && (r.tries || 0) > 2) { r.tries = 0; r.parked = run.day; } // 1 try + 2 retries
         settle(l, c.cost, actual); run.stats.usd += actual;
       });
-      if (okCount) run.probe = false;
+      if (okCount) { run.probe = false; if (k.bad || this.env.now() - (k.ok || 0) > 60 * MIN) { k = { ...k, ok: this.env.now(), bad: undefined }; this.mark(k.id, { ok: k.ok, bad: undefined, badAt: undefined }); } }
       record(l, okCount > 0, trip); // one strike per parallel batch
       this.env.set('ledger', l); save();
-      if (l.tripped) { run.modelError = l.tripped; break; }
+      if (l.tripped) { if (takeOver(l)) continue; run.modelError = l.tripped; break; }
       if (run.cap) break;
       if (retry && !okCount) this.env.sleep(2000 * l.fails);
     }
@@ -848,13 +1201,18 @@ export class Kit {
     const open = jobs.filter((r) => r.state === 'scored' && r.tier && fresh(r));
     const look = jobs.filter((r) => r.state === 'review' && fresh(r)).sort((a, b) => b.rank - a.rank);
     const refs = run.drops || [], lost = jobs.filter((r) => refs.indexOf(r.ref) >= 0 && !r.tier && r.state !== 'queued' && r.state !== 'review').sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+    // Near misses the user may want to rescue. Jobs ruled out by a stated dealbreaker are not near misses.
+    const close = run.preview ? [] : lost.filter((r) => r.state === 'scored' && !r.close && !dec[r.ref] && /^Scored /.test(r.reason || '') && (r.score || 0) >= rules.okayScore - CLOSE_BY).slice(0, MAX_CLOSE);
+    const why: Record<string, number> = {}, f = run.filtered || {};
+    for (const k in f) if (['title', 'applied', 'in tracker', 'duplicate'].indexOf(k) < 0) why[PLAIN[k] || k] = (why[PLAIN[k] || k] || 0) + f[k];
+    for (const r of lost) if (r.state === 'scored' && close.indexOf(r) < 0) { const k = /^Excluded/.test(r.reason || '') ? 'ruled out by something in the posting' : 'scored too low'; why[k] = (why[k] || 0) + 1; }
     const { picked, more } = select(open, rules, (r) => r.job.company);
     const queued = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
     run.stats.queued = queued.length;
     run.stats.usd = Math.round(run.stats.usd * 10000) / 10000;
     return { day: run.day, at: now, shadow: s.shadow !== false, preview: run.preview || undefined, picked: picked.map(item), more: more.slice(0, 30).map(item),
       review: look.slice(0, MAX_REVIEW).map(item), reviewMore: Math.max(0, look.length - MAX_REVIEW), waiting: run.preview ? undefined : jobs.filter((r) => r.state === 'review' && r.shown && !dec[r.ref]).length,
-      ...(run.preview ? {} : { dropped: lost.slice(0, MAX_DROPPED).map(item), droppedMore: Math.max(0, lost.length - MAX_DROPPED) }),
+      ...(run.preview ? {} : { dropped: lost.slice(0, MAX_DROPPED).map(item), droppedMore: Math.max(0, lost.length - MAX_DROPPED), close: close.map(item), lost: why, jobsUrl: this.env.control?.jobsUrl }),
       unscored: run.cap || run.modelError || queued.some((r) => r.parked) ? queued.slice(0, 5).map(item) : [],
       stats: run.stats, errors: run.errors.slice(0, 20), filtered: run.filtered,
       rejected: run.preview ? jobs.filter((r) => r.state === 'scored' && !r.tier).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5).map(item) : undefined, cap: run.cap, modelError: run.modelError ? FIX[run.modelError] : undefined };
@@ -868,11 +1226,15 @@ export class Kit {
     if (notes.length) b.applications = notes;
     const refs = b.picked.map((i) => i.ref), picked = jobs.filter((r) => refs.indexOf(r.ref) >= 0);
     try {
-      this.env.mutex(() => this.tracker(this.settings())?.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
-        notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).map((x) => (/[.!?…]$/.test(x!) ? x : x + '.')).join(' ') })), inTracker));
+      if (this.settings().tracker && this.settings().shadow === false) this.env.mutex(() => this.write((t) => t.add(picked.map((r) => ({ job: r.job, fit: r.tier!, status: 'Shortlisted',
+        notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).map((x) => (/[.!?…]$/.test(x!) ? x : x + '.')).join(' ') })), inTracker), (why) => b.errors.push(`Your tracker could not be edited (${why}). Matches went to the Applications tab in your Job kit file instead`)));
+      if (!run.preview && this.settings().shadow === false) this.checkTracker();
     } catch (e) { b.errors.push('Tracker write failed: ' + clean((e as Error).message, 150)); }
     const shadow = this.settings().shadow !== false;
-    try { this.syncReview(jobs); if (b.review?.length || b.waiting) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('Manual review tab: ' + clean((e as Error).message, 150)); }
+    for (const i of b.close || []) { const r = jobs.find((x) => x.ref === i.ref)!; r.close = run.day; r.dirty = true; }
+    this.trackerSignals(jobs); this.learn(); this.lessons();
+    b.notes = this.notes(run);
+    try { this.syncReview(jobs); if (b.review?.length || b.waiting || b.close?.length) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('Manual review tab: ' + clean((e as Error).message, 150)); }
     const dec = this.decisions(), seen = refs.concat(jobs.filter((r) => r.state === 'review' && !r.shown && !dec[r.ref]).map((r) => r.ref), (b.review || []).map((i) => i.ref));
     for (const r of jobs) if (seen.indexOf(r.ref) >= 0) { r.shown = run.day; r.shadowShown = shadow; r.dirty = true; }
     this.env.mutex(() => { const d = this.decisions(); let ch = false; for (const k of seen) if (d[k]?.action === 'later') { delete d[k]; ch = true; } if (ch) this.env.set('decisions', d); });
@@ -909,9 +1271,17 @@ export class Kit {
     if (!wait && s.notify === 'email' && !quiet) this.env.send(renderBriefing(b));
   }
 
+  /** Things worth a line in the email that are not problems with this run. */
+  private notes(run: Run): string[] {
+    const last = this.env.get<number>('lastAlert'), quiet = last ? Math.floor((this.env.now() - last) / DAY) : 0, ask = this.ideas().filter((i) => i.state === 'ask').length;
+    return [run.switched ? `A backup AI key was used. ${run.switched}` : '',
+      quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : '',
+      ask ? `The kit learned something from your answers. ${ask} suggestion${ask === 1 ? ' waits' : 's wait'} for your yes or no in the Learning tab.` : ''].filter(Boolean);
+  }
+
   /** Scores up to 5 jobs without marking anything seen or touching the tracker. */
   preview(): Briefing {
-    if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
+    if (this.stopped()) throw new Error('The kit is stopped. Turn on daily runs first.');
     const out = this.leased(() => {
       const t0 = this.env.now(), run = this.newRun(true), s = { ...this.settings(), shadow: true };
       const old = this.env.loadJobs().map((r) => ({ ...r, state: r.state === 'queued' ? 'expired' as const : r.state, shown: r.shown || 'x' }));
@@ -926,9 +1296,9 @@ export class Kit {
   }
   /** Starts a full run now, continues one in progress, or retries one whose scoring paused. */
   runNow(): string {
-    if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
-    if (!this.rules().v) throw new Error('Save your preferences first');
-    if (!this.env.get('apiKey')) throw new Error('Save an API key first');
+    if (this.stopped()) throw new Error('The kit is stopped. Turn on daily runs first.');
+    if (!this.rules().v) throw new Error('Fill in your job titles first');
+    if (!this.keys().length) throw new Error('Add your AI key first');
     const day = this.today().day, run = this.env.get<Run>('run');
     const paused = !!run && run.day === day && run.phase === 'done' && !!run.modelError && run.stats.queued > 0;
     const out = this.leased(() => this.advance(active(run, day) ? undefined : paused ? 'retry' : 'manual'));
@@ -938,7 +1308,7 @@ export class Kit {
   }
   /** Requeues recent jobs that were never shown, or shown only in shadow mode, and runs again within caps. */
   rescore(): string {
-    if (this.stopped()) throw new Error('The kit is stopped. Press Resume first.');
+    if (this.stopped()) throw new Error('The kit is stopped. Turn on daily runs first.');
     const out = this.leased(() => {
       const cur = this.env.get<Run>('run'), now = this.env.now();
       if (cur && cur.day === this.today().day && cur.phase !== 'done') { if (!cur.rescore) return 'busy'; this.unask(); return this.advance(); }
@@ -975,7 +1345,7 @@ export class Kit {
   testEmail() {
     const b = this.env.get<Briefing>('preview');
     if (!b) throw new Error('Run a preview first');
-    this.env.send(renderMail('Job kit: test briefing', [`Next: if this looks right, press Go live. Runs start at ${this.settings().hour}:00 ${this.settings().timeZone}.`], b));
+    this.env.send(renderMail('Job kit: test briefing', [`Next: if this looks right, turn on daily runs. Runs start at ${this.settings().hour}:00 ${this.settings().timeZone}.`], b));
   }
 
   // ---- sync endpoint ----
@@ -984,7 +1354,7 @@ export class Kit {
       case 'status': {
         const run = this.env.get<Run>('run'), l = this.ledger(), s = this.settings();
         const seen = this.env.get<number>('checkIn');
-        return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, trackApplications: this.tracking(), hasKey: !!this.env.get('apiKey'), rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
+        return { live: !!this.env.get('live'), stopped: this.stopped(), lastCheckInMinutesAgo: seen ? Math.round((this.env.now() - seen) / MIN) : null, shadow: s.shadow !== false, trackApplications: this.tracking(), hasKey: this.keys().length > 0, rulesVersion: this.rules().v, settingsError: this.env.get<TabState>('tabState')?.error || undefined,
           lastRun: run ? { day: run.day, phase: run.phase, hoursAgo: Math.round((this.env.now() - run.started) / 36e5) } : null,
           spend: { today: +l.usd.toFixed(3), month: +l.monthUsd.toFixed(2), calls: l.calls, paused: l.tripped || undefined }, caps: this.caps(), next: this.nextRun(), problem: this.problem(run) || undefined };
       }
@@ -1038,13 +1408,14 @@ export class Kit {
     const days = req.action === 'later' ? Math.min(30, Math.max(1, Math.floor(Number(req.days) || 2))) : 0;
     const r = this.env.loadJobs().find((j) => j.ref === ref);
     if (!r) throw new Error('Unknown job ' + clean(ref, 20));
+    if (req.action !== 'later') this.signal(r, req.action === 'applied', req.action === 'skip' ? reason : '');
     return this.env.mutex(() => {
       const d = this.decisions(), now = this.env.now();
       if (d[ref]?.action === req.action && req.action !== 'later') return { ref, action: req.action, tracker: 'unchanged' };
       const s = this.settings();
       let tracker = s.shadow !== false ? 'shadow (not written)' : 'none';
       if (req.action !== 'later' && s.shadow === false && s.tracker) {
-        tracker = this.tracker(s)!.decide(r.job, req.action === 'applied' ? 'Applied' : 'Skipped', this.today().day, reason ? (req.action === 'skip' ? 'Skipped: ' : '') + reason : '', inTracker);
+        tracker = this.write((t) => t.decide(r.job, req.action === 'applied' ? 'Applied' : 'Skipped', this.today().day, reason ? (req.action === 'skip' ? 'Skipped: ' : '') + reason : '', inTracker));
       } else if (req.action === 'later') tracker = 'unchanged';
       d[ref] = { action: req.action, at: now, until: days ? now + days * DAY - 3 * 36e5 : undefined, reason: reason || undefined };
       this.env.set('decisions', d);

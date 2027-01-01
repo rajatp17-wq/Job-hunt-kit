@@ -1,81 +1,72 @@
-export const PAGE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{font:15px/1.45 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#222}
-section{border:1px solid #ddd;border-radius:8px;padding:12px 16px;margin:14px 0}h2{font-size:16px;margin:0 0 8px}
-input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:100%}textarea{width:100%;height:140px;font-family:monospace;font-size:12px}
-.w{width:100%}.n{width:90px}button{font:inherit;padding:6px 12px;margin:6px 6px 0 0;cursor:pointer}#msg{position:sticky;top:0;background:#eef4ff;padding:8px;white-space:pre-wrap;word-break:break-all}
-#stop{background:#b3261e;color:#fff;border:0;border-radius:4px}label{display:inline-block;margin:4px 12px 4px 0}
-.f{display:block;margin:10px 0}.f input,.f textarea{display:block;width:100%}.f textarea{font:inherit;height:110px}small{color:#555}#cv{height:110px}</style>
-<h1>Job kit</h1><div id="msg" role="status">Loading…</div><p id="status"></p>
-<button id="stop" onclick="call('stop')">Stop everything</button><button id="resume" hidden onclick="call('resume')">Resume</button>
-<section id="start" hidden><h2>Get started</h2>
-<div id="s1"><p><b>Step 1. Connect Grok.</b> Create a key at <a href="https://console.x.ai" target="_blank">console.x.ai</a> and add about $10 of credit, with auto top-up off.</p>
-<input id="skey" class="w" type="password" autocomplete="off" aria-label="Grok API key" placeholder="Paste key"><button onclick="var k=$('skey');call('saveKey',{key:k.value});k.value=''">Check and save key</button></div>
-<div id="s2"><p><b>Step 2. Describe what you want.</b> Paste your CV and let Grok draft this, or fill it in yourself. The CV text is sent to Grok once and is not saved here.</p>
-<textarea id="cv" aria-label="CV text" placeholder="Paste your CV text (optional)"></textarea><button onclick="draft()">Draft from my CV</button>
-<label class="f">Job titles<input data-f="titles" placeholder="product manager, product lead"></label>
-<label class="f">Locations<input data-f="locations" placeholder="Singapore, Europe"><small>Blank means anywhere</small></label>
-<label class="f">Countries where you need no visa<input data-f="workAuth" placeholder="India"><small>Type none if you need sponsorship everywhere. Blank ignores visas</small></label>
-<details><summary>More preferences (your CV fills in most of these)</summary>
-<label class="f">Levels<input data-f="seniority" placeholder="senior, lead"><small>Any of intern, junior, mid, senior, lead, director, executive</small></label>
-<label class="f">Working languages<input data-f="languages" placeholder="English"></label>
-<label class="f">Minimum pay<input data-f="minPay" placeholder="90000 EUR per year"><small>Blank for none</small></label>
-<label class="f">Topics to avoid<input data-f="excludeKeywords" placeholder="crypto, gambling"></label>
-<label class="f">About you<textarea data-f="profile" placeholder="A few sentences on your experience"></textarea></label>
-<label class="f">What you want and want to avoid<textarea data-f="guidance" style="height:70px"></textarea></label></details></div>
-<div id="s3"><p><b>Step 3. Choose a time and try it.</b></p><label>Daily run at hour (0-23) <input id="shour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="stz"></label><br>
-<button onclick="saveForm(function(){call('preview',{},function(h){$('spv').innerHTML=h;say('Preview ready. Press Start daily runs if it looks right.')})})">Save and preview</button>
-<button onclick="saveForm(function(){call('goLive')})"><b>Start daily runs</b></button><div id="spv"></div></div>
-<p><a href="#" onclick="$('all').hidden=!$('all').hidden;return false">Show or hide all settings</a></p></section>
-<div id="all"><section><h2>Status</h2><p id="now" style="font-weight:600;margin:0 0 6px"></p><p id="prob" hidden style="color:#b3261e;margin:0 0 6px"></p>
-<div>Next run: <span id="next"></span></div><div>Last run: <span id="last"></span></div>
-<button onclick="call('runNow')">Run now</button>
-<details><summary>Run history</summary><div style="overflow-x:auto"><table id="log" style="border-collapse:collapse;font-size:13px"></table></div></details></section>
-<section><h2>1. Grok API key</h2><input id="key" class="w" type="password" autocomplete="off" placeholder="Paste key">
-<button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
-<section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
-<details id="adv"><summary>Advanced: raw config</summary><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></details></section>
-<section><h2>3. Scoring model</h2>
-<label>Model <select id="model"><option value="grok-4.20-0309-non-reasoning">grok-4.20-0309-non-reasoning</option><option value="grok-4.6">grok-4.6</option><option value="grok-4.7">grok-4.7</option></select></label>
-<label>Reasoning effort <select id="effort"><option value="">model default</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
-<button onclick="call('saveSettings',{model:$('model').value,reasoningEffort:$('effort').value})">Save scoring model</button>
-<p><small>The daily default stays grok-4.20 until you save a different model. After saving, use Rescore only when you want recent jobs scored again.</small></p></section>
-<section><h2>4. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
-<label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
-<label><input id="trash" type="checkbox"> Include Trash</label><br>
-<input id="fwd" class="w" placeholder="Addresses that forward alerts to you (comma separated)">
-<input id="ws" class="w" placeholder="Agent workspace link (optional)">
-<button onclick="call('saveSettings',{hour:+$('hour').value,timeZone:$('tz').value,notify:$('notify').value,includeTrash:$('trash').checked,forwarders:$('fwd').value.split(',').map(function(x){return x.trim()}).filter(Boolean),workspaceUrl:$('ws').value.trim()})">Save schedule</button></section>
-<section><h2>5. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
-<input id="ttab" placeholder="Tab name"><textarea id="tmap" style="height:60px" placeholder='Optional mapping: {"columns":{"role":"Job"},"statuses":{"Shortlisted":"To apply"}}'></textarea>
-<button onclick="mapT()">Use this tracker</button><button id="sh" onclick="toggleShadow()"></button></section>
-<section><h2>6. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
-<section><h2>7. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
-<section><h2>8. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
-<button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button>
-<button onclick="if(confirm('Rescore recent jobs that were not shown or were shown in shadow mode? This uses your daily budget.'))call('rescore')">Rescore recent jobs</button><div id="pv"></div></section></div>
+/** The Job kit page: the key, the checks and the on/off switch. What the user looks for lives in the Settings tab. */
+export const PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job kit</title>
+<style>:root{--g:#1f7a5a;--d:#15372c;--m:#5d5d58;--l:#dcdcd6;--r:#a52a20;--y:#8a5a00}*{box-sizing:border-box}[hidden]{display:none!important}
+body{font:16px/1.45 system-ui,sans-serif;background:#fff;color:#1c1c1a;margin:0 auto;max-width:720px;padding:18px 16px 90px}h1{font-size:22px;margin:0 0 12px}h2{font-size:20px;margin:0}p{margin:0}a{color:var(--g)}
+.hero{background:var(--d);color:#fff;border-radius:12px;padding:16px 18px}.hero p{color:#c6d8d0;margin-top:4px}.hero a{color:#fff}.hero .bad{color:#ffd9a0}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button{font:inherit;font-weight:600;border-radius:9px;padding:9px 15px;border:1px solid var(--g);cursor:pointer;background:#fff;color:var(--g)}button.p{background:var(--g);color:#fff}button.t{border:0;padding:4px 0 4px 12px;background:none;text-decoration:underline;font-weight:400}button:disabled{opacity:.55;cursor:default}:focus-visible{outline:3px solid #6fb79b;outline-offset:2px}
+.row{display:grid;grid-template-columns:26px 1fr auto;gap:14px;border-top:1px solid var(--l);padding:13px 0;align-items:start}.row b{display:block;font-size:17px}.row .x{color:var(--m);overflow-wrap:anywhere}.row .w{color:var(--m);font-size:14px;white-space:nowrap}
+.k{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;border:2px solid #8b8b85;color:var(--m)}.k.ok{background:var(--g);border-color:var(--g);color:#fff}.k.no{background:var(--r);border-color:var(--r);color:#fff}.k.wt{background:#f4d58a;border-color:#f4d58a;color:#4a3000}
+.box{background:#f1f2f3;border-radius:9px;padding:12px 14px;margin:14px 0;overflow-wrap:anywhere}.box.good{background:#e1f0e9}.box.bad{background:#fbe9e7}.sec{border:1px solid var(--l);border-radius:12px;padding:16px;margin:14px 0}.sec h2{margin-bottom:8px}
+label{display:block;font-weight:600;margin:0 0 12px}label small,.n{display:block;font-weight:400;color:var(--m);font-size:14px;margin-top:3px}input,select,textarea{font:inherit;color:inherit;width:100%;padding:9px 11px;border:1px solid #8b8b85;border-radius:9px;background:#fff;margin-top:4px}textarea{min-height:120px}label.c{font-weight:400}label.c input{width:auto;margin:0 8px 0 0}
+ol{margin:0 0 12px;padding-left:22px}details{border-top:1px solid var(--l);padding:12px 0}summary{cursor:pointer;font-weight:600}details>div{padding-top:12px}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:0 12px}
+#msg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:min(640px,calc(100% - 32px));width:max-content;background:#1c1c1a;color:#fff;border-radius:10px;padding:11px 16px;white-space:pre-wrap;overflow-wrap:anywhere}#msg.bad{background:var(--r)}</style>
+<h1>Job kit</h1><div id="app"><div class="hero"><h2>Loading…</h2></div></div><div id="msg" role="status" hidden></div>
 <script>
-var S,fill,$=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
-function call(a,arg,done){say('Working…');google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(r){if(done)done(r);else say(r);load()}).api(a,arg)}
-function show(r){if(!r)return;$('now').textContent=r.now;$('next').textContent=r.next;$('last').textContent=r.last;$('prob').textContent=r.problem;$('prob').hidden=!r.problem;
-var t=$('log');t.textContent='';[['Started','Type','Result','New','Scored','Shown','Waiting','Cost']].concat(r.log.map(function(l){return [l.start,l.kind,l.result,l.fresh,l.scored,l.shown,l.waiting,'$'+l.usd.toFixed(2)]})).forEach(function(row,i){var tr=t.insertRow();row.forEach(function(v){var c=document.createElement(i?'td':'th');c.textContent=v;c.style.cssText='text-align:left;padding:4px 10px 4px 0;border-bottom:1px solid #eee;white-space:nowrap';tr.appendChild(c)})})}
-setInterval(function(){if(S&&!document.hidden)google.script.run.withSuccessHandler(show).api('report')},30000);
-function load(){google.script.run.withFailureHandler(function(e){say('Error: '+e.message)}).withSuccessHandler(function(s){
-var first=!S;S=s;show(s.report);var c=s.settings;if(first)say('Signed in as '+s.owner);
-$('status').textContent=(s.stopped?'Stopped':s.live?'Live':'Not live')+' · key '+(s.hasKey?'saved':'missing')+' · spent today $'+s.spend.today+', this month $'+s.spend.month;
-if(first){[].forEach.call(document.querySelectorAll('[data-f]'),function(i){i.value=s.form[i.dataset.f]||''});$('shour').value=c.hour;$('stz').value=s.rulesVersion?c.timeZone:(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone);$('all').hidden=!s.started}
-$('start').hidden=!!s.started;if(s.started)$('all').hidden=false;$('s1').hidden=s.hasKey;
-$('stop').hidden=!!s.stopped||!s.started;$('resume').hidden=!s.stopped;
-if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
-$('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
-if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
-$('model').value=c.model||'grok-4.20-0309-non-reasoning';$('effort').value=c.reasoningEffort||'';$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
-$('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
-$('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
-$('caps').innerHTML='';Object.keys(s.caps).forEach(function(k){var l=document.createElement('label'),i=document.createElement('input');i.className='n';i.type='number';i.step='any';i.value=s.caps[k];i.dataset.k=k;l.appendChild(document.createTextNode(k+' '));l.appendChild(i);$('caps').appendChild(l)})}).api('state')}
-function draft(){call('draft',{cv:$('cv').value},function(d){Object.keys(d).forEach(function(k){var i=document.querySelector('[data-f='+k+']');if(i&&d[k])i.value=d[k]});say('Draft ready. Check every field, then go to step 3.')})}
-function saveForm(next){var f={};[].forEach.call(document.querySelectorAll('[data-f]'),function(i){f[i.dataset.f]=i.value});call('saveForm',{form:f,hour:+$('shour').value,timeZone:$('stz').value.trim()},next)}
-function saveCaps(){var o={};[].forEach.call($('caps').querySelectorAll('input'),function(i){o[i.dataset.k]=+i.value});call('saveCaps',o)}
-function mapT(){var m;try{m=JSON.parse($('tmap').value||'{}')}catch(e){return say('Mapping is not valid JSON')}m.url=$('turl').value;m.tab=$('ttab').value;call('mapTracker',m)}
-function toggleShadow(){var on=!S.settings.shadow;if(on||confirm('Allow the kit to write to your tracker? An existing tab is backed up first.'))call('shadow',{on:on})}
-load();
-</script>`;
+var S,form=null,typed=false,busy=0,stepping=false,timer,note=null,open={};
+function $(i){return document.getElementById(i)}
+function el(t,o,kids){var e=document.createElement(t),k;o=o||{};for(k in o){if(k==='text')e.textContent=o[k];else if(k==='on')e.addEventListener('click',o[k]);else if(k in e)e[k]=o[k];else e.setAttribute(k,o[k])}(kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==='string'?document.createTextNode(c):c)});return e}
+function say(t,bad){var m=$('msg');m.textContent=t||'';m.hidden=!t;m.className=bad?'bad':'';clearTimeout(timer);if(t&&!bad&&t!=='Working…')timer=setTimeout(function(){m.hidden=true},7000)}
+function api(a,arg,ok,fail){busy++;google.script.run.withFailureHandler(function(e){busy--;(fail||function(m){say(m,true)})(e.message)}).withSuccessHandler(function(r){busy--;ok(r)}).api(a,arg||{})}
+function act(a,arg,ok){say('Working…');api(a,arg,function(r){if(ok)ok(r);else say(String(r));load()})}
+function load(){api('state',{},function(s){S=s;draw();step()})}
+function btn(t,f,c){return el('button',{type:'button',className:c||'',text:t,on:f})}
+function link(t,u){return el('a',{href:u,target:'_blank',rel:'noopener',text:t})}
+function money(n){n=+n;return '$'+(n===Math.round(n)?n:n.toFixed(2))}
+function day(ms){var d=new Date(ms),n=new Date(S.now),y=new Date(S.now-864e5);return (d.toDateString()===n.toDateString()?'today':d.toDateString()===y.toDateString()?'yesterday':d.toLocaleDateString([],{day:'numeric',month:'short'}))+' at '+d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}
+function clock(h){return (h%12||12)+':00 '+(h<12?'am':'pm')}
+function row(state,name,text,right){return el('div',{className:'row'},[el('span',{className:'k '+({ok:'ok',no:'no',wait:'wt'}[state]||''),'aria-label':{ok:'Works',no:'Needs attention',wait:'Waiting'}[state]||'To do',text:{ok:'✓',no:'!',wait:'…'}[state]||''}),el('div',{},[el('b',{text:name})].concat(typeof text==='string'?[el('span',{className:'x',text:text})]:text)),right||el('span')])}
+function running(){return S.check&&!S.check.done}
+/* The page runs the tests one by one while it is open. If it is closed, the timer runs the rest. */
+function step(){if(stepping||!running())return;var n=S.check.rows.filter(function(r){return r.ok===undefined&&r.id!=='timer'})[0];if(!n)return;stepping=true;draw();api('checkStep',{id:n.id},function(c){stepping=false;S.check=c||S.check;draw();step()},function(){stepping=false;setTimeout(load,15000)})}
+function keyText(k){return k.problem?k.problem:k.ok?'Works. Checked '+day(k.ok):'Saved'}
+function keyForm(){var r=form.id&&S.keys.filter(function(k){return k.id===form.id})[0],first=!S.keys.length||(r&&S.keys[0]===r),pick=el('select',{'aria-label':'Company the key is from'},S.providers.map(function(p){return el('option',{value:p.id,text:p.label})})),key=el('input',{type:'password',autocomplete:'off',spellcheck:false,placeholder:'Paste your key','aria-label':'AI key'}),steps=el('ol'),go;
+pick.value=form.p||(r?r.p:S.providers[0].id);
+function help(){var p=S.providers.filter(function(x){return x.id===pick.value})[0];form.p=p.id;steps.textContent='';[el('li',{},[link('Open the '+p.label+' console',p.url),' and sign in.']),el('li',{text:'Under billing, add about $10. Leave auto top-up off.'}),el('li',{text:'Under API keys, create a key and copy it.'})].forEach(function(x){steps.appendChild(x)})}
+pick.addEventListener('change',help);help();key.addEventListener('input',function(){typed=!!key.value});
+go=btn('Save and check key',function(){var v=key.value.trim();if(!v)return say('Paste the key first',true);key.value='';typed=false;go.disabled=true;go.textContent='Scoring a sample job…';say('');api('addKey',{p:pick.value,key:v,replace:form.id||''},function(k){form=null;note={id:k.id,bad:k.problem};load()},function(m){go.disabled=false;go.textContent='Save and check key';note={text:m,bad:true};draw()})},'p');
+return el('div',{className:'sec'},[el('h2',{text:r?'Replace the '+r.label+' key':S.keys.length?'Add a backup key':'Add your AI key'}),el('p',{className:'n',style:'margin-bottom:10px',text:first?'The AI reads each job and scores it against your profile.':'Used only when the keys above it fail.'}),S.providers.length>1?pick:null,el('div',{style:'height:10px'}),steps,key,el('div',{className:'acts'},[go,S.keys.length?btn('Cancel',function(){form=null;typed=false;note=null;draw()}):null]),note&&note.text?el('div',{className:'box bad',role:'alert',text:note.text}):null,el('p',{className:'n',text:'We score one made-up job with it, for less than a cent. A key that is rejected is not saved. Your key stays in your Google account.'})])}
+function keys(){var n=S.keys.length,done=note&&note.id&&S.keys.filter(function(k){return k.id===note.id})[0];
+if(!n)return [form?null:row('','AI key','Not added yet. Fill in your search first, then add it here.',btn('Add key',function(){form={};draw()},'t'))];
+return S.keys.map(function(k,i){return row(k.problem?'no':'ok',k.label+(n>1?(i?', backup':', main'):' AI key'),[el('span',{className:'x',text:k.mask+' · '+k.model}),el('span',{className:'x',style:'display:block',text:keyText(k)}),k.cmp?el('span',{className:'x',style:'display:block',text:'Agreed with the main AI on '+k.cmp[0]+' of '+k.cmp[1]+' recent jobs'}):null],el('div',{style:'text-align:right'},[k.problem?btn('Check again',function(){say('Checking…');api('checkKey',{id:k.id},function(x){note={id:k.id,bad:x.problem};say('');load()})},'t'):null,btn('Replace',function(){form={id:k.id};note=null;draw()},'t'),n>1&&i?btn('Use first',function(){act('firstKey',{id:k.id})},'t'):null,n>1?btn('Remove',function(){if(this.dataset.sure)act('removeKey',{id:k.id});else{this.dataset.sure=1;this.textContent='Remove for good'}},'t'):null]))})
+.concat([done?el('div',{className:'box '+(done.problem?'bad':'good'),role:'status'},[el('b',{text:done.problem?done.label+' key saved, but it cannot be used yet':'✓ Your '+done.label+' key works'}),el('div',{text:done.problem||done.mask+' scored a sample job.'})]):null,
+el('div',{className:'acts',style:'margin:0 0 14px'},[btn(n>1?'Add another key':'Add a backup key',function(){form={};note=null;draw()}),btn(n>1?'Check all keys':'Check key',function(){say('Checking…');var l=S.keys.slice(),next=function(){var k=l.shift();if(!k){say('');note=null;return load()}api('checkKey',{id:k.id},next)};next()})]),
+el('p',{className:'n',style:'margin-bottom:14px'},['Used '+money(S.spend.month)+' of '+money(S.caps.usdPerMonth)+' this month'+(n>1?', all keys together':'')+'. ',btn('Change limit',function(){open.limit=!open.limit;draw()},'t')]),
+open.limit?limit():null])}
+function limit(){var i=el('input',{type:'number',min:0,max:200,step:1,value:S.caps.usdPerMonth,'aria-label':'Monthly limit in US dollars'});i.addEventListener('input',function(){typed=true});return el('div',{className:'sec'},[el('label',{},['Most to spend on AI a month, in US dollars',i,el('small',{text:'Scoring stops at this amount until the next month.'})]),btn('Save limit',function(){typed=false;open.limit=false;act('saveLimit',{usd:+i.value})},'p')])}
+function check(){var c=S.check;if(!c||(c.done&&!open.check))return null;var ok=c.rows.filter(function(r){return r.ok}).length;
+return el('div',{className:'sec'},[el('h2',{text:(S.started?'Check':'First check')+': '+ok+' of '+c.rows.length+' passed'}),el('p',{className:'n',style:'margin-bottom:10px',text:'Every part is tested once with real data.'})].concat(c.rows.map(function(r){var w=r.ok===undefined,cur=w&&stepping&&c.rows.filter(function(x){return x.ok===undefined})[0]===r;return row(w?(r.id==='timer'||cur?'wait':''):r.ok?'ok':'no',r.name,w?(r.id==='timer'?'Waiting for the timer to start by itself':cur?'Testing now…':'Next'):r.text,el('span',{className:'w',text:r.at?day(r.at).replace(/^today at /,''):r.id==='timer'?'up to '+(S.started?15:5)+' min':''}))}),[c.sample?el('div',{className:'box good'},[el('b',{text:'Your sample jobs'}),el('div',{text:c.sample+(/^\\d/.test(c.sample)?'. They are in your inbox.':'')})]):null,el('p',{className:'n',text:c.done?'':S.started?'You do not need to keep this page open.':'The first full run starts as soon as the key, the email and the scheduler pass. You do not need to keep this page open.'}),c.done?btn('Close',function(){open.check=false;draw()}):null]))}
+function hero(){var r=S.report,ready=S.rulesVersion&&S.keys.length,t,p,bad=S.settingsError?'An edit in the Settings tab was not applied: '+S.settingsError:S.started?r.problem:'';
+if(r.running){t='Running now';p=r.now}
+else if(S.live){t='Next run: '+r.next.replace(/\\.$/,'');p='Last run: '+r.last}
+else if(S.stopped){t='Daily runs are off';p='Nothing runs and nothing is spent.'}
+else if(running()&&ready){t='Testing every part';p='Daily runs start by themselves when this is done.'}
+else{t=ready?'Almost there':'Let us set this up';p=S.nextStep}
+return el('div',{className:'hero'},[el('h2',{text:t}),el('p',{text:p}),S.waiting?el('p',{},[S.waiting+' job'+(S.waiting===1?' needs':'s need')+' your answer. ',link('Open Manual review',S.reviewUrl)]):null,bad?el('p',{className:'bad',text:bad}):null])}
+function fold(id,name,kids){var d=el('details',{open:!!open[id]},[el('summary',{text:name}),el('div',{},kids)]);d.addEventListener('toggle',function(){open[id]=d.open});d.addEventListener('input',function(){typed=true});return d}
+function chat(){var t=el('textarea',{'aria-label':'Settings from an AI chat',placeholder:'Job titles: …'});
+return [el('div',{className:'box',style:'margin-top:0',text:S.prompt}),btn('Copy message',function(){var a=el('textarea',{value:S.prompt});document.body.appendChild(a);a.select();var ok=document.execCommand('copy');a.remove();say(ok?'Copied. Paste it into your AI chat.':'Could not copy. Select the text instead.',!ok)}),el('p',{className:'n',style:'margin:14px 0 0',text:'If the chat cannot edit your sheet, it gives you a block of text. Paste all of it here.'}),t,el('div',{className:'acts'},[btn('Save these answers',function(){typed=false;act('paste',{text:t.value})},'p')])]}
+function more(){var N={jobsPerDay:'Jobs a day',callsPerRun:'AI calls a run',callsPerDay:'AI calls a day',usdPerDay:'US dollars a day',usdPerMonth:'US dollars a month'},caps=el('div',{className:'two'},Object.keys(S.caps).map(function(k){return el('label',{},[N[k]||k,el('input',{type:'number',step:'any',value:S.caps[k],'data-c':k})])})),tr=el('input',{type:'checkbox',checked:S.includeTrash}),ws=el('input',{value:S.workspaceUrl});
+return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits',function(){var o={};[].forEach.call(caps.querySelectorAll('input'),function(i){o[i.getAttribute('data-c')]=+i.value});typed=false;act('saveCaps',o)}),btn('Score recent jobs again',function(){act('rescore')})]),el('label',{className:'c'},[tr,'Also read job alerts in Trash']),el('label',{},['Agent workspace link',ws]),el('div',{className:'acts',style:'margin-top:0'},[btn('Save',function(){typed=false;act('saveSettings',{includeTrash:tr.checked,workspaceUrl:ws.value.trim()})}),btn('Create agent sync token',function(){api('newToken',{},function(t){say('Shown once. Store it as the JOBKIT_TOKEN secret: '+t,true)})})]),el('p',{className:'n',text:'The link and the token are only for the optional agent connection. A new token stops the old one from working.'})]}
+function draw(){if(!S||typed)return;if(!S.keys.length&&S.rulesVersion&&!form)form={};
+var ready=S.rulesVersion&&S.keys.length,tr=S.tracker,root=el('div',{},[hero(),ready?el('div',{className:'acts'},[S.live?btn('Run now',function(){act('runNow')},'p'):null,S.stopped||(!S.live&&S.started)?btn('Turn on daily runs',function(){act('goLive')},'p'):null,running()?null:btn('Run a check',function(){open.check=true;act('startCheck',{},function(){say('')})}),S.live?btn('Turn off daily runs',function(){act('stop')}):null]):null,check(),
+ready?null:el('div',{className:'box'},[el('b',{text:S.rulesVersion?'Your search is filled in':'First, say what you are looking for'}),el('div',{},S.rulesVersion?[link('Open Settings tab',S.settingsUrl),' to change it.']:['Ask an AI chat to do it with you (see below), or fill in the ',link('Settings tab',S.settingsUrl),' yourself.'])]),form?keyForm():null].concat(keys(),[
+row(S.alertAt?(S.now-S.alertAt>6048e5?'no':'ok'):S.started?'no':'','Gmail',S.owner+'. '+(S.alertAt?'Last LinkedIn alert '+day(S.alertAt):'No LinkedIn alert seen yet')),
+row(!tr.on?'':tr.bad?'no':'ok','Tracker',tr.on?(tr.name||'Applications tab')+'. '+tr.line:'Off. Matches are only emailed',tr.url?link('Open',tr.url):null),
+row(S.live?'ok':S.stopped?'no':'','Schedule','Every day at '+clock(S.hour)+', '+S.timeZone+(S.live?'':'. Not running yet')),
+ready?el('div',{className:'box'},[el('b',{text:'What you are looking for lives in the sheet'}),el('div',{},['Job titles, places, pay and everything else. ',link('Open Settings tab',S.settingsUrl),', or ask your AI chat.'])]):null,
+fold('chat','Use an AI chat to fill in or change settings',chat()),fold('more','Advanced',more())]));
+if(!S.rulesVersion&&open.chat===undefined){root.querySelectorAll('details')[0].open=true}
+var app=$('app');app.textContent='';app.appendChild(root)}
+setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
+</script></html>`;
