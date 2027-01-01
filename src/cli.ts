@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { DIRECTORY, parseRules, parseSettings, DEFAULT_SETTINGS } from './config';
+import { compare } from './compare';
 import { evalRules, filtered, outcome, passes, type EvalCase, type EvalSet } from './eval';
 import { buildPrompt, grok, PROMPT_VERSION } from './model';
 import { evaluate, tune } from './match';
@@ -16,6 +17,8 @@ const HELP = `jobkit <command>
   briefing [--more]          latest briefing
   applied <ref> [note]       mark applied
   skip <ref> <reason>        skip with a reason
+  review <ref> interested|not_for_me|description [text]
+                             answer a job that had no posting; description scores the pasted text
   later <ref> [days]         snooze (default 2 days)
   rules                      show rules
   pull-prefs [--force]       copy rules to preferences.md
@@ -26,7 +29,9 @@ const HELP = `jobkit <command>
   smoke [slug]               fetch one public board
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
-Needs JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
+  compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
+                             dry-run estimates cost; --run scores labeled postings and writes results beside the private data
+Agent commands need JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
 
 async function sync(body: object) {
   const url = process.env.JOBKIT_URL || '', token = process.env.JOBKIT_TOKEN || '';
@@ -63,7 +68,7 @@ async function runEval(a: string[]) {
   tune(r.locationAliases, r.seniorityWords);
   const graded = (c: EvalCase) => !!c.expect?.length && (!cfg || custom);
   let usd = 0, ok = 0, total = 0, errors = 0;
-  const lines: string[] = [];
+  const lines: string[] = [], scores: Record<string, number | null> = {};
   for (const c of set.cases) {
     let o;
     try {
@@ -78,10 +83,11 @@ async function runEval(a: string[]) {
       o = outcome(c, r, reply);
     } catch (e) {
       if (/^fatal:/.test((e as Error).message)) throw e;
-      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '' };
+      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '', factors: '' };
     }
-    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
-    if (graded(c)) { const pass = passes(c, o.got); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${tail}`); }
+    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `${o.factors ? `\n     ${o.factors}` : ''}\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
+    scores[c.name] = o.score;
+    if (graded(c)) { const pass = passes(c, o.got, o.score, c.below ? scores[c.below] : null); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${c.below ? `, below ${c.below}` : ''}${tail}`); }
     else lines.push(`${c.name} [${c.job.title}, ${c.job.company}]: ${got}${tail}`);
   }
   if (ok < total || errors) process.exitCode = 1;
@@ -99,10 +105,11 @@ async function main([cmd, ...a]: string[]) {
       const st: any = await sync({ action: 'status' });
       const stale = st.live && st.lastRun && (st.lastRun.hoursAgo > 26 || (st.lastRun.phase !== 'done' && st.lastRun.hoursAgo > 2));
       const b: any = await sync({ action: 'briefing', more: a.includes('--more') });
-      return { warning: st.stopped ? 'The kit is stopped.' : !st.live ? 'The kit is not live.' : stale ? 'No fresh run. Open the settings page and press Go live, or check Executions at script.google.com.' : undefined, ...b };
+      return { warning: st.stopped ? 'Daily runs are off.' : !st.live ? 'Daily runs are not on yet.' : stale ? 'No fresh run. Open the Job kit page and check that daily runs are on, or check Executions at script.google.com.' : undefined, ...b };
     }
     case 'applied': return sync({ action: 'applied', ref: a[0], reason: a.slice(1).join(' ') });
     case 'skip': return sync({ action: 'skip', ref: a[0], reason: a.slice(1).join(' ') });
+    case 'review': return sync({ action: 'review', ref: a[0], answer: a[1], text: a.slice(2).join(' ') });
     case 'later': return sync({ action: 'later', ref: a[0], days: Number(a[1]) || 2 });
     case 'rules': return sync({ action: 'get_rules' });
     case 'pull-prefs': return prefs(dataDir(), sync).pull(a.includes('--force'));
@@ -111,6 +118,7 @@ async function main([cmd, ...a]: string[]) {
     case 'set-rules': return sync({ action: 'set_rules', version: Number(a[0]), patch: json(a[1]), confirmed });
     case 'revert-rules': return sync({ action: 'revert_rules', confirmed });
     case 'eval': return runEval(a);
+    case 'compare': return compare(a);
     case 'smoke': {
       const b = DIRECTORY.find((x) => x.slug === (a[0] || 'xendit'));
       if (!b) throw new Error('Unknown board');
