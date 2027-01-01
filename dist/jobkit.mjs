@@ -1398,8 +1398,8 @@ var MODEL_CHOICES = {
   ],
   claude: [pick("Haiku 5.5", "claude-haiku-5-5", "medium", 0.1, 0.5, "cheapest"), pick("Sonnet 5.6", "claude-sonnet-5-6", "low", 2, 10, "more careful"), pick("Opus 5.6", "claude-opus-5-6", "low", 4, 20, "most careful")],
   openai: [pick("GPT-6 Luna", "gpt-6-luna", "medium", 0.1, 0.5, "cheapest"), pick("GPT-6.1 Terra", "gpt-6.1-terra", "low", 1, 5, "more careful"), pick("GPT-6.2 Sol", "gpt-6.2-sol", "low", 2, 10, "most careful")],
-  deepseek: [pick("DeepSeek Flash", "deepseek-flash", "low", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "low", 1.32, 3.96, "more careful")],
-  // peak prices, twice the off-peak ones
+  deepseek: [pick("DeepSeek Flash", "deepseek-flash", "none", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "none", 1.32, 3.96, "more careful")],
+  // peak prices, twice the off-peak ones. No thinking: with it, most answers hit the length limit in a real test, and the second try without it agreed
   gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")],
   // Here the prices are the most the kit accepts. OpenRouter usually charges less.
   openrouter: [pick("OpenRouter picks, low cost", "openrouter/auto", "tier-low", 1, 5, "cheapest"), pick("OpenRouter picks, high quality", "openrouter/auto", "tier-high", 5, 25, "most careful")]

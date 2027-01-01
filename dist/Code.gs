@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build 2b3fac7
+// Job kit 0.3.0, build cdebce5
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -1836,7 +1836,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
   }
   var match = (l, model) => l.find((m) => m.id === model || (m.aliases || []).indexOf(model) >= 0) || l.find((m) => plain(m.id) === plain(model) || m.id.indexOf(model + "-") === 0);
   var nice = (m) => m.name || m.id.split("-").map((w) => /^(gpt)$/i.test(w) ? "GPT" : /^deepseek$/i.test(w) ? "DeepSeek" : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-  var effortFor = (m, want) => !m.efforts ? want : !m.efforts.length ? "" : m.efforts.indexOf(want || "low") >= 0 ? want || "low" : m.efforts.indexOf("low") >= 0 ? "low" : m.efforts[0];
+  var effortFor = (m, want) => !m.efforts || want === "none" ? want : !m.efforts.length ? "" : m.efforts.indexOf(want || "low") >= 0 ? want || "low" : m.efforts.indexOf("low") >= 0 ? "low" : m.efforts[0];
   var mix = (x) => 4 * x.inPrice + x.outPrice;
   function planModels(places2, listed, prices, no, at, shipped = []) {
     var _a, _b;
@@ -2854,18 +2854,19 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     ],
     claude: [pick("Haiku 5.5", "claude-haiku-5-5", "medium", 0.1, 0.5, "cheapest"), pick("Sonnet 5.6", "claude-sonnet-5-6", "low", 2, 10, "more careful"), pick("Opus 5.6", "claude-opus-5-6", "low", 4, 20, "most careful")],
     openai: [pick("GPT-6 Luna", "gpt-6-luna", "medium", 0.1, 0.5, "cheapest"), pick("GPT-6.1 Terra", "gpt-6.1-terra", "low", 1, 5, "more careful"), pick("GPT-6.2 Sol", "gpt-6.2-sol", "low", 2, 10, "most careful")],
-    deepseek: [pick("DeepSeek Flash", "deepseek-flash", "low", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "low", 1.32, 3.96, "more careful")],
-    // peak prices, twice the off-peak ones
+    deepseek: [pick("DeepSeek Flash", "deepseek-flash", "none", 0.3, 1.2, "cheapest"), pick("DeepSeek V4 Pro", "deepseek-v4-pro", "none", 1.32, 3.96, "more careful")],
+    // peak prices, twice the off-peak ones. No thinking: with it, most answers hit the length limit in a real test, and the second try without it agreed
     gemini: [pick("Gemini 3.5 Flash-Lite", "gemini-3.5-flash-lite", "low", 0.3, 2.5, "cheapest"), pick("Gemini 3.8 Flash", "gemini-3.8-flash", "low", 1.5, 7.5, "more careful"), pick("Gemini 4 Neon", "gemini-4-neon", "low", 3, 15, "most careful")],
     // Here the prices are the most the kit accepts. OpenRouter usually charges less.
     openrouter: [pick("OpenRouter picks, low cost", "openrouter/auto", "tier-low", 1, 5, "cheapest"), pick("OpenRouter picks, high quality", "openrouter/auto", "tier-high", 5, 25, "most careful")]
   };
-  var LEVELS2 = { grok: ["low", "high"], claude: ["low", "medium", "high"], openai: ["low", "medium", "high"], gemini: ["low", "high"] };
+  var LEVELS2 = { grok: ["low", "high"], claude: ["low", "medium", "high"], openai: ["low", "medium", "high"], gemini: ["low", "high"], deepseek: ["none", "low", "high"] };
   var choicesFor = (p) => {
     const e = entry(p), list5 = (MODEL_CHOICES[p] || []).filter((c) => !e || e.gone.indexOf(c.model) < 0), extra2 = (e == null ? void 0 : e.extra) || [];
     const levels = (c) => {
       var _a, _b;
-      return ((_a = extra2.find((x) => x.model === c.model)) == null ? void 0 : _a.levels) || ((_b = e == null ? void 0 : e.levels) == null ? void 0 : _b[c.model]) || c.effort && LEVELS2[p] || void 0;
+      const l = ((_a = extra2.find((x) => x.model === c.model)) == null ? void 0 : _a.levels) || ((_b = e == null ? void 0 : e.levels) == null ? void 0 : _b[c.model]) || c.effort && LEVELS2[p] || void 0;
+      return l && p === "deepseek" && l.indexOf("none") < 0 ? ["none"].concat(l) : l;
     };
     return list5.map((c) => ({ ...c, levels: levels(c) })).concat(extra2.filter((x) => !list5.some((c) => c.model === x.model)).map((x) => ({ ...x, levels: levels(x) })));
   };
@@ -2874,7 +2875,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     const seed = (_a = MODEL_CHOICES[p]) == null ? void 0 : _a.find((c) => c.id === (role === "cheap" ? MODEL_CHOICES[p][0].id : STRONG2[p])), s = (_b = entry(p)) == null ? void 0 : _b.swap[role];
     return seed && s ? { ...seed, model: s.model, name: s.name, effort: s.effort, inPrice: s.inPrice, outPrice: s.outPrice } : seed;
   };
-  var STRONG2 = { grok: "grok-4.7:low", claude: "claude-opus-5-6:low", openai: "gpt-6.2-sol:low", deepseek: "deepseek-v4-pro:low", gemini: "gemini-4-neon:low", openrouter: "openrouter/auto:tier-high" };
+  var STRONG2 = { grok: "grok-4.7:low", claude: "claude-opus-5-6:low", openai: "gpt-6.2-sol:low", deepseek: "deepseek-v4-pro:none", gemini: "gemini-4-neon:low", openrouter: "openrouter/auto:tier-high" };
   var otherStrong = (c) => otherModel({ url: c.url, model: c.strong, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
   var MAKE = { openrouter: openrouterModel, grok: (c) => RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c), claude: (c) => briefer(c, claudeModel, claudeModel(c)), openai: (c) => briefer(c, openaiModel, openaiModel(c)), gemini: (c) => briefer(c, geminiModel, geminiModel(c)), deepseek: deepseekModel };
   var choiceOf = (p, id) => {
@@ -2883,7 +2884,7 @@ ${JSON.stringify(shape(system))}` }, { role: "user", content: user }]
     const at = id.lastIndexOf(":"), c = l.find((x) => x.model === id.slice(0, at) && (x.levels || []).indexOf(id.slice(at + 1)) >= 0);
     return c && { ...c, id, effort: id.slice(at + 1) };
   };
-  var withLevel = (c) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort} thinking` : "");
+  var withLevel = (c) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort === "none" ? "no" : c.effort} thinking` : "");
   var providerFor = (p, c) => MAKE[p](c);
   var per100 = (x) => +((MAX_IN * x.inPrice + (800 + (REASONING_TOKENS[x.effort] || 0)) * x.outPrice) / 1e4).toFixed(2);
   var PROVIDERS = {
@@ -3743,6 +3744,11 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
     }
     /** Once, when the two roles arrive: a key already set to its company's strong model keeps it for double-checks and scores with the cheap one. */
     migrateModels() {
+      if (!this.env.get("noThink")) this.env.mutex(() => {
+        const l = this.keys(), old = (k) => k.p === "deepseek" && k.model === "deepseek-flash:low" && !k.fix;
+        if (l.some(old)) this.saveKeys(l.map((k) => old(k) ? { ...k, model: void 0 } : k));
+        this.env.set("noThink", 1);
+      });
       if (this.env.get("roles")) return;
       this.env.mutex(() => {
         const l = this.keys();
@@ -3768,7 +3774,7 @@ ${apps.join("\n")}` : "", foot.join("\n")].filter(Boolean).join("\n\n"),
       return { name: withLevel(c), per100: per100(c) };
     }
     choiceFor(k, p) {
-      return [k.fix, k.strongFix, autoChoice(k.p, "cheap"), autoChoice(k.p, "strong"), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model && x.effort === p.effort);
+      return [k.fix, k.strongFix, autoChoice(k.p, "cheap"), autoChoice(k.p, "strong"), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model);
     }
     strongView(k) {
       var _a;
@@ -6162,7 +6168,7 @@ if(own&&!mine){mine={id:own,model:own,name:st?g.name:k.modelName,levels:[],per10
 var s=el('select',{'aria-label':(st?'Strong model for ':'Model for ')+k.label},[el('option',{value:'auto',selected:cur==='auto',text:k.p==='openrouter'?'OpenRouter picks (recommended)':'Kit picks the '+(st?'strong':'low-cost')+' model (recommended)'})].concat(list.map(function(m){return el('option',{value:m.id,selected:!!own&&m===mine,text:m.name+' · $'+m.per100.toFixed(2)+' per 100 jobs'})}),[el('option',{value:'off',selected:cur==='off',text:'Do not use'})]));
 function save(v){s.disabled=true;say(v==='off'?'Saving…':'Testing this model on a sample job…');api(st?'setStrong':'setModel',{id:k.id,model:v},function(x){take(x);say(v==='off'?'Saved':'It works. Saved');draw();load()},function(m){draw();say(m,true)})}
 s.addEventListener('change',function(){save(s.value)});
-var lv=mine&&mine.levels&&mine.levels.length>1?el('select',{'aria-label':'Thinking level for '+k.label},mine.levels.map(function(l){return el('option',{value:l.id,selected:own===mine.model+':'+l.id,text:l.id.charAt(0).toUpperCase()+l.id.slice(1)+' thinking · $'+l.per100.toFixed(2)})})):null;
+var lv=mine&&mine.levels&&mine.levels.length>1?el('select',{'aria-label':'Thinking level for '+k.label},mine.levels.map(function(l){return el('option',{value:l.id,selected:own===mine.model+':'+l.id,text:(l.id==='none'?'No':l.id.charAt(0).toUpperCase()+l.id.slice(1))+' thinking · $'+l.per100.toFixed(2)})})):null;
 if(lv)lv.addEventListener('change',function(){save(mine.model+':'+lv.value)});
 return el('div',{className:lv?'pair':''},[s,lv,cur==='auto'?line(k.p==='openrouter'?'It chooses a model for each job. At most '+money(a.per100)+' per 100 jobs':'Now '+a.name+'. About '+money(a.per100)+' per 100 jobs'):null])}
 function inp(label,ph,val,help){var i=el('input',{type:'text',autocomplete:'off',spellcheck:false,placeholder:ph,value:val===undefined?'':val});i.addEventListener('input',function(){typed=true});return {i:i,l:el('label',{},[label,i,help?el('small',{text:help}):null])}}
@@ -6812,7 +6818,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "2b3fac7");
+    env.set("timerFor", "cdebce5");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6886,7 +6892,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "2b3fac7") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "cdebce5") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
@@ -6909,7 +6915,7 @@ Read the setup guide at ${RAW} and follow it step by step. If you cannot open th
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "2b3fac7",
+        build: "cdebce5",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),

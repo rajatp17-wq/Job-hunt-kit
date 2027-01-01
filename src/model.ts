@@ -205,17 +205,17 @@ export const MODEL_CHOICES: Record<string, Choice[]> = {
     pick('Grok 4.6', 'grok-4.6', 'high', 2, 6, 'most careful, slower'), pick('Grok 4.7', 'grok-4.7', 'high', 2, 6, 'most careful, slower')],
   claude: [pick('Haiku 5.5', 'claude-haiku-5-5', 'medium', 0.1, 0.5, 'cheapest'), pick('Sonnet 5.6', 'claude-sonnet-5-6', 'low', 2, 10, 'more careful'), pick('Opus 5.6', 'claude-opus-5-6', 'low', 4, 20, 'most careful')],
   openai: [pick('GPT-6 Luna', 'gpt-6-luna', 'medium', 0.1, 0.5, 'cheapest'), pick('GPT-6.1 Terra', 'gpt-6.1-terra', 'low', 1, 5, 'more careful'), pick('GPT-6.2 Sol', 'gpt-6.2-sol', 'low', 2, 10, 'most careful')],
-  deepseek: [pick('DeepSeek Flash', 'deepseek-flash', 'low', 0.3, 1.2, 'cheapest'), pick('DeepSeek V4 Pro', 'deepseek-v4-pro', 'low', 1.32, 3.96, 'more careful')], // peak prices, twice the off-peak ones
+  deepseek: [pick('DeepSeek Flash', 'deepseek-flash', 'none', 0.3, 1.2, 'cheapest'), pick('DeepSeek V4 Pro', 'deepseek-v4-pro', 'none', 1.32, 3.96, 'more careful')], // peak prices, twice the off-peak ones. No thinking: with it, most answers hit the length limit in a real test, and the second try without it agreed
   gemini: [pick('Gemini 3.5 Flash-Lite', 'gemini-3.5-flash-lite', 'low', 0.3, 2.5, 'cheapest'), pick('Gemini 3.8 Flash', 'gemini-3.8-flash', 'low', 1.5, 7.5, 'more careful'), pick('Gemini 4 Neon', 'gemini-4-neon', 'low', 3, 15, 'most careful')],
   // Here the prices are the most the kit accepts. OpenRouter usually charges less.
   openrouter: [pick('OpenRouter picks, low cost', 'openrouter/auto', 'tier-low', 1, 5, 'cheapest'), pick('OpenRouter picks, high quality', 'openrouter/auto', 'tier-high', 5, 25, 'most careful')],
 };
 /** Thinking levels to offer when the company does not list them. */
-const LEVELS: Record<string, string[]> = { grok: ['low', 'high'], claude: ['low', 'medium', 'high'], openai: ['low', 'medium', 'high'], gemini: ['low', 'high'] };
+const LEVELS: Record<string, string[]> = { grok: ['low', 'high'], claude: ['low', 'medium', 'high'], openai: ['low', 'medium', 'high'], gemini: ['low', 'high'], deepseek: ['none', 'low', 'high'] };
 /** What a user can pick: the models the kit shipped with, and the ones the company offers now. */
 export const choicesFor = (p: string): Choice[] => {
   const e = entry(p), list = (MODEL_CHOICES[p] || []).filter((c) => !e || e.gone.indexOf(c.model) < 0), extra = e?.extra || [];
-  const levels = (c: Choice) => extra.find((x) => x.model === c.model)?.levels || e?.levels?.[c.model] || (c.effort && LEVELS[p]) || undefined;
+  const levels = (c: Choice) => { const l = extra.find((x) => x.model === c.model)?.levels || e?.levels?.[c.model] || (c.effort && LEVELS[p]) || undefined; return l && p === 'deepseek' && l.indexOf('none') < 0 ? ['none'].concat(l) : l; };
   return list.map((c) => ({ ...c, levels: levels(c) })).concat(extra.filter((x) => !list.some((c) => c.model === x.model)).map((x) => ({ ...x, levels: levels(x) })));
 };
 /** The model the kit picks by itself for first scores or for double-checks. */
@@ -224,7 +224,7 @@ export const autoChoice = (p: string, role: Role): Choice | undefined => {
   return seed && s ? { ...seed, model: s.model, name: s.name, effort: s.effort, inPrice: s.inPrice, outPrice: s.outPrice } : seed;
 };
 /** The model each company's key uses for double-checks unless the user picks another. */
-export const STRONG: Record<string, string> = { grok: 'grok-4.7:low', claude: 'claude-opus-5-6:low', openai: 'gpt-6.2-sol:low', deepseek: 'deepseek-v4-pro:low', gemini: 'gemini-4-neon:low', openrouter: 'openrouter/auto:tier-high' };
+export const STRONG: Record<string, string> = { grok: 'grok-4.7:low', claude: 'claude-opus-5-6:low', openai: 'gpt-6.2-sol:low', deepseek: 'deepseek-v4-pro:none', gemini: 'gemini-4-neon:low', openrouter: 'openrouter/auto:tier-high' };
 /** The price of an unlisted stronger model is not known, so it is planned on the safe side. */
 export const otherStrong = (c: Custom) => otherModel({ url: c.url, model: c.strong!, inPrice: Math.max(UNKNOWN_IN, c.inPrice), outPrice: Math.max(UNKNOWN_OUT, c.outPrice) });
 const MAKE: Record<string, (c: Choice) => Provider> = { openrouter: openrouterModel, grok: (c) => (RATES[c.model] ? grokModel(c.model, c.effort) : grokModel(c.model, c.effort, c)), claude: (c) => briefer(c, claudeModel, claudeModel(c)), openai: (c) => briefer(c, openaiModel, openaiModel(c)), gemini: (c) => briefer(c, geminiModel, geminiModel(c)), deepseek: deepseekModel };
@@ -234,7 +234,7 @@ export const choiceOf = (p: string, id?: string): Choice | undefined => {
   const at = id.lastIndexOf(':'), c = l.find((x) => x.model === id.slice(0, at) && (x.levels || []).indexOf(id.slice(at + 1)) >= 0);
   return c && { ...c, id, effort: id.slice(at + 1) };
 };
-export const withLevel = (c: { name: string; effort: string }) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort} thinking` : '');
+export const withLevel = (c: { name: string; effort: string }) => c.name + (c.effort && !/^tier-/.test(c.effort) ? `, ${c.effort === 'none' ? 'no' : c.effort} thinking` : '');
 export const providerFor = (p: string, c: Choice): Provider => MAKE[p](c);
 /** Rough cost of scoring 100 jobs, on the high side: a full-length posting and the planning figure for thinking. Not a measurement. */
 export const per100 = (x: { inPrice: number; outPrice: number; effort: string }) => +((MAX_IN * x.inPrice + (800 + (REASONING_TOKENS[x.effort] || 0)) * x.outPrice) / 1e4).toFixed(2);

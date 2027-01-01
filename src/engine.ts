@@ -299,6 +299,8 @@ export class Kit {
   checkCap() { return this.env.get<number>('checkCap') ?? 10; }
   /** Once, when the two roles arrive: a key already set to its company's strong model keeps it for double-checks and scores with the cheap one. */
   migrateModels() {
+    if (!this.env.get('noThink')) this.env.mutex(() => { // the kit's own DeepSeek choice used to think first
+      const l = this.keys(), old = (k: KeyRec) => k.p === 'deepseek' && k.model === 'deepseek-flash:low' && !k.fix; if (l.some(old)) this.saveKeys(l.map((k) => (old(k) ? { ...k, model: undefined } : k))); this.env.set('noThink', 1); });
     if (this.env.get('roles')) return;
     this.env.mutex(() => { const l = this.keys(); if (l.length) this.saveKeys(l.map((k) => (!k.custom && k.p !== 'openrouter' && this.ai(k).model === autoChoice(k.p, 'strong')!.model ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: undefined } : k))); this.env.set('roles', 1); });
   }
@@ -310,7 +312,7 @@ export class Kit {
     return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: k.custom ? '' : k.model === 'off' ? 'off' : this.picked(k, 'cheap')?.id || 'auto', modelName: withLevel({ name: c?.name || p.model, effort: p.effort }), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, auto: k.custom ? undefined : this.autoView(k.p, 'cheap'), cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
   }
   private autoView(p: string, role: Role) { const c = autoChoice(p, role)!; return { name: withLevel(c), per100: per100(c) }; }
-  private choiceFor(k: KeyRec, p: Provider) { return [k.fix, k.strongFix, autoChoice(k.p, 'cheap'), autoChoice(k.p, 'strong'), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model && x.effort === p.effort); }
+  private choiceFor(k: KeyRec, p: Provider) { return [k.fix, k.strongFix, autoChoice(k.p, 'cheap'), autoChoice(k.p, 'strong'), ...choicesFor(k.p)].find((x) => !!x && x.model === p.model); }
   private strongView(k: KeyRec): KeyView['strong'] {
     const p = this.strongOf({ ...k, strong: k.strong === 'off' ? undefined : k.strong });
     if (!p) return undefined;

@@ -67,7 +67,7 @@ function newer(a: Listed, b: Listed | undefined, bId: string) {
 }
 const match = (l: Listed[], model: string) => l.find((m) => m.id === model || (m.aliases || []).indexOf(model) >= 0) || l.find((m) => plain(m.id) === plain(model) || m.id.indexOf(model + '-') === 0);
 const nice = (m: Listed) => m.name || m.id.split('-').map((w) => (/^(gpt)$/i.test(w) ? 'GPT' : /^deepseek$/i.test(w) ? 'DeepSeek' : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
-const effortFor = (m: Listed, want: string) => (!m.efforts ? want : !m.efforts.length ? '' : m.efforts.indexOf(want || 'low') >= 0 ? want || 'low' : m.efforts.indexOf('low') >= 0 ? 'low' : m.efforts[0]);
+const effortFor = (m: Listed, want: string) => (!m.efforts || want === 'none' ? want : !m.efforts.length ? '' : m.efforts.indexOf(want || 'low') >= 0 ? want || 'low' : m.efforts.indexOf('low') >= 0 ? 'low' : m.efforts[0]);
 const mix = (x: { inPrice: number; outPrice: number }) => 4 * x.inPrice + x.outPrice;
 
 export interface Place extends Model { id: Role; was: string }

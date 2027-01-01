@@ -16,7 +16,7 @@ import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } 
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
 import { grokFinder, parseLinks, readPosting } from '../src/find';
-import { blurb, buildPrompt, CAPS_EARLY, MODEL_CHOICES, parseCustom, per100, providerFor, PROVIDERS, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
+import { blurb, buildPrompt, CAPS_EARLY, MODEL_CHOICES, parseCustom, per100, providerFor, PROVIDERS, grok, grokModel, maxCost, choiceOf, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
 import { escCell, escHtml, linkKey, parsePay, safeUrl } from '../src/text';
@@ -1426,9 +1426,10 @@ test('scoring test: old and new questions against the strong model, without touc
 test('an answer cut off by thinking gets one more try without it, and the test says why one is missing', () => {
   const seen: string[] = [], cut = (n: number): Res => ({ status: 200, body: JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '' } }], usage: { prompt_tokens: 2000, completion_tokens: n } }) });
   let stuck = false; const w = world({ model: (r) => { const b = JSON.parse(r.body!); seen.push(b.reasoning_effort); return b.reasoning_effort !== 'none' || stuck ? cut(4000) : asChat(85); } });
-  w.env.set('keys', [{ id: 'k1', p: 'deepseek', key: 'sk-' + 'a1'.repeat(16), at: 1, ok: w.t, model: 'deepseek-flash:low' }]); w.env.set('roles', 1); w.kit.tick();
+  w.env.set('keys', [{ id: 'k1', p: 'deepseek', key: 'sk-' + 'a1'.repeat(16), at: 1, ok: w.t, model: 'deepseek-flash:low' }]); w.env.set('roles', 1); w.kit.migrateModels(); assert.equal(w.kit.keyViews()[0].modelName, 'DeepSeek Flash, no thinking'); w.env.set('keys', w.kit.keys().map((k) => ({ ...k, model: 'deepseek-flash:low' }))); w.kit.tick();
   const done = w.jobs().filter((j) => j.state === 'scored'); assert.ok(done.length && done.every((j) => j.model === 'deepseek-flash, no thinking')); assert.ok(seen.includes('low') && seen.includes('none'));
-  const p = PROVIDERS.deepseek, q = { system: 'x', user: 'y' }; assert.ok(maxCost(p, q) >= 2 * 4000 * p.outPrice / 1e6);
+  assert.equal(w.kit.keyViews()[0].modelName, 'DeepSeek Flash, low thinking'); assert.equal(w.kit.setModel('k1', 'auto').modelName, 'DeepSeek Flash, no thinking'); w.env.set('keys', w.kit.keys().map((k) => ({ ...k, model: 'deepseek-flash:low', bad: undefined })));
+  const p = providerFor('deepseek', choiceOf('deepseek', 'deepseek-flash:low')!), q = { system: 'x', user: 'y' }; assert.ok(maxCost(p, q) >= 2 * 4000 * p.outPrice / 1e6);
   const l = w.env.get<any>('ledger'); assert.ok(l.usd > done.length * (4500 * p.outPrice + 4000 * p.inPrice) / 1e6 * 0.99, 'both tries are paid for');
   const tab: string[][][] = []; w.env.testTab = (r) => { tab.push(r); }; done.forEach((j) => { j.pasted = true; j.job.url = 'https://example.com/' + j.ref; j.job.description = 'Own checkout.'; w.env.saveJobs([j]); });
   const run = () => { let t = w.kit.scoringTest(true); for (let i = 0; i < 20 && !t.done; i++) t = w.kit.scoringTest(); return tab.pop()!; };
