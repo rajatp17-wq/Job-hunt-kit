@@ -7,7 +7,7 @@ import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, m
 import { FIND_COST, nearMiss, parseLinks, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
-import { clean, has, norm, payLabel, setRates, yearlyUsd } from './text';
+import { clean, clip, has, norm, payLabel, setRates, yearlyUsd } from './text';
 import { Tracker, type Grid } from './tracker';
 
 export interface Env {
@@ -27,23 +27,29 @@ export interface Env {
   provider: Provider;
   settingsTab?: () => SettingsTab;
   runLog?(rows: string[][]): void; // replaces the Run log tab
+  reviewTab?: () => ReviewTab;     // where the user answers for jobs without a posting
 }
 
 export interface Rec {
-  ref: string; job: Job; seen: number; state: 'queued' | 'scored' | 'rejected' | 'expired'; rank: number;
+  ref: string; job: Job; seen: number; state: 'queued' | 'scored' | 'review' | 'rejected' | 'expired'; // review = no posting found, the user decides
+  rank: number;
   miss?: string; score?: number; tier?: Tier | null; reason?: string; gaps?: string; about?: string; chance?: string;
   tries?: number; factors?: string; shown?: string; change?: string; ver?: string; parked?: string; dirty?: boolean;
   shadowShown?: boolean; redo?: number; looked?: boolean;
-  open?: boolean;    // no description, so the user should judge it
+  doneAt?: number;   // when it was scored or sent to manual review
+  pasted?: boolean;  // the user supplied the description, so it is kept
   points?: string;   // how the score was built
-  searched?: boolean; // the web was searched for its posting
+  finds?: number; findDay?: string; // web searches for its posting
   near?: string;     // what that search left us with when nothing matched
+  fetches?: number;  // failed attempts to open its page
   pre?: number;      // rules version that filtered it out before scoring
 }
-interface Decision { action: 'applied' | 'skip' | 'later'; at: number; until?: number; reason?: string }
+/** The Manual review tab. Rows are 0-based and include the heading. */
+export interface ReviewTab { read(): string[][]; add(rows: string[][]): void; result(row: number, text: string): void; remove(row: number): void; url(): string }
+interface Decision { action: 'applied' | 'skip' | 'later' | 'interested'; at: number; until?: number; reason?: string }
 interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
-  day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; open?: Item[]; openMore?: number; dropped?: Item[]; droppedMore?: number; filtered?: Record<string, number>;
+  day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; review?: Item[]; reviewMore?: number; waiting?: number; reviewUrl?: string; dropped?: Item[]; droppedMore?: number; filtered?: Record<string, number>;
   stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number; searched?: number; located?: number };
   errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[]; next?: string;
 }
@@ -55,6 +61,7 @@ interface Run {
   day: string; started: number; phase: 'alerts' | 'scan' | 'lookup' | 'score' | 'done'; boards: Board[]; cursor: number; calls: number; v: number;
   stats: Briefing['stats']; errors: string[]; cap?: string; modelError?: string; preview?: boolean; notified?: boolean; doneAt?: number; crashes?: number;
   filtered?: Record<string, number>; lookups?: number; rescore?: boolean;
+  again?: boolean;     // reopened to score a pasted description
   daily?: boolean;     // today's scheduled run has started, this one or an earlier one
   manual?: boolean;
   retry?: number; probe?: boolean; nextTry?: number;
@@ -70,11 +77,13 @@ const MIN = 60e3, DAY = 864e5;
 const MAX_APPS = 25;
 const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 25, PREVIEW_LOOKUPS = 3;
 /** Web searches for postings: a daily count, and at most half of each spending cap so scoring always has budget. */
-const MAX_FINDS = 10, PREVIEW_FINDS = 3, FIND_BATCH = 4;
+const MAX_FINDS = 20, PREVIEW_FINDS = 3, FIND_BATCH = 4;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
 const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filtered || {}); f[why] = (f[why] || 0) + 1; };
 const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if (d.indexOf(r.ref) < 0) d.push(r.ref); };
-const MAX_OPEN = 10, MAX_DROPPED = 25;
+/** Results in the Manual review tab. Rows that start with CHECK or NOTED are looked at again. */
+const CHECK = 'Please check: ', NOTED = 'Noted: ', WAITING = 'Waiting to be scored', MIN_TEXT = 300;
+const MAX_REVIEW = 25, MAX_DROPPED = 25;
 const age = (r: Rec, now: number) => now - (r.redo || r.seen);
 const FIX: Record<string, string> = {
   auth: 'The model API rejected the key. Create a new key and save it on the settings page.',
@@ -337,13 +346,15 @@ export class Kit {
     if (active(run, day)) return this.guarded(day);
     const asked = this.sheetRescore();
     if (asked) return asked;
+    const pasted = this.leased(() => this.answers());
+    if (pasted === true && run && run.day === day && !run.modelError && !run.cap) return this.guarded(day, 'answer');
     // A rescore or manual run earlier in the day must not use up the scheduled run.
     if (hour >= this.settings().hour && !(run && run.day === day && isDaily(run))) return this.guarded(day, 'daily');
     if (!run || run.day !== day) return 'idle';
     if (run.nextTry && this.env.now() >= run.nextTry) return this.guarded(day, 'retry');
     return this.watchdog(run);
   }
-  private guarded(day: string, how?: 'daily' | 'retry') {
+  private guarded(day: string, how?: 'daily' | 'retry' | 'answer') {
     return String(this.leased(() => {
       try { return this.advance(how); } catch (e) {
         const r = this.env.get<Run>('run');
@@ -382,11 +393,12 @@ export class Kit {
       stats: { sources: 0, found: 0, fresh: 0, scored: 0, queued: 0, usd: 0, alerts: 0 }, errors: bad ? ['Settings tab edits not applied: ' + bad] : [], preview, filtered: {} };
   }
 
-  private advance(how?: 'daily' | 'retry' | 'manual'): string {
+  private advance(how?: 'daily' | 'retry' | 'manual' | 'answer'): string {
     const t0 = this.env.now(), s = this.settings(), day = this.today().day;
     let run = this.env.get<Run>('run');
     const fresh = !run || run.day !== day || how === 'manual' || (how === 'daily' && !isDaily(run));
     if (fresh) {
+      this.answers();
       run = this.newRun();
       if (how === 'manual') run.manual = true;
       // A manual run counts as the scheduled one only once the scheduled hour has come.
@@ -395,6 +407,9 @@ export class Kit {
     } else if (how === 'retry') {
       const l = this.ledger(); l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
       Object.assign(run!, { phase: 'score', retry: (run!.retry || 0) + 1, probe: true, modelError: undefined, cap: undefined, nextTry: undefined, doneAt: undefined });
+      this.env.set('run', run);
+    } else if (how === 'answer') {
+      Object.assign(run!, { phase: 'score', again: true, drops: [], doneAt: undefined });
       this.env.set('run', run);
     } else if (run!.phase === 'done') return 'idle';
     if (!run) return 'idle';
@@ -418,8 +433,9 @@ export class Kit {
     const known = rules.boards.concat(this.dir);
     if (run.phase === 'alerts' && !run.preview && !run.rescore) this.trackApps(run, s, jobs);
     const apps = this.apps();
+    if (run.phase === 'alerts' && !run.preview && !run.rescore) this.carryOver(run, rules, known, jobs);
     if (run.phase === 'alerts' || run.phase === 'scan') {
-      const tracked = this.tracked(run, s);
+      const tracked = this.tracked(run, s), dec = this.decisions();
       const index = new Map<string, Rec>();
       for (const r of jobs) for (const k of keysOf(r.job)) index.set(k, r);
       const recent = jobs.filter((r) => now - r.seen < 90 * DAY);
@@ -440,6 +456,7 @@ export class Kit {
             else { Object.assign(dup, { pre: run.v, reason: v.detail }); dup.job.description = undefined; dup.job.detailUrl = undefined; }
             continue;
           }
+          if (dup && dup.state === 'review' && j.verified && !dec[dup.ref]) Object.assign(dup, { state: 'queued', shown: undefined, reason: undefined });
           if (dup) { this.merge(dup, j, rules); for (const k of keysOf(dup.job)) index.set(k, dup); continue; }
           if (apps.some((a) => sameApplied(a, j))) { count(run, 'applied'); continue; }
           if (tracked.some((t) => inTracker(j, t))) { count(run, 'in tracker'); continue; }
@@ -458,7 +475,7 @@ export class Kit {
       };
       if (run.phase === 'alerts' && run.rescore) run.phase = 'scan';
       if (run.phase === 'alerts') {
-        const since = run.preview ? now - 3 * DAY : Math.max(now - 3 * DAY, (this.env.get<number>('mailSince') || now - 2 * DAY) - 60 * MIN);
+        const since = run.preview ? now - 3 * DAY : Math.max(now - 14 * DAY, (this.env.get<number>('mailSince') || now - 2 * DAY) - 60 * MIN);
         try {
           let bad = 0;
           for (const e of this.env.mail(gmailQuery(s.forwarders, since), s.includeTrash)) {
@@ -479,7 +496,7 @@ export class Kit {
         this.env.http(batch.map((b) => ({ url: feedUrl(b) }))).forEach((res, i) => {
           try {
             if (res.status !== 200) throw new Error(res.status ? 'HTTP ' + res.status : 'no response');
-            const redo = run.rescore ? jobs.filter((r) => r.redo && r.state === 'queued' && r.job.verified && !r.looked) : [];
+            const redo = jobs.filter((r) => r.redo && r.state === 'queued' && r.job.verified && !r.looked);
             const list = parseFeed(batch[i], res.body, (t) => titleMatches(t, rules) || redo.some((r) => r.job.title === clean(t)) || (count(run, 'title'), false));
             for (const r of redo) {
               const b = boardOf(r.job, known);
@@ -493,17 +510,19 @@ export class Kit {
       }
       if (run.cursor < run.boards.length) return;
       const q = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
-      q.forEach((r, i) => { if (i >= MAX_QUEUE || age(r, now) > 3 * DAY) Object.assign(r, { state: 'expired', dirty: true, job: { ...r.job, description: undefined } }); });
+      // Unscored jobs never expire with age. Only an overfull queue sheds its lowest-ranked jobs, and says so.
+      q.slice(MAX_QUEUE).forEach((r) => { Object.assign(r, { state: 'expired', reason: `Not scored: more than ${MAX_QUEUE} jobs were waiting, and this ranked lowest`, dirty: true, job: { ...r.job, description: undefined } }); drop(run, r); });
       run.phase = 'lookup'; save();
     }
     if (run.phase === 'lookup') { this.lookup(run, rules, known, jobs, save, timeLeft); if (run.phase === 'lookup') return; }
     // Recheck the tracker now that leads carry their full postings, and again before briefing.
     if (run.phase === 'score') {
-      this.find(run, rules, jobs, save, timeLeft);
+      if (!this.find(run, rules, jobs, save, timeLeft)) return;
+      this.toReview(run, jobs);
       this.dropApplied(run, jobs);
       this.dropTracked(run, s, jobs.filter((r) => r.state === 'queued'));
       this.score(run, rules, jobs, save, timeLeft);
-      if ((run.phase as string) === 'done') this.dropTracked(run, s, jobs.filter((r) => r.state === 'scored' && (r.tier || r.open) && !r.shown));
+      if ((run.phase as string) === 'done') this.dropTracked(run, s, jobs.filter((r) => ((r.state === 'scored' && r.tier) || r.state === 'review') && !r.shown));
     }
   }
 
@@ -522,7 +541,7 @@ export class Kit {
     for (const r of list) {
       // Jobs the kit itself put in the tracker may come back after a snooze or pay rise.
       if (r.change || dec[r.ref] || !tracked.some((t) => inTracker(r.job, t))) continue;
-      Object.assign(r, { state: 'rejected', reason: 'in tracker', tier: null, open: undefined, dirty: true });
+      Object.assign(r, { state: 'rejected', reason: 'in tracker', tier: null, dirty: true });
       r.job.description = undefined; count(run, 'in tracker');
     }
   }
@@ -531,7 +550,7 @@ export class Kit {
   private lookup(run: Run, rules: Rules, known: Board[], jobs: Rec[], save: () => void, timeLeft: () => boolean) {
     const now = this.env.now(), max = run.preview ? PREVIEW_LOOKUPS : MAX_LOOKUPS;
     const missed = this.env.get<Record<string, number>>('noBoard') || {};
-    const leads = jobs.filter((r) => r.state === 'queued' && !r.job.verified && !r.looked).sort((a, b) => b.rank - a.rank);
+    const leads = jobs.filter((r) => r.state === 'queued' && !r.job.verified && !r.job.description && !r.looked).sort((a, b) => b.rank - a.rank);
     while (leads.length && (run.lookups || 0) < max) {
       if (!timeLeft()) return;
       const name = norm(leads[0].job.company);
@@ -567,19 +586,22 @@ export class Kit {
   }
 
   /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
-  private find(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
-    const p = this.env.provider, key = this.env.get<string>('apiKey'), caps = this.caps(), now = this.env.now();
-    if (!p.find || !key) return;
-    const leads = jobs.filter((r) => r.state === 'queued' && !r.job.verified && !r.job.description && !r.searched && r.parked !== run.day).sort((a, b) => b.rank - a.rank);
-    while (leads.length && timeLeft()) {
+  private find(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean): boolean {
+    const p = this.env.provider, key = this.env.get<string>('apiKey'), caps = this.caps(), now = this.env.now(), dec = this.decisions();
+    if (!p.find || !key) return true;
+    // Jobs never searched go first, oldest first. Jobs still waiting for a manual answer get one more try on a later day.
+    const leads = jobs.filter((r) => !r.job.verified && !r.job.description && r.findDay !== run.day && r.parked !== run.day && (r.state === 'queued' || (r.state === 'review' && !run.preview && !dec[r.ref] && (r.finds || 0) < 2)))
+      .sort((a, b) => (a.finds || 0) - (b.finds || 0) || Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
+    while (leads.length) {
+      if (!timeLeft()) return false;
       const l = this.ledger(), batch: Rec[] = [];
-      if (l.tripped) return;
+      if (l.tripped) return true;
       const max = run.preview ? PREVIEW_FINDS - (run.stats.searched || 0) : MAX_FINDS - (l.finds || 0);
       for (const r of leads.slice(0, Math.min(run.probe ? 1 : FIND_BATCH, max))) {
         if ((l.findUsd || 0) + FIND_COST > caps.usdPerDay / 2 || (l.monthFindUsd || 0) + FIND_COST > caps.usdPerMonth / 2 || reserve(l, caps, FIND_COST, run.calls, false)) break;
         run.calls++; l.finds = (l.finds || 0) + 1; l.findUsd = (l.findUsd || 0) + FIND_COST; l.monthFindUsd = (l.monthFindUsd || 0) + FIND_COST; batch.push(r);
       }
-      if (!batch.length) return;
+      if (!batch.length) return true;
       leads.splice(0, batch.length);
       this.env.set('ledger', l); // persisted before any call
       const got: { r: Rec; url: string }[] = []; let ok = 0, trip = '';
@@ -589,7 +611,7 @@ export class Kit {
         let actual = FIND_COST, urls: string[] = [];
         const kind = res.status === 200 ? '' : p.classify(res);
         if (kind === 'auth' || kind === 'credit') trip = kind;
-        else { r.searched = true; run.stats.searched = (run.stats.searched || 0) + 1; }
+        else { r.finds = (r.finds || 0) + 1; r.findDay = run.day; r.near = ' The web search failed.'; run.stats.searched = (run.stats.searched || 0) + 1; }
         if (res.status === 200) {
           ok++;
           try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; urls = parseLinks(u.text); } catch { /* no usable links */ }
@@ -605,11 +627,12 @@ export class Kit {
       this.env.set('ledger', l);
       if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
         const { r, url } = got[i];
-        if (r.job.verified || r.state !== 'queued' || res.status !== 200) return;
+        if (r.job.verified || res.status !== 200) return;
         let j: Job | null = null;
         try { j = readPosting(r.job, url, res.body, now); } catch { /* unreadable page */ }
         if (!j) return;
         run.stats.located = (run.stats.located || 0) + 1; delete r.near;
+        Object.assign(r, { state: 'queued', shown: undefined, reason: undefined });
         const keys = keysOf(j);
         if (jobs.some((o) => o !== r && keysOf(o.job).some((k) => keys.indexOf(k) >= 0))) { Object.assign(r, { state: 'rejected', reason: 'duplicate' }); r.job.description = undefined; count(run, 'duplicate'); return; }
         const v = evaluate(j, rules);
@@ -618,6 +641,110 @@ export class Kit {
       });
       save();
     }
+    return true;
+  }
+
+  /** Brings every job that was never scored into this run, whatever stopped it earlier. */
+  private carryOver(run: Run, rules: Rules, known: Board[], jobs: Rec[]) {
+    const now = this.env.now();
+    for (const r of jobs) {
+      // Earlier versions dropped waiting jobs after three days without giving a reason.
+      const lost = r.state === 'expired' && !r.reason && r.score === undefined && now - r.seen < 30 * DAY;
+      if (lost || (r.state === 'queued' && r.job.verified && !r.job.description && !r.job.detailUrl)) this.requeue(r, run, rules, known, r.redo || now);
+    }
+  }
+  private requeue(r: Rec, run: Run, rules: Rules, known: Board[], at: number) {
+    Object.assign(r, { state: 'queued', redo: at, looked: false, dirty: true, rank: prerank(r.job, rules) });
+    if (r.job.description) return;
+    if (r.job.source === 'web') { r.job.detailUrl = r.job.url; r.looked = true; return; }
+    const b = r.job.verified ? boardOf(r.job, known) : null;
+    if (!b) return;
+    if (b.kind === 'greenhouse') { r.job.detailUrl = detailUrl(b.slug, r.job.id.split(':')[1]); r.looked = true; }
+    else if (!run.boards.some((x) => boardKey(x) === boardKey(b))) run.boards.push(b);
+  }
+
+  // ---- manual review ----
+  private review(r: Rec, why: string) {
+    r.job.description = undefined; delete r.job.detailUrl;
+    Object.assign(r, { state: 'review', reason: `No full posting found, so not scored.${why}`, doneAt: this.env.now(), shown: undefined, score: undefined, tier: null, dirty: true });
+  }
+  /** Queued jobs that still have no posting go to the user, once the kit has really looked. */
+  private toReview(run: Run, jobs: Rec[]) {
+    const now = this.env.now();
+    for (const r of jobs) {
+      if (r.state !== 'queued' || r.job.description || r.job.detailUrl) continue;
+      if (r.job.verified ? age(r, now) > 3 * DAY : r.finds) this.review(r, r.job.verified ? ' Its page could not be read.' : r.near || '');
+      else if (!r.job.verified && (run.preview || age(r, now) > 2 * DAY)) this.review(r, ' The kit could not search the web for it yet, and will when it can.');
+    }
+  }
+  /** Applies what the user entered in the Manual review tab. True when a pasted description waits for scoring. */
+  private answers(): boolean {
+    let t: ReviewTab, rows: string[][];
+    try { if (!this.env.reviewTab) return false; t = this.env.reviewTab(); rows = t.read(); } catch { return false; }
+    const s = this.settings(), live = s.shadow === false && !!s.tracker;
+    const todo = rows.map((c, i) => ({ i, ref: c[0], answer: clean(c[6], 40), why: clean(c[7], 300), text: String(c[8] || '').trim(), was: String(c[9] || '') }))
+      .filter((x) => x.i && x.ref && (x.answer || x.text) && (!x.was || x.was.indexOf(CHECK) === 0 || (live && x.was.indexOf(NOTED) === 0)));
+    if (!todo.length) return false;
+    const jobs = this.env.loadJobs();
+    // Pasting into a selected cell, not an open one, spreads the lines over the rows below.
+    const split = todo.some((x) => x.text && !x.answer && x.text.length < MIN_TEXT);
+    let score = false;
+    for (const x of todo) {
+      const r = jobs.find((j) => j.ref === x.ref);
+      let out: string;
+      try {
+        if (!r) out = 'This job is no longer stored';
+        else if (/^(interested|yes)\b/i.test(x.answer)) out = this.answer(r, 'interested', x.why);
+        else if (/^(not|no)\b/i.test(x.answer)) out = this.answer(r, 'not_for_me', x.why);
+        else if (x.answer) out = CHECK + 'pick Interested or Not for me';
+        else if (split) out = CHECK + 'the pasted text is too short, or was spread over several rows. Clear it, double-click one cell, then paste';
+        else { out = this.answer(r, 'description', x.text); score = score || out === WAITING; }
+      } catch (e) { out = CHECK + clean((e as Error).message, 150); }
+      this.env.saveJobs(jobs.filter((j) => j.dirty).map((j) => { delete j.dirty; return j; }));
+      if (out !== x.was) t.result(x.i, out);
+    }
+    return score;
+  }
+  private answer(r: Rec, kind: 'interested' | 'not_for_me' | 'description', text: string): string {
+    if (kind === 'not_for_me') {
+      const { tracker } = this.decide({ action: 'skip', ref: r.ref, reason: text || 'Not for me' });
+      if (r.state === 'review' || r.state === 'queued') Object.assign(r, { state: 'rejected', reason: 'You said no' + (text ? ': ' + text : ''), dirty: true });
+      return 'Closed' + (tracker === 'added' || tracker === 'updated' ? ', and marked Skipped in your tracker' : '');
+    }
+    if (kind === 'interested') return this.env.mutex(() => {
+      const s = this.settings(), d = this.decisions();
+      d[r.ref] = { action: 'interested', at: this.env.now(), reason: text || undefined };
+      this.env.set('decisions', d);
+      if (!s.tracker || s.shadow !== false) return NOTED + 'it goes to your tracker once tracker writes are on (shadow mode off)';
+      const n = this.tracker(s)!.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in manual review.', note: text }], inTracker);
+      return n ? 'Added to your tracker as Shortlisted' : 'Already in your tracker';
+    });
+    if (text.trim().length < MIN_TEXT) throw new Error('the job description is too short');
+    const rules = this.rules().rules;
+    this.prepare(rules);
+    this.env.mutex(() => { const d = this.decisions(); if (d[r.ref]) { delete d[r.ref]; this.env.set('decisions', d); } });
+    r.job.description = text.trim().slice(0, 9000); delete r.job.detailUrl;
+    Object.assign(r, { pasted: true, dirty: true, shown: undefined, parked: undefined, tries: 0 });
+    const v = evaluate(r.job, rules);
+    if (!v.ok) { Object.assign(r, { state: 'rejected', reason: v.detail }); return 'Dropped: ' + v.detail; }
+    Object.assign(r, { state: 'queued', reason: undefined, miss: v.miss, rank: prerank(r.job, rules, v.miss) });
+    return WAITING;
+  }
+  /** Adds new jobs to the Manual review tab, fills in results, and clears rows settled a week ago. */
+  private syncReview(jobs: Rec[]) {
+    if (!this.env.reviewTab) return;
+    const need = jobs.filter((r) => r.state === 'review'), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old: number[] = [];
+    rows.forEach((c, i) => {
+      const r = i ? jobs.find((j) => j.ref === c[0]) : undefined, was = String(c[9] || '');
+      if (!r) return;
+      if (was === WAITING || (!was && !c[6] && !c[8])) {
+        if (r.state === 'scored') t.result(i, r.tier ? `Scored ${r.score}: ${r.tier}` : clip(`Dropped: ${r.reason || 'below your bar'}`, 400));
+        else if (r.state === 'rejected') t.result(i, clip(`Dropped: ${r.reason}`, 400));
+      } else if (was && was.indexOf(CHECK) && was.indexOf(NOTED) && now - (dec[r.ref]?.at || r.doneAt || r.seen) > 7 * DAY) old.push(i);
+    });
+    const add = need.filter((r) => !dec[r.ref] && !rows.some((c) => c[0] === r.ref));
+    if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, r.reason || '', '', '', '', '']));
+    old.reverse().forEach((i) => t.remove(i));
   }
 
   private merge(r: Rec, j: Job, rules: Rules) {
@@ -639,24 +766,26 @@ export class Kit {
   private score(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
     const chosen = this.settings().model, p = chosen && chosen !== this.env.provider.model ? grokModel(chosen, this.settings().reasoningEffort) : this.env.provider, caps = this.caps(), key = this.env.get<string>('apiKey');
     const limit = run.preview ? 5 : Infinity;
-    const queue = () => jobs.filter((r) => r.state === 'queued' && r.parked !== run.day).sort((a, b) => b.rank - a.rank);
-    if (!key && queue().length) { run.modelError = 'auth'; run.phase = 'done'; return; }
+    // Jobs left from earlier runs go first.
+    const queue = () => jobs.filter((r) => r.state === 'queued' && (r.job.description || r.job.detailUrl) && r.parked !== run.day).sort((a, b) => Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
+    if (!key && jobs.some((r) => r.state === 'queued')) { run.modelError = 'auth'; run.phase = 'done'; return; }
     while (timeLeft()) {
       const l = this.ledger();
       if (run.stats.scored >= limit) break;
       let batch = queue().slice(0, Math.min(run.probe ? 1 : BATCH, limit - run.stats.scored));
-      if (!batch.length) break;
+      if (!batch.length) { if (l.tripped && jobs.some((r) => r.state === 'queued')) run.modelError = l.tripped; break; }
       if (l.tripped) { run.modelError = l.tripped; break; }
       // Fetch full descriptions only for jobs about to be scored, then recheck hard rules.
       const need = batch.filter((r) => r.job.detailUrl);
       if (need.length) this.env.http(need.map((r) => ({ url: r.job.detailUrl! }))).forEach((res, i) => {
         const r = need[i]; r.dirty = true;
         if (res.status === 404) { Object.assign(r, { state: 'rejected', reason: 'closed' }); count(run, 'closed'); return; }
-        try { if (res.status === 200) { if (r.job.source === 'web') r.job.description = readPosting(r.job, r.job.url, res.body, this.env.now())?.description; else applyDetail(r.job, res.body); } } catch { /* score without details */ }
-        delete r.job.detailUrl;
+        if (res.status !== 200) { r.fetches = (r.fetches || 0) + 1; if (r.fetches < 3 && !run.preview) r.parked = run.day; else this.review(r, ' Its page could not be read.'); return; }
+        try { if (r.job.source === 'web') r.job.description = readPosting(r.job, r.job.url, res.body, this.env.now())?.description; else applyDetail(r.job, res.body); } catch { /* unreadable */ }
+        if (r.job.description) delete r.job.detailUrl; else this.review(r, ' Its page could not be read.');
       });
       batch = batch.filter((r) => {
-        if (r.state !== 'queued') return false;
+        if (r.state !== 'queued' || r.parked === run.day) return false;
         const v = evaluate(r.job, rules);
         if (!v.ok) { count(run, v.why); drop(run, r); Object.assign(r, { state: 'rejected', reason: v.detail, pre: run.v, dirty: true }); r.job.description = undefined; return false; }
         r.miss = v.miss; return true;
@@ -682,11 +811,11 @@ export class Kit {
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text);
             const full = !!r.job.description;
-            const { out, open, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss);
-            Object.assign(r, { state: 'scored', score, reason: open && r.near ? reason + (/[.!?…]$/.test(reason) ? '' : '.') + r.near : reason, gaps, factors, chance, points, open: open || undefined,
+            const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss);
+            Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(),
               about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
-            if (!r.tier && !r.open) drop(run, r);
-            r.job.description = undefined;
+            if (!r.tier) drop(run, r);
+            if (!r.pasted) r.job.description = undefined;
             run.stats.scored++; okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
         } else {
@@ -712,24 +841,23 @@ export class Kit {
   private brief(run: Run, s: Settings, jobs: Rec[], rules: Rules): Briefing {
     const dec = this.decisions(), now = this.env.now();
     const fresh = (r: Rec) => {
-      if (r.state !== 'scored') return false;
       const d = dec[r.ref];
       if (d) return d.action === 'later' && (d.until || 0) <= now;
-      return !r.shown && age(r, now) < 7 * DAY;
+      return !r.shown && now - Math.max(r.doneAt || 0, r.redo || r.seen) < 7 * DAY;
     };
-    const open = jobs.filter((r) => r.tier && fresh(r));
-    const look = jobs.filter((r) => r.open && !r.tier && fresh(r)).sort((a, b) => (b.score || 0) - (a.score || 0) || b.rank - a.rank);
-    const refs = run.drops || [], lost = jobs.filter((r) => refs.indexOf(r.ref) >= 0 && !r.tier && !r.open && r.state !== 'queued').sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
+    const open = jobs.filter((r) => r.state === 'scored' && r.tier && fresh(r));
+    const look = jobs.filter((r) => r.state === 'review' && fresh(r)).sort((a, b) => b.rank - a.rank);
+    const refs = run.drops || [], lost = jobs.filter((r) => refs.indexOf(r.ref) >= 0 && !r.tier && r.state !== 'queued' && r.state !== 'review').sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
     const { picked, more } = select(open, rules, (r) => r.job.company);
     const queued = jobs.filter((r) => r.state === 'queued').sort((a, b) => b.rank - a.rank);
     run.stats.queued = queued.length;
     run.stats.usd = Math.round(run.stats.usd * 10000) / 10000;
     return { day: run.day, at: now, shadow: s.shadow !== false, preview: run.preview || undefined, picked: picked.map(item), more: more.slice(0, 30).map(item),
-      open: look.slice(0, MAX_OPEN).map(item), openMore: Math.max(0, look.length - MAX_OPEN),
+      review: look.slice(0, MAX_REVIEW).map(item), reviewMore: Math.max(0, look.length - MAX_REVIEW), waiting: run.preview ? undefined : jobs.filter((r) => r.state === 'review' && r.shown && !dec[r.ref]).length,
       ...(run.preview ? {} : { dropped: lost.slice(0, MAX_DROPPED).map(item), droppedMore: Math.max(0, lost.length - MAX_DROPPED) }),
       unscored: run.cap || run.modelError || queued.some((r) => r.parked) ? queued.slice(0, 5).map(item) : [],
       stats: run.stats, errors: run.errors.slice(0, 20), filtered: run.filtered,
-      rejected: run.preview ? jobs.filter((r) => r.state === 'scored' && !r.tier && !r.open).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5).map(item) : undefined, cap: run.cap, modelError: run.modelError ? FIX[run.modelError] : undefined };
+      rejected: run.preview ? jobs.filter((r) => r.state === 'scored' && !r.tier).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5).map(item) : undefined, cap: run.cap, modelError: run.modelError ? FIX[run.modelError] : undefined };
   }
 
   private finish(run: Run, s: Settings, jobs: Rec[], save: () => void, rules: Rules) {
@@ -744,7 +872,8 @@ export class Kit {
         notes: [r.reason, r.gaps && 'Gaps: ' + r.gaps, r.miss && 'Miss: ' + r.miss].filter(Boolean).map((x) => (/[.!?…]$/.test(x!) ? x : x + '.')).join(' ') })), inTracker));
     } catch (e) { b.errors.push('Tracker write failed: ' + clean((e as Error).message, 150)); }
     const shadow = this.settings().shadow !== false;
-    const seen = refs.concat((b.open || []).map((i) => i.ref));
+    try { this.syncReview(jobs); if (b.review?.length || b.waiting) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('Manual review tab: ' + clean((e as Error).message, 150)); }
+    const dec = this.decisions(), seen = refs.concat(jobs.filter((r) => r.state === 'review' && !r.shown && !dec[r.ref]).map((r) => r.ref), (b.review || []).map((i) => i.ref));
     for (const r of jobs) if (seen.indexOf(r.ref) >= 0) { r.shown = run.day; r.shadowShown = shadow; r.dirty = true; }
     this.env.mutex(() => { const d = this.decisions(); let ch = false; for (const k of seen) if (d[k]?.action === 'later') { delete d[k]; ch = true; } if (ch) this.env.set('decisions', d); });
 
@@ -768,15 +897,15 @@ export class Kit {
     if (run.modelError) b.modelError = this.problem(run);
     // A later run on the same day adds to the briefing an agent may not have read yet.
     const before = run.rescore && !run.retry ? null : this.env.get<Briefing>('briefing');
-    this.env.set('briefing', before && before.day === run.day ? { ...b, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b.picked), open: (before.open || []).filter((i) => seen.indexOf(i.ref) < 0).concat(b.open || []), dropped: (before.dropped || []).concat(b.dropped || []).slice(-60), applications: (before.applications || []).concat(news) } : b);
+    this.env.set('briefing', before && before.day === run.day ? { ...b, picked: before.picked.filter((i) => refs.indexOf(i.ref) < 0).concat(b.picked), review: (before.review || []).filter((i) => seen.indexOf(i.ref) < 0).concat(b.review || []), dropped: (before.dropped || []).concat(b.dropped || []).slice(-60), applications: (before.applications || []).concat(news) } : b);
     if (st && st.notes.length) this.env.set('apps', { ...st, notes: [] });
     const wait = s.agentSync && s.notify === 'email' && b.picked.length > 0;
     run.notified = !wait;
     save(); this.log(run);
-    if (b.modelError) this.alert('model', `scoring paused, ${PAUSED[run.modelError!] || 'model error'}`, [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [], open: [], dropped: [] });
+    if (b.modelError) this.alert('model', `scoring paused, ${PAUSED[run.modelError!] || 'model error'}`, [b.modelError, 'Top unscored jobs are below.'], { ...b, picked: [], more: [], review: [], dropped: [] });
     if (b.errors.length) this.alert('source', 'some sources failed', b.errors.concat('Results below are partial.'), wait || s.notify === 'none' ? b : undefined);
     // Every run reports back, even when it finds nothing. Repeated retries stay quiet.
-    const quiet = run.retry ? !b.picked.length && !b.open?.length : !!(b.modelError || b.errors.length) && !b.picked.length && !b.open?.length && !b.applications && !(b.cap && b.unscored.length);
+    const quiet = run.retry || run.again ? !b.picked.length && !b.review?.length : !!(b.modelError || b.errors.length) && !b.picked.length && !b.review?.length && !b.applications && !(b.cap && b.unscored.length);
     if (!wait && s.notify === 'email' && !quiet) this.env.send(renderBriefing(b));
   }
 
@@ -826,14 +955,8 @@ export class Kit {
           continue;
         }
         kept.push(r);
-        for (const k of ['score', 'factors', 'chance', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver', 'open', 'points', 'pre'] as const) delete r[k];
-        Object.assign(r, { state: 'queued', redo: now, looked: false, dirty: true });
-        r.rank = prerank(r.job, rules);
-        const b = r.job.verified ? boardOf(r.job, known) : null;
-        if (r.job.source === 'web') { r.job.detailUrl = r.job.url; r.looked = true; continue; }
-        if (!b) continue;
-        if (b.kind === 'greenhouse') { r.job.detailUrl = detailUrl(b.slug, r.job.id.split(':')[1]); r.looked = true; }
-        else if (!run.boards.some((x) => boardKey(x) === boardKey(b))) run.boards.push(b);
+        for (const k of ['score', 'factors', 'chance', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver', 'points', 'pre', 'doneAt', 'fetches'] as const) delete r[k];
+        this.requeue(r, run, rules, known, now);
       }
       run.rescore = true;
       this.dropTracked(run, this.settings(), kept);
@@ -870,9 +993,23 @@ export class Kit {
         if (!b) return { briefing: null };
         const dec = this.decisions(), keep = (i: Item) => !dec[i.ref];
         this.pickedUp(b);
-        return { ...b, ageHours: Math.round((this.env.now() - b.at) / 36e5), picked: b.picked.filter(keep), open: (b.open || []).filter(keep), moreCount: b.more.length, more: req.more === true ? b.more.filter(keep) : undefined };
+        return { ...b, ageHours: Math.round((this.env.now() - b.at) / 36e5), picked: b.picked.filter(keep), review: (b.review || []).filter(keep), moreCount: b.more.length, more: req.more === true ? b.more.filter(keep) : undefined };
       }
       case 'applied': case 'skip': case 'later': return this.decide(req);
+      case 'review': {
+        const kind = req.answer;
+        if (['interested', 'not_for_me', 'description'].indexOf(kind) < 0) throw new Error('answer is interested, not_for_me or description');
+        const out = this.leased(() => {
+          const r = this.env.loadJobs().find((j) => j.ref === String(req.ref || ''));
+          if (!r) throw new Error('Unknown job ' + clean(req.ref, 20));
+          const result = this.answer(r, kind, kind === 'description' ? String(req.text || '') : clean(req.text, 300));
+          if (r.dirty) { delete r.dirty; this.env.saveJobs([r]); }
+          try { const t = this.env.reviewTab?.(), i = t ? t.read().findIndex((c) => c[0] === r.ref) : -1; if (i > 0) t!.result(i, result); } catch { /* the tab catches up in the next run */ }
+          return { ref: r.ref, result };
+        });
+        if (out === 'busy') throw new Error('A run is in progress. Try again in a few minutes.');
+        return out;
+      }
       case 'get_rules': this.syncSettings(); return this.rules();
       case 'set_rules': case 'revert_rules': {
         if (req.confirmed !== true) throw new Error('Rule changes need user confirmation');

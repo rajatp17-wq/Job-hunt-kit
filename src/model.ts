@@ -183,7 +183,6 @@ export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
   // Without a description the daily work is unknown, so the location bars cannot be judged.
   if (full && !out && bar === 'strict' && !close) out = `Outside your home places a job needs a close field and mostly the same daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
   if (full && !out && bar === 'relaxed' && !(domain >= 3 && work >= 2)) out = `In this place a job needs a close field and some overlap in daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
-  if (!full && !out && domain < 2) out = `The title points to a field that is ${FIELD[domain]} to yours`;
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
   const levelCost = lv === 'slightly_off' || code.off ? 8 : /^too_/.test(lv) ? 30 : 0;
@@ -206,13 +205,12 @@ export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
   const chance = out || keptGap || reqs < 2 || lv === 'slightly_off' || /^too_/.test(lv) || lang ? 'low' : reqs < 3 || !full || domain < 3 || work < 3 ? 'medium' : 'high';
   const score = Math.max(0, Math.min(100, x)), need = bound;
   const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : 'unknown, no description'})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? '-' : '+'}${Math.abs(n)} ${t}`).join(';')}`;
-  const open = !full && !out && score < need;
   const top = costs.filter((c) => c[0] > 0).sort((a, b) => b[0] - a[0])[0];
   const low = miss && score >= r.okayScore ? `Scored ${score}, but with a missed preference (${miss}) it needs ${need}`
     : `Scored ${score}, needs ${need}. ${top && FIT[domain][work] >= need ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
-  return { out, open, points, capped: lacks.length > 0 || reqs < 2 || keptGap, score, chance, gaps: sentences([said, ...extra]),
+  return { out, points, capped: lacks.length > 0 || reqs < 2 || keptGap, score, chance, gaps: sentences([said, ...extra]),
     factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ''}`,
-    reason: open ? `Not judged, because no full posting was found. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need ? `${low}. Model: ${reason}` : reason };
+    reason: out ? `Excluded: ${out}. Model: ${reason}` : score < need ? `${low}. Model: ${reason}` : reason };
 }
 
 /** Empty when a blurb adds nothing beyond the company name. */

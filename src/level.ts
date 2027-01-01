@@ -96,8 +96,7 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
   const text = `${j.title}\n${j.description || ''}`;
   const max = rule?.years ?? r.juniorYearsMax;
   const senior = SENIOR.test(j.title) || seniorPay(j, r);
-  // Title-only year figures are not a ceiling. Only the posting body counts.
-  const years = j.description ? yearsAsked('', j.description) : [];
+  const years = yearsAsked(j.title, j.description || '');
   const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : undefined;
   const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : undefined;
   const flex = r.flexibleLeveling && flexibleLevel(text);
@@ -151,6 +150,18 @@ export function languagePref(j: Job, r: Rules): { language: string; strength: 's
     if (MILD.test(bit) || /\badvantage\b/i.test(bit)) return { language: lang, strength: 'mild', quote: bit.trim() };
   }
   return null;
+}
+
+/** A language the title itself demands and the candidate lacks, quoted. "Mandarin required" or "German-speaking" count; a bare "Mandarin" or "preferred" does not. */
+export function titleLanguage(title: string, r: Rules): string {
+  if (/\b(preferred|a plus|nice to have|not (?:required|mandatory|needed)|optional)\b/i.test(title)) return '';
+  const known = (r.languages.length ? r.languages : ['English']).map((x) => x.toLowerCase());
+  for (const lang of LANGS) {
+    if (known.some((k) => k.indexOf(lang) >= 0 || lang.indexOf(k) >= 0)) continue;
+    const m = title.match(new RegExp(`\\b(?:(?:fluent|native|fluency|proficient|proficiency|must speak)(?: in)? ${lang}\\b|${lang}\\b[^|()\\[\\]]{0,20}?\\b(?:required|mandatory|must|speaking|speakers?|native|fluent|fluency)\\b)`, 'i'));
+    if (m) return m[0].trim();
+  }
+  return '';
 }
 
 export type MatchBar = 'off' | 'home' | 'relaxed' | 'strict';

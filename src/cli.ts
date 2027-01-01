@@ -17,6 +17,8 @@ const HELP = `jobkit <command>
   briefing [--more]          latest briefing
   applied <ref> [note]       mark applied
   skip <ref> <reason>        skip with a reason
+  review <ref> interested|not_for_me|description [text]
+                             answer a job that had no posting; description scores the pasted text
   later <ref> [days]         snooze (default 2 days)
   rules                      show rules
   pull-prefs [--force]       copy rules to preferences.md
@@ -107,6 +109,7 @@ async function main([cmd, ...a]: string[]) {
     }
     case 'applied': return sync({ action: 'applied', ref: a[0], reason: a.slice(1).join(' ') });
     case 'skip': return sync({ action: 'skip', ref: a[0], reason: a.slice(1).join(' ') });
+    case 'review': return sync({ action: 'review', ref: a[0], answer: a[1], text: a.slice(2).join(' ') });
     case 'later': return sync({ action: 'later', ref: a[0], days: Number(a[1]) || 2 });
     case 'rules': return sync({ action: 'get_rules' });
     case 'pull-prefs': return prefs(dataDir(), sync).pull(a.includes('--force'));

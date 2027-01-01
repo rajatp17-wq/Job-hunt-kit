@@ -11,7 +11,7 @@ export function outcome(c: EvalCase, r: Rules, reply: string) {
   if (!v.ok) return { got: 'excluded:' + v.why, score: null as number | null, reason: 'Filtered before scoring: ' + v.why, gaps: '', factors: '' };
   const f = applyFindings(parseScore(reply), r, c.job, v.miss);
   const tier = tierOf(f.score, v.miss, r);
-  const got = f.out ? 'excluded:' + f.out : !tier ? (f.open ? 'open' : 'reject') : f.capped ? 'capped' : tier.toLowerCase();
+  const got = f.out ? 'excluded:' + f.out : !tier ? 'reject' : f.capped ? 'capped' : tier.toLowerCase();
   return { got, score: f.score, reason: f.reason, gaps: f.gaps, factors: f.factors };
 }
 /** `above` is the score of the case this one should rank below. */

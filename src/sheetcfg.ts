@@ -36,7 +36,7 @@ export const FIELDS: [K, string, string][] = [
   ['boardsPerDay', 'Boards per day', '0-300.'],
   ['locationAliases', 'Location aliases', 'Like "nyc=new york". Separate with commas.'],
   ['seniorityWords', 'Level words', 'Like "guru=lead". Separate with commas.'],
-  ['juniorYearsMax', 'Junior year limit', 'Exclude only when the posting body states a closed range that tops out at this many years. Open minimums such as 6+ and years in the title alone do not count. 0 turns the rule off.'],
+  ['juniorYearsMax', 'Junior year limit', 'Exclude when the posting or its title states a closed range that tops out at this many years, such as 5-7. Open minimums such as 6+ do not count. 0 turns the rule off.'],
   ['flexibleLeveling', 'Flexible leveling', 'yes or no. When yes, ignore years if the posting will set the title or grade from experience. Pay set from experience does not count.'],
   ['openYearsNeedSenior', 'Open minimums need a senior role', 'yes or no. When yes, an open minimum below the year limit stays only if the title, pay or scope looks senior.'],
   ['levelRules', 'Level rules', 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: note (slightly below: 4 points off, never dropped for that alone), below, above, far below, far above, exclude, accept.'],

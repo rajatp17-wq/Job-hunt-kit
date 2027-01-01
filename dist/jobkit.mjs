@@ -416,10 +416,10 @@ function evaluate(j, r) {
   const kw = r.excludeKeywords.find((k) => has(`${j.title} ${j.company} ${(j.tags || []).join(" ")}`, k));
   if (kw) return no("excluded keyword", `Your excluded keyword "${kw}" is in the title, company or company tags`);
   if (r.seniority.length) {
-    const lv = levelOf(j.title);
-    const dist = lv < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv)));
-    if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority", `Title reads as ${LEVELS[lv]} level, and you want ${r.seniority.join(" or ")}`);
-    if (dist === 1) misses.push(`seniority looks ${LEVELS[lv]}`);
+    const lv2 = levelOf(j.title);
+    const dist = lv2 < 0 ? 0 : Math.min(...r.seniority.map((s) => Math.abs(LEVELS.indexOf(s) - lv2)));
+    if (dist > 1 || dist === 1 && !r.seniorityFlexible) return no("seniority", `Title reads as ${LEVELS[lv2]} level, and you want ${r.seniority.join(" or ")}`);
+    if (dist === 1) misses.push(`seniority looks ${LEVELS[lv2]}`);
   }
   const loc2 = j.location.trim();
   if (loc2 && !/^(multiple|various|n\/a|anywhere in)/i.test(loc2)) {
@@ -446,10 +446,9 @@ function evaluate(j, r) {
     }
   }
   if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === "needed") return no("no visa sponsorship", "Posting refuses visa sponsorship, and you need it there");
-  if (j.description || r.levelRules.length) {
-    const lv = checkLevel(j, r);
-    if (lv.out) return no(lv.out, lv.out + (lv.rule ? ` (level rule: ${lv.rule})` : ""));
-  }
+  const lv = checkLevel(j, r), lang = titleLanguage(j.title, r);
+  if (lv.out) return no(lv.out, lv.out + (lv.rule ? ` (level rule: ${lv.rule})` : ""));
+  if (lang) return no("language in the title", `The title says "${lang}", which is not one of your languages`);
   if (misses.length > 1) return no("several flexible misses", `Misses more than one preference: ${misses.join("; ")}`);
   return { ok: true, miss: misses[0] };
 }
@@ -529,7 +528,7 @@ function checkLevel(j, r) {
 ${j.description || ""}`;
   const max = rule?.years ?? r.juniorYearsMax;
   const senior = SENIOR.test(j.title) || seniorPay(j, r);
-  const years = j.description ? yearsAsked("", j.description) : [];
+  const years = yearsAsked(j.title, j.description || "");
   const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : void 0;
   const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : void 0;
   const flex = r.flexibleLeveling && flexibleLevel(text);
@@ -575,6 +574,16 @@ ${j.description || ""}`;
     if (MILD.test(bit) || /\badvantage\b/i.test(bit)) return { language: lang, strength: "mild", quote: bit.trim() };
   }
   return null;
+}
+function titleLanguage(title, r) {
+  if (/\b(preferred|a plus|nice to have|not (?:required|mandatory|needed)|optional)\b/i.test(title)) return "";
+  const known = (r.languages.length ? r.languages : ["English"]).map((x) => x.toLowerCase());
+  for (const lang of LANGS) {
+    if (known.some((k) => k.indexOf(lang) >= 0 || lang.indexOf(k) >= 0)) continue;
+    const m = title.match(new RegExp(`\\b(?:(?:fluent|native|fluency|proficient|proficiency|must speak)(?: in)? ${lang}\\b|${lang}\\b[^|()\\[\\]]{0,20}?\\b(?:required|mandatory|must|speaking|speakers?|native|fluent|fluency)\\b)`, "i"));
+    if (m) return m[0].trim();
+  }
+  return "";
 }
 function matchBar(j, r) {
   if (!r.homePlaces.length && !r.relaxedMatchPlaces.length) return "off";
@@ -1186,7 +1195,6 @@ function applyFindings(sc, r, j, miss) {
   const bar = matchBar(j, r);
   if (full && !out && bar === "strict" && !close) out = `Outside your home places a job needs a close field and mostly the same daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
   if (full && !out && bar === "relaxed" && !(domain >= 3 && work >= 2)) out = `In this place a job needs a close field and some overlap in daily work. Here the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`;
-  if (!full && !out && domain < 2) out = `The title points to a field that is ${FIELD[domain]} to yours`;
   const reqs = !full ? 3 : Math.min(floor, Math.max(sc.reqs, support));
   const pref = r.guidance || r.scoringNotes ? sc.pref * 5 : 0;
   const levelCost = lv === "slightly_off" || code.off ? 8 : /^too_/.test(lv) ? 30 : 0;
@@ -1219,19 +1227,17 @@ function applyFindings(sc, r, j, miss) {
   const chance = out || keptGap || reqs < 2 || lv === "slightly_off" || /^too_/.test(lv) || lang ? "low" : reqs < 3 || !full || domain < 3 || work < 3 ? "medium" : "high";
   const score = Math.max(0, Math.min(100, x)), need2 = bound;
   const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : "unknown, no description"})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? "-" : "+"}${Math.abs(n)} ${t}`).join(";")}`;
-  const open = !full && !out && score < need2;
   const top = costs.filter((c) => c[0] > 0).sort((a, b2) => b2[0] - a[0])[0];
   const low = miss && score >= r.okayScore ? `Scored ${score}, but with a missed preference (${miss}) it needs ${need2}` : `Scored ${score}, needs ${need2}. ${top && FIT[domain][work] >= need2 ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
   return {
     out,
-    open,
     points,
     capped: lacks.length > 0 || reqs < 2 || keptGap,
     score,
     chance,
     gaps: sentences([said, ...extra2]),
     factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ""}`,
-    reason: open ? `Not judged, because no full posting was found. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need2 ? `${low}. Model: ${reason}` : reason
+    reason: out ? `Excluded: ${out}. Model: ${reason}` : score < need2 ? `${low}. Model: ${reason}` : reason
   };
 }
 function blurb(about, company) {
@@ -1546,7 +1552,7 @@ function outcome(c, r, reply) {
   if (!v.ok) return { got: "excluded:" + v.why, score: null, reason: "Filtered before scoring: " + v.why, gaps: "", factors: "" };
   const f = applyFindings(parseScore(reply), r, c.job, v.miss);
   const tier = tierOf(f.score, v.miss, r);
-  const got = f.out ? "excluded:" + f.out : !tier ? f.open ? "open" : "reject" : f.capped ? "capped" : tier.toLowerCase();
+  const got = f.out ? "excluded:" + f.out : !tier ? "reject" : f.capped ? "capped" : tier.toLowerCase();
   return { got, score: f.score, reason: f.reason, gaps: f.gaps, factors: f.factors };
 }
 var passes = (c, got, score, above) => !(score != null && above != null && score >= above) && c.expect.some((e) => e.indexOf("excluded:") === 0 ? got.indexOf("excluded:") === 0 && got.toLowerCase().indexOf(e.slice(9).toLowerCase()) >= 0 : e === got);
@@ -1632,6 +1638,8 @@ var HELP = `jobkit <command>
   briefing [--more]          latest briefing
   applied <ref> [note]       mark applied
   skip <ref> <reason>        skip with a reason
+  review <ref> interested|not_for_me|description [text]
+                             answer a job that had no posting; description scores the pasted text
   later <ref> [days]         snooze (default 2 days)
   rules                      show rules
   pull-prefs [--force]       copy rules to preferences.md
@@ -1758,6 +1766,8 @@ async function main([cmd, ...a]) {
       return sync({ action: "applied", ref: a[0], reason: a.slice(1).join(" ") });
     case "skip":
       return sync({ action: "skip", ref: a[0], reason: a.slice(1).join(" ") });
+    case "review":
+      return sync({ action: "review", ref: a[0], answer: a[1], text: a.slice(2).join(" ") });
     case "later":
       return sync({ action: "later", ref: a[0], days: Number(a[1]) || 2 });
     case "rules":

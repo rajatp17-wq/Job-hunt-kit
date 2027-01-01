@@ -1,5 +1,5 @@
 import { parseRules, parseSettings, type Settings } from './config';
-import { Kit, type Env, type Rec } from './engine';
+import { Kit, type Env, type Rec, type ReviewTab } from './engine';
 import { parseCaps, PROVIDERS, reserve, settle } from './model';
 import { renderMail } from './render';
 import type { Email, Res } from './sources';
@@ -91,6 +91,34 @@ function runLog(rows: string[][]) {
   sh.getRange(1, 1, rows.length, width).setValues(rows.map((r) => r.map(escCell).concat(Array(width - r.length).fill(''))));
 }
 
+const REVIEW_HEAD = ['Ref', 'Job', 'Company', 'Location', 'Link', 'Why it needs you', 'Your answer', 'Your reason (optional)', 'Or paste the job description (double-click the cell first)', 'Result'];
+/** The tab where the user answers for jobs without a posting. */
+function reviewTab(): ReviewTab {
+  stateSheet();
+  const n = REVIEW_HEAD.length;
+  let sh = book.getSheetByName('Manual review');
+  if (!sh) {
+    sh = book.insertSheet('Manual review', 0);
+    sh.getRange(1, 1, 1, n).setValues([REVIEW_HEAD]).setFontWeight('bold').setWrap(true);
+    sh.setFrozenRows(1);
+    [60, 240, 140, 140, 220, 280, 120, 200, 260, 280].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.getRange('F2:F').setWrap(true); sh.getRange('J2:J').setWrap(true);
+    sh.getRange('H2:I').setNumberFormat('@'); sh.getRange('I2:I').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    sh.getRange('G2:G').setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Interested', 'Not for me'], true).build());
+  }
+  return {
+    read: () => sh.getRange(1, 1, Math.max(1, sh.getLastRow()), n).getValues().map((r: any[]) => r.map(String)),
+    add: (rows) => {
+      const at = sh.getLastRow() + 1, need = at + rows.length - 1 - sh.getMaxRows();
+      if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need + 50);
+      sh.getRange(at, 1, rows.length, n).setValues(rows.map((r) => r.map(escCell)));
+    },
+    result: (row, text) => { sh.getRange(row + 1, n).setValue(escCell(text)); },
+    remove: (row) => { sh.deleteRow(row + 1); },
+    url: () => `https://docs.google.com/spreadsheets/d/${book.getId()}/edit#gid=${sh.getSheetId()}`,
+  };
+}
+
 let rowOf: Record<string, number> = {};
 const owner = () => props().getProperty('owner') || Session.getEffectiveUser().getEmail();
 
@@ -129,7 +157,7 @@ const env: Env = {
     if (!list.length) return;
     const sh = jobSheet(), n = JOB_HEAD.length;
     if (sh.getLastColumn() < n) sh.getRange(1, 1, 1, n).setValues([JOB_HEAD]);
-    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || (r.open ? 'Worth opening' : ''), chunks(JSON.stringify(r))[0],
+    const row = (r: Rec) => [r.ref, "'" + r.job.company, "'" + r.job.title, r.state, r.tier || (r.state === 'review' ? 'Manual review required' : ''), chunks(JSON.stringify(r))[0],
       r.score ?? '', escCell(r.reason), escCell(r.job.location), safeUrl(r.job.url), escCell(r.points)];
     const fresh: any[][] = [];
     for (const r of list) { if (rowOf[r.ref]) sh.getRange(rowOf[r.ref], 1, 1, n).setValues([row(r)]); else { fresh.push(row(r)); rowOf[r.ref] = sh.getLastRow() + fresh.length; } }
@@ -148,7 +176,7 @@ const env: Env = {
     }
   },
   mail(q, includeSpamTrash, skip) {
-    const list = (Gmail.Users.Messages.list('me', { q, includeSpamTrash, maxResults: skip ? 200 : 40 }).messages || []).filter((m: any) => !skip || skip.indexOf(m.id) < 0).slice(-40);
+    const list = (Gmail.Users.Messages.list('me', { q, includeSpamTrash, maxResults: skip ? 200 : 100 }).messages || []).filter((m: any) => !skip || skip.indexOf(m.id) < 0).slice(skip ? -40 : -100);
     return list.map((m: any): Email => {
       const full = Gmail.Users.Messages.get('me', m.id, { format: 'full' });
       const hd = (n: string) => (full.payload.headers.find((x: any) => x.name.toLowerCase() === n) || {}).value || '';
@@ -169,7 +197,7 @@ const env: Env = {
     sh.copyTo(ss).setName(`Backup before email tracking ${Utilities.formatDate(new Date(), kit.settings().timeZone, 'yyyy-MM-dd HHmmss')}`);
     SpreadsheetApp.flush();
   },
-  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab, runLog,
+  mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab, runLog, reviewTab,
 };
 const kit = new Kit(env);
 

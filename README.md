@@ -34,7 +34,7 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.
 - Domain fit (`core`, `close`, `adjacent`, `weak`, `unrelated`) and overlap with the core work (`same`, `most`, `some`, `general`, `different`) set the base score. At default thresholds, core matches reach Strong, adjacent roles with real overlap reach Okay, and roles that share only general skills of the profession fall below Okay.
 - The scoring model is a setting: `grok-4.20-0309-non-reasoning` (default), `grok-4.6` or `grok-4.7`. `reasoningEffort` is `low`, `medium`, `high` or `xhigh`. Leave it blank to send the model's own default, which is `high` on 4.6 and 4.7. Set both on the settings page or the Settings tab. Changing the default in code would switch a running kit before the owner chooses, so a fresh install keeps the current non-reasoning model.
-- Optional rules, all off or neutral by default: `juniorYearsMax` (closed ranges in the posting body only), `flexibleLeveling`, `openYearsNeedSenior`, `levelRules` (`action=note` marks a role as slightly below you and takes off 4 points, but never drops it for that alone; a closed range under `juniorYearsMax` still rejects it), `specialistGap` (`exclude` or `keep`), `languagePreference` (`required` or `strong`), `homePlaces` and `relaxedMatchPlaces`. When the location lists are set, home places skip the match bars, relaxed places need a close domain even if day-to-day work is only partial, and every other place needs a close match on both.
+- Optional rules, all off or neutral by default: `juniorYearsMax` (closed ranges in the posting or its title), `flexibleLeveling`, `openYearsNeedSenior`, `levelRules` (`action=note` marks a role as slightly below you and takes off 4 points, but never drops it for that alone; a closed range under `juniorYearsMax` still rejects it), `specialistGap` (`exclude` or `keep`), `languagePreference` (`required` or `strong`), `homePlaces` and `relaxedMatchPlaces`. When the location lists are set, home places skip the match bars, relaxed places need a close domain even if day-to-day work is only partial, and every other place needs a close match on both.
 - Stated requirements (0-3). A notable gap costs 14 points and a clearly missing required background costs 24, and both cap the role at Okay. Such a gap needs a quoted minimum requirement for specialist experience that the profile does not cover. Otherwise it costs at most 3.
 - Level fit. A slight mismatch costs 8 and caps at Okay.
 - An explicit preference in `guidance` or `scoringNotes` moves the score by 5. Preferences also override the default ratings, for example to welcome other industries.
@@ -58,10 +58,20 @@ Most LinkedIn alert jobs carry only a title, company and place. The kit looks fo
 1. Public Greenhouse, Lever and Ashby boards, for up to 25 companies a run. This is free.
 2. A Grok web search (`src/find.ts`, `grok-4.7` at low effort), which returns links only. Only the title, company and place are sent. The kit opens each link itself and uses the page only when company, title and place all match and the job still looks open. The job then links to that page.
 
-Searches stop at 10 a day, or at half of the daily or monthly spending cap, so scoring always has budget. Each one costs $0.005 per tool call plus tokens; the kit reserves $0.15 and records the actual cost. Each job is searched once.
+Searches stop at 20 a day, or at half of the daily or monthly spending cap, so scoring always has budget. Each one costs $0.005 per tool call plus tokens; the kit reserves $0.15 and records the actual cost. Each job is searched at most twice, on different days.
 
-### Jobs without a description
-When no posting is found, the model rates the title, but the location match bars are skipped and a low score does not drop the job: it is listed as **Worth opening**. It is still dropped when the title itself breaks a rule (level, place, excluded keyword) or names an unrelated or only loosely related field.
+### Manual review
+A job that passes the code rules but has no posting is never scored or dropped on its title. It gets the state `review` and goes to the **Manual review** tab and the daily email. The one exception is a title that states a dealbreaker itself, such as "5-7 years" (with `juniorYearsMax`) or "Mandarin required". Code rejects those and quotes the words.
+
+The user answers in the tab, and the kit applies it within 15 minutes while it is live:
+- **Interested** adds the job to the tracker as Shortlisted. In shadow mode it is noted, and added once tracker writes are on.
+- **Not for me** closes it with the reason, and marks it Skipped in the tracker.
+- **A pasted description** is checked against the rules and scored like any posting. If today's run has not finished or scoring is paused, that waits for the next run.
+
+Until it is answered, a job gets one more web search on a later day. If a posting turns up, the job is scored and the tab shows the result. Settled rows are removed after a week.
+
+### Jobs not scored yet
+Every daily run starts with jobs left unscored by earlier runs, for example after a skipped run, a spending cap or a rejected key. They do not expire with age. Only when more than 400 wait does the kit drop the lowest ranked, with that reason. LinkedIn jobs the kit could not search for within two days go to manual review meanwhile.
 
 ### Reasons
 Every dropped job whose title matched keeps its `reason` in the Jobs tab: the rule that decided it, or the score, the score it needed and the biggest cost. `points` shows the full sum. Jobs filtered before scoring are judged again when the rules change.

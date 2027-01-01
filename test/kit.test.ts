@@ -220,14 +220,14 @@ test('apps script bundle against stubbed services', () => {
     const s: any = { d, getName: () => name, setName: (n: string) => { name = n; return s; }, getLastRow: () => d.length, getLastColumn: () => Math.max(0, ...d.map((r) => r.length)),
       getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => d.push([...r]), setFrozenRows() {}, setColumnWidth() {}, getSheetId: () => 7,
       getDataRange: () => s.getRange(1, 1, d.length, s.getLastColumn()),
-      getRange: (r: number, c: number, nr = 1, nc = 1) => ({ setFontWeight() {}, setWrap() {}, setFontColor() {}, setNumberFormat() {}, insertCheckboxes() { return this; }, getValues: () => vals(r, c, nr, nc), getDisplayValues: () => vals(r, c, nr, nc), setDataValidation() {},
-        setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues: (v: any[][]) => v.forEach((row, i) => { d[r - 1 + i] = [...row]; }) }) };
+      getRange: (r: number, c: number, nr = 1, nc = 1) => ({ setFontWeight() { return this; }, setWrap() {}, setWrapStrategy() {}, setFontColor() {}, setNumberFormat() {}, insertCheckboxes() { return this; }, getValues: () => vals(r, c, nr, nc), getDisplayValues: () => vals(r, c, nr, nc), setDataValidation() {},
+        setValue: (v: any) => { d[r - 1][c - 1] = v; }, setValues(v: any[][]) { v.forEach((row, i) => { d[r - 1 + i] = [...row]; }); return this; } }) };
     return s;
   };
   const ctx: any = {
     PropertiesService: { getUserProperties: () => ({ getProperty: (k: string) => store[k] ?? null, setProperty: (k: string, v: string) => { store[k] = v; }, deleteProperty: (k: string) => { delete store[k]; } }) },
     LockService: { getUserLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    SpreadsheetApp: { flush() {}, openById: (id: string) => books[id], newDataValidation: () => ({ requireValueInList: () => ({ build() {} }) }),
+    SpreadsheetApp: { WrapStrategy: {}, flush() {}, openById: (id: string) => books[id], newDataValidation: () => ({ requireValueInList: () => ({ build() {} }) }),
       create: () => { const id = 'book' + Object.keys(books).length, sh = [mkSheet('Sheet1')]; return (books[id] = { getId: () => id, getSheets: () => sh, getSheetByName: (n: string) => sh.find((s) => s.getName() === n), insertSheet: (n: string) => { sh.push(mkSheet(n)); return sh[sh.length - 1]; } }); } },
     Session: { getActiveUser: () => ({ getEmail: () => user }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getScriptTimeZone: () => 'Etc/UTC' },
     Utilities: { formatDate: (d: Date) => d.toISOString().slice(0, 13).replace('T', ' '), getUuid: () => crypto.randomUUID(), sleep() {}, base64DecodeWebSafe: (s: string) => Buffer.from(s, 'base64url'), newBlob: (b: Buffer) => ({ getDataAsString: () => b.toString() }) },
@@ -252,17 +252,18 @@ test('apps script bundle against stubbed services', () => {
   assert.equal(ctx.tick({ triggerUid: 'u1' }), 'done');
   const post = (o: object) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(o) } }));
   assert.equal(post({ action: 'status', token: 'bad' }).error, 'Unauthorized');
-  const b = post({ action: 'briefing', token }).ok; assert.equal(b.picked.length, 2); assert.equal(b.shadow, true);
+  const b = post({ action: 'briefing', token }).ok; assert.equal(b.review.length, 2); assert.equal(b.shadow, true);
+  const asks = () => books.book0.getSheetByName('Manual review').d; assert.equal(asks().length, 3); assert.equal(asks()[1][0], b.review[0].ref); assert.match(b.reviewUrl, /#gid=7$/);
   assert.equal(Object.keys(books).length, 1);
   assert.ok(sent.every((m) => m.to === 'owner@example.com'));
   user = 'owner@example.com';
   const jobsTab = books.book0.getSheetByName('Jobs').d;
-  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points']); assert.equal(jobsTab[1][6], 76);
+  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points']); assert.deepEqual([jobsTab[1][3], jobsTab[1][4]], ['review', 'Manual review required']);
   books.book0.getSheetByName('Jobs').d.forEach((r: any[], i: number) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
   assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
   assert.match(ctx.api('state').settingsUrl, /#gid=7$/); assert.equal(books.book0.getSheetByName('Settings').d[3][3], 'titles');
   ctx.api('shadow', { on: false });
-  assert.equal(post({ action: 'applied', token, ref: b.picked[0].ref }).ok.tracker, 'added');
+  assert.equal(post({ action: 'applied', token, ref: b.review[0].ref }).ok.tracker, 'added');
   const run = () => books.book0.getSheetByName('Settings').d.find((r: any[]) => r[3] === '_run')[1];
   assert.match(run(), /^Live\. Last check-in: \d{4}-/);
   ctx.api('stop'); assert.equal(triggers.length, 0); assert.match(run(), /^Stopped/);
@@ -335,15 +336,11 @@ test('first-run form, draft and key check', () => {
   assert.throws(() => keyVerdict({ status: 200, body: '{"api_key_disabled":true}' }), /turned off/);
 });
 
-test('jobs without a description go to the user, and every drop is explained', () => {
+test('every drop is explained', () => {
   const r = parseRules({ ...RULES, seniority: ['senior', 'lead'], locations: ['India', 'Europe'], homePlaces: ['India'], levelRules: ['place=India|title=senior product manager|action=below'], excludeKeywords: ['crypto'] });
   const f = (domainFit: string, workOverlap: string, o: Partial<Job> = {}, x = {}) => applyFindings(parseScore(JSON.stringify({ domainFit, workOverlap, requirements: 'met', preference: 'none', reason: 'Payments role', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...x })), r, J({ location: 'Gurugram, India', ...o }));
-  const lead = f('core', 'general'); // the title is a clear target, the daily work is unknown
-  assert.equal(lead.out, ''); assert.equal(lead.open, true); assert.match(lead.reason, /^Not judged, because no full posting was found/); assert.match(lead.points, /^42 = 50 .*-8 your level rule "place=India/);
-  assert.equal(f('close', 'general', { location: 'Lisbon' }).open, true); // location bars need a description
-  const far = f('unrelated', 'general'); assert.equal(far.open, false); assert.match(far.out, /title points to a field that is unrelated/);
   const text = 'Own payments products for clinics.', pl = { title: 'Product Lead', description: text }, low = f('core', 'some', pl, { domainQuote: 'payments products' });
-  assert.equal(low.open, false); assert.equal(low.score, 70); assert.equal(low.reason, 'Payments role');
+  assert.equal(low.score, 70); assert.equal(low.reason, 'Payments role');
   assert.match(f('adjacent', 'some', pl).reason, /^Scored 52, needs 60\. Weak match: the field is adjacent and daily work is some overlap\. Model: Payments role$/);
   assert.match(f('core', 'some', { description: text }, { domainQuote: 'payments products', requirements: 'notable' }).reason, /^Scored 59, needs 60\. Biggest cost: 8 points, your level rule/);
   const why = (o: Partial<Job>) => evaluate(J(o), r).detail!;
@@ -458,7 +455,7 @@ test('lead lookup, cap without description, preview rejects', () => {
   w.g.rows.pop();
   w.kit.setRules({ boards: [] });
   const p = w.kit.preview();
-  assert.deepEqual(p.picked.map((i) => [i.company, i.tier, i.score]), [['Northwind Pay', 'Okay', 76]]);
+  assert.deepEqual(p.picked, []); assert.deepEqual(p.review!.map((i) => i.company), ['Northwind Pay']);
   assert.deepEqual(p.rejected!.map((i) => [i.company, i.score, i.unverified]), [['Contoso Travel', 38, undefined]]);
   assert.ok(urls.length <= 12 && urls.every((u) => !u.includes('linkedin')));
   assert.match(renderBriefing(p).html, /Fit 38/);
@@ -531,7 +528,7 @@ test('rubric and grounded findings', () => {
   const tre = need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience');
   const ins = need('insurance underwriting', 'Hands-on insurance underwriting experience', 'contradicted', 'Has not worked in insurance');
 
-  assert.deepEqual(f({}), { out: '', open: false, points: '88 = 88 (field: close; daily work: the same)', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
+  assert.deepEqual(f({}), { out: '', points: '88 = 88 (field: close; daily work: the same)', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 88);
   const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 3-5 years' });
   assert.equal(jr.reason, 'Excluded: Too junior ("asks for 3-5 years"). Model: Good overlap');
@@ -547,7 +544,7 @@ test('rubric and grounded findings', () => {
   assert.equal(f({ missingLanguage: 'Portuguese', languageQuote: 'Fluent Portuguese' }).out, '');
   assert.equal(f({ missingLanguage: 'French', languageQuote: 'French is a plus' }).out, '');
 
-  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', open: false, points: '74 = 88 (field: close; daily work: the same) -14 missing treasury', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
+  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', points: '74 = 88 (field: close; daily work: the same) -14 missing treasury', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
   assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
   assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
   assert.match(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).out, /Missing CPA/);
@@ -748,7 +745,7 @@ test('tracker matching and rechecks', () => {
   const w = world({ feed });
   w.g.rows[1] = ['Contoso Travel', 'Unlisted title', 'Porto', url, '', '', '', '', 'Applied'];
   w.kit.setRules({ boards: [] }); w.kit.tick();
-  assert.equal(w.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason, 'in tracker'); assert.equal(w.calls, 2); // one web search, one score
+  assert.equal(w.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason, 'in tracker'); assert.equal(w.calls, 1); // one web search
 
   // Added to the tracker while scoring, then before a rescore.
   let add = true;
@@ -826,7 +823,7 @@ test('regional match bars and closed year ranges', () => {
   assert.equal(years('Requirements\n6-9 years of product experience').ok, true);
   assert.equal(years('Requirements\n6+ years of product experience').ok, true);
   assert.equal(years('Requirements\nAt least 6 years of product experience').ok, true);
-  assert.equal(years('Own payments products.', 'Product Manager, 3-5 years').ok, true);
+  assert.match(years('Own payments products.', 'Product Manager, 3-5 years').why || '', /3-5 years/);
   const indiaSenior = score('core', 'same', { location: 'Bengaluru', description: 'Requirements\nPayments experience' });
   assert.ok(!indiaSenior.out && indiaSenior.score < 80);
   assert.match(years('Requirements\n4-6 years required', 'Senior Product Manager', 'Bengaluru').why || '', /4-6 years/);
@@ -1083,7 +1080,7 @@ test('a web page counts as the posting only when company, title and place match'
   assert.deepEqual(Object.keys(JSON.parse(q.input[1].content)), ['title', 'company', 'location']); assert.equal(q.tools[0].type, 'web_search');
 });
 
-test('alert jobs are searched on the web, then scored on the full posting or listed as worth opening', () => {
+test('alert jobs are searched on the web, then scored on the full posting or sent to manual review', () => {
   const links = (urls: string[]): Res => ({ status: 200, body: JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ urls }) }] }], usage: { cost_in_usd_ticks: 4e8 } }) });
   const page = posting({ hiringOrganization: { name: 'Contoso Travel' }, title: 'Product Lead', jobLocation: { address: { addressLocality: 'Porto', addressCountry: 'PT' } } });
   const run = (find: () => Res, html = page) => {
@@ -1093,14 +1090,71 @@ test('alert jobs are searched on the web, then scored on the full posting or lis
     return { w, asked, job: w.jobs().find((j) => j.job.company === 'Contoso Travel')!, mail: w.sent[w.sent.length - 1].text };
   };
   const hit = run(() => links(['https://careers.contoso.example/1']));
-  assert.deepEqual(hit.asked, ['Contoso Travel']); assert.equal(hit.job.job.url, 'https://careers.contoso.example/1'); assert.equal(hit.job.job.verified, true); assert.ok(!hit.job.open); assert.equal(hit.job.state, 'scored');
+  assert.deepEqual(hit.asked, ['Contoso Travel']); assert.equal(hit.job.job.url, 'https://careers.contoso.example/1'); assert.equal(hit.job.job.verified, true); assert.equal(hit.job.state, 'scored');
   assert.match(hit.mail, /Searched the web for 1 posting\(s\) missing from the alert, and found 1/);
   assert.ok(Math.abs(hit.w.kit.ledger().findUsd! - 0.04) < 1e-9);
   hit.w.kit.rescore(); // the page is read again without a second search
   assert.equal(hit.asked.length, 1); assert.equal(hit.w.jobs().find((j) => j.ref === hit.job.ref)!.state, 'scored');
   const miss = run(() => links(['https://careers.contoso.example/1']), '<h1>All jobs</h1>');
-  assert.equal(miss.job.open, true); assert.match(miss.job.reason!, /Possible posting, not confirmed: https:\/\/careers\.contoso/); assert.match(miss.job.job.url, /linkedin/);
+  assert.equal(miss.job.state, 'review'); assert.match(miss.job.reason!, /Possible posting, not confirmed: https:\/\/careers\.contoso/); assert.match(miss.job.job.url, /linkedin/);
   assert.match(run(() => links([])).job.reason!, /found no matching posting/);
   const broke = run(() => ({ status: 402, body: 'out of credit' }));
-  assert.equal(broke.job.state, 'queued'); assert.ok(!broke.job.searched); // tried again once the account works
+  assert.equal(broke.job.state, 'queued'); assert.ok(!broke.job.finds); // tried again once the account works
+});
+
+test('titles that state a dealbreaker are rejected without a posting, with the words quoted', () => {
+  const r = parseRules({ ...RULES, juniorYearsMax: 9 }), why = (title: string) => evaluate(J({ title, verified: false }), r).detail || '';
+  assert.match(why('Senior Product Manager (5-7 yrs)'), /5-7 yrs/); assert.match(why('Senior Product Manager, 5 to 7 years experience'), /5 to 7 years/);
+  assert.match(why('Senior Product Manager - Mandarin required'), /"Mandarin required"/); assert.match(why('Senior Product Manager (German-speaking)'), /"German-speaking"/); assert.match(why('Senior Product Manager, fluent in French'), /"fluent in French"/);
+  for (const t of ['Senior Product Manager (10+ years)', 'Senior Product Manager (8-12 years)', 'Senior Product Manager, Mandarin preferred', 'Senior Product Manager, German Market', 'Senior Product Manager, fluent in English']) assert.equal(why(t), '');
+});
+
+test('manual review: the answer updates the sheet, tracker and score', () => {
+  const rows: string[][] = [['Ref', 'Job', 'Company', 'Location', 'Link', 'Why', 'Answer', 'Reason', 'Description', 'Result']];
+  const tab = { read: () => rows.map((r) => r.slice()), add: (x: string[][]) => { rows.push(...x.map((r) => r.slice())); }, result: (i: number, v: string) => { rows[i][9] = v; }, remove: (i: number) => { rows.splice(i, 1); }, url: () => 'https://sheet.example/#gid=1' };
+  const make = (shadow: boolean) => {
+    rows.splice(1);
+    const w = world({ shadow: shadow ? undefined : false, feed: () => ({ status: 404, body: '' }) });
+    w.env.reviewTab = () => tab; w.g.rows.splice(1); w.kit.tick();
+    return w;
+  };
+  const text = 'Own payments products. ' + 'Lead the roadmap with partners. '.repeat(12), put = (i: number, o: Record<number, string>) => { for (const k in o) rows[i][+k] = o[k]; };
+  let w = make(false);
+  const job = (i: number) => w.jobs().find((j) => j.ref === rows[i][0])!;
+  assert.equal(rows.length, 3); assert.ok([1, 2].every((i) => job(i).state === 'review'));
+  const mail = w.sent[w.sent.length - 1]; assert.match(mail.subject, /2 to review/); assert.match(mail.text, /Manual review required/); assert.match(mail.html, /href="https:&#47;&#47;sheet|sheet\.example/);
+
+  put(1, { 6: 'Interested', 7: 'great team' }); put(2, { 6: 'Not for me', 7: 'too junior' }); w.t += 9e5; w.kit.tick();
+  assert.match(rows[1][9], /^Added to your tracker/); assert.match(rows[2][9], /^Closed/);
+  assert.ok(w.g.rows.some((r) => r.includes('Shortlisted') && r.some((c) => /great team/.test(c)))); assert.ok(w.g.rows.some((r) => r.includes('Skipped')));
+  assert.equal(w.jobs().find((j) => j.ref === rows[2][0])!.reason, 'You said no: too junior');
+  const n = w.g.rows.length; w.t += 9e5; w.kit.tick(); assert.equal(w.g.rows.length, n); // applied once
+  w.t += 9 * 864e5; w.kit.tick(); assert.ok(rows.length <= 1 || !rows.slice(1).some((r) => /^Added|^Closed/.test(r[9]))); // settled rows are cleared
+
+  w = make(true); put(1, { 6: 'Interested' }); w.t += 9e5; w.kit.tick();
+  assert.match(rows[1][9], /^Noted: .*shadow/); assert.equal(w.g.rows.length, 1);
+  w.env.set('settings', { ...w.kit.settings(), shadow: false }); w.t += 9e5; w.kit.tick();
+  assert.match(rows[1][9], /^Added/); assert.equal(w.g.rows.length, 2); // written once tracker writes are on
+
+  w = make(false); put(1, { 8: 'Requirements' }); put(2, { 8: text }); w.t += 9e5; w.kit.tick();
+  assert.match(rows[1][9], /^Please check/); assert.match(rows[2][9], /^Please check/); // a paste spread over rows is not scored
+  const calls = w.calls; put(1, { 8: text }); put(2, { 8: '' }); w.t += 9e5; w.kit.tick();
+  assert.equal(w.calls, calls + 1); assert.match(rows[1][9], /^Scored \d+: (Strong|Okay)/); assert.ok(job(1).job.description);
+  assert.ok(w.g.rows.some((r) => r.includes('Shortlisted'))); assert.match(w.sent[w.sent.length - 1].subject, /1 role/);
+  w.kit.sync({ action: 'review', ref: rows[2][0], answer: 'not_for_me', text: 'no' }); assert.match(rows[2][9], /^Closed/);
+});
+
+test('every daily run picks up jobs that were never scored, however old', () => {
+  let up = false;
+  const w = world({ model: (r) => (!up ? { status: 402, body: 'out of credit' } : JSON.parse(r.body!).tools ? { status: 200, body: '{}' } : reply()) });
+  w.g.rows.splice(1); w.kit.tick(); const waiting = () => w.jobs().filter((j) => j.state === 'queued').length, first = waiting();
+  assert.ok(first > 1);
+  for (let d = 0; d < 9; d++) { w.t += 864e5; w.kit.tick(); }
+  assert.ok(waiting() > 0); assert.equal(w.jobs().filter((j) => j.state === 'expired').length, 0);
+  assert.ok(w.jobs().some((j) => j.state === 'review' && /could not search the web for it yet/.test(j.reason!)));
+  const old = w.jobs().find((j) => j.state === 'queued')!; w.env.saveJobs([{ ...old, ref: 'J900', state: 'expired', reason: undefined, job: { ...old.job, id: 'linkedin:4999999999', url: 'https://www.linkedin.com/jobs/view/4999999999/', company: 'Older Co', source: 'linkedin', verified: false, description: undefined } }]);
+  up = true; w.t += 864e5; w.kit.tick();
+  assert.equal(waiting(), 0); assert.equal(w.jobs().find((j) => j.ref === old.ref)!.state, 'scored');
+  assert.ok((w.kit.sync({ action: 'briefing' }) as any).picked.some((i: any) => i.ref === old.ref)); // still shown after ten days
+  assert.ok(['scored', 'review'].includes(w.jobs().find((j) => j.ref === 'J900')!.state)); // dropped by an older version without being scored
 });

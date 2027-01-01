@@ -695,7 +695,7 @@
    "name": "no-description-unknown",
    "why": "Synthetic lead with no description, a plain title and an unknown company.",
    "expect": [
-    "open"
+    "reject"
    ],
    "job": {
     "id": "linkedin:4000000101",
