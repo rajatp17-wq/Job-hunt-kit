@@ -15,6 +15,7 @@ import { privateFile, dataDir, diffRules, fromMarkdown, prefs, toMarkdown } from
 import { DEFAULT_RULES, parseRules, parseSettings, DEFAULT_SETTINGS, type Job } from '../src/config';
 import { Kit, type Env, type Rec } from '../src/engine';
 import { evaluate, inTracker, refusesVisa, sameJob, select, tierOf, visaFor } from '../src/match';
+import { findRequest, parseLinks, readPosting } from '../src/find';
 import { blurb, buildPrompt, CAPS_EARLY, grok, grokModel, maxCost, record, reserve, rollLedger, settle } from '../src/model';
 import { renderBriefing, type Mail } from '../src/render';
 import { applyDetail, gmailQuery, isAlert, guessBoards, parseFeed, parseLinkedIn, type Email, type Req, type Res } from '../src/sources';
@@ -338,7 +339,7 @@ test('jobs without a description go to the user, and every drop is explained', (
   const r = parseRules({ ...RULES, seniority: ['senior', 'lead'], locations: ['India', 'Europe'], homePlaces: ['India'], levelRules: ['place=India|title=senior product manager|action=below'], excludeKeywords: ['crypto'] });
   const f = (domainFit: string, workOverlap: string, o: Partial<Job> = {}, x = {}) => applyFindings(parseScore(JSON.stringify({ domainFit, workOverlap, requirements: 'met', preference: 'none', reason: 'Payments role', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [], ...x })), r, J({ location: 'Gurugram, India', ...o }));
   const lead = f('core', 'general'); // the title is a clear target, the daily work is unknown
-  assert.equal(lead.out, ''); assert.equal(lead.open, true); assert.match(lead.reason, /^Not judged, because the job came without a description/); assert.match(lead.points, /^42 = 50 .*-8 your level rule "place=India/);
+  assert.equal(lead.out, ''); assert.equal(lead.open, true); assert.match(lead.reason, /^Not judged, because no full posting was found/); assert.match(lead.points, /^42 = 50 .*-8 your level rule "place=India/);
   assert.equal(f('close', 'general', { location: 'Lisbon' }).open, true); // location bars need a description
   const far = f('unrelated', 'general'); assert.equal(far.open, false); assert.match(far.out, /title points to a field that is unrelated/);
   const text = 'Own payments products for clinics.', pl = { title: 'Product Lead', description: text }, low = f('core', 'some', pl, { domainQuote: 'payments products' });
@@ -747,7 +748,7 @@ test('tracker matching and rechecks', () => {
   const w = world({ feed });
   w.g.rows[1] = ['Contoso Travel', 'Unlisted title', 'Porto', url, '', '', '', '', 'Applied'];
   w.kit.setRules({ boards: [] }); w.kit.tick();
-  assert.equal(w.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason, 'in tracker'); assert.equal(w.calls, 1);
+  assert.equal(w.jobs().find((j) => j.job.company === 'Contoso Travel')!.reason, 'in tracker'); assert.equal(w.calls, 2); // one web search, one score
 
   // Added to the tracker while scoring, then before a rescore.
   let add = true;
@@ -1057,4 +1058,46 @@ test('a noted level costs nothing, but a closed range below the limit still reje
   for (const r of [note, rule('accept')]) assert.match(why(r, 'Requirements\n5-7 years of product experience' + pay), /5-7 years/);
   assert.match(why(note, 'Requirements\n5-7 years of product experience' + grade), /5-7 years/);
   assert.equal(why(rule('below'), 'Requirements\n5-7 years of product experience' + grade), '');
+});
+
+const posting = (o: object = {}) => `<html><head><script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': [{ '@type': 'JobPosting', title: 'Senior Product Manager', hiringOrganization: { name: 'Fabrikam' },
+  jobLocation: [{ address: { addressLocality: 'Gurgaon', addressCountry: 'IN' } }], description: '&lt;p&gt;Own payments products.&lt;/p&gt;&lt;p&gt;Requirements: 8+ years of product experience.&lt;/p&gt;' + ' Lead the roadmap with partners.'.repeat(12), ...o }] })}</script></head><body>Jobs</body></html>`;
+
+test('a web page counts as the posting only when company, title and place match', () => {
+  const lead = J({ id: 'linkedin:5', source: 'linkedin', company: 'Fabrikam India', location: 'Gurugram, Haryana, India', verified: false }), now = Date.parse('2027-01-04'), u = 'https://careers.fabrikam.example/jobs/5';
+  const read = (html: string, l = lead) => readPosting(l, u, html, now);
+  const ok = read(posting())!;
+  assert.match(ok.description!, /8\+ years/); assert.equal(ok.verified, true); assert.equal(ok.url, u); assert.equal(ok.company, 'Fabrikam India');
+  assert.equal(read(posting({ title: 'Senior Product Designer' })), null); assert.equal(read(posting({ title: 'Product Manager' })), null);
+  assert.equal(read(posting({ hiringOrganization: { name: 'Globex' } })), null);
+  assert.equal(read(posting({ jobLocation: { address: { addressLocality: 'Bengaluru', addressCountry: 'India' } } })), null);
+  assert.ok(read(posting({ jobLocation: { address: { addressCountry: 'India' } } })));
+  assert.equal(read(posting({ validThrough: '2026-11-01' })), null); assert.equal(read(posting() + 'This job is no longer available'), null);
+  const plain = (h: string, place = 'Gurgaon') => `<title>${h}</title><h1>${h}</h1><p>Fabrikam India, ${place}</p><p>Requirements</p>` + '<p>Product work with partners and teams.</p>'.repeat(20);
+  assert.ok(read(plain('Senior Product Manager'))); assert.equal(read(plain('All open jobs')), null); assert.equal(read(plain('Senior Product Manager', 'Berlin')), null);
+  assert.deepEqual(parseLinks('{"urls":["https://a.example/1","https://www.linkedin.com/jobs/view/1","javascript:x","http://b.example","https://a.example/1"]}'), ['https://a.example/1']);
+  const q = JSON.parse(findRequest('k', lead).body!); // nothing about the candidate leaves with a search
+  assert.deepEqual(Object.keys(JSON.parse(q.input[1].content)), ['title', 'company', 'location']); assert.equal(q.tools[0].type, 'web_search');
+});
+
+test('alert jobs are searched on the web, then scored on the full posting or listed as worth opening', () => {
+  const links = (urls: string[]): Res => ({ status: 200, body: JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ urls }) }] }], usage: { cost_in_usd_ticks: 4e8 } }) });
+  const page = posting({ hiringOrganization: { name: 'Contoso Travel' }, title: 'Product Lead', jobLocation: { address: { addressLocality: 'Porto', addressCountry: 'PT' } } });
+  const run = (find: () => Res, html = page) => {
+    const asked: string[] = [], w = world({ model: (r) => { const b = JSON.parse(r.body!); if (b.tools) { asked.push(JSON.parse(b.input[1].content).company); return find(); } return reply(85, { domainFit: 4, workOverlap: 1 }); },
+      feed: (r) => (/careers\.contoso/.test(r.url) ? { status: 200, body: html } : undefined) });
+    w.g.rows.splice(1); w.kit.tick();
+    return { w, asked, job: w.jobs().find((j) => j.job.company === 'Contoso Travel')!, mail: w.sent[w.sent.length - 1].text };
+  };
+  const hit = run(() => links(['https://careers.contoso.example/1']));
+  assert.deepEqual(hit.asked, ['Contoso Travel']); assert.equal(hit.job.job.url, 'https://careers.contoso.example/1'); assert.equal(hit.job.job.verified, true); assert.ok(!hit.job.open); assert.equal(hit.job.state, 'scored');
+  assert.match(hit.mail, /Searched the web for 1 posting\(s\) missing from the alert, and found 1/);
+  assert.ok(Math.abs(hit.w.kit.ledger().findUsd! - 0.04) < 1e-9);
+  hit.w.kit.rescore(); // the page is read again without a second search
+  assert.equal(hit.asked.length, 1); assert.equal(hit.w.jobs().find((j) => j.ref === hit.job.ref)!.state, 'scored');
+  const miss = run(() => links(['https://careers.contoso.example/1']), '<h1>All jobs</h1>');
+  assert.equal(miss.job.open, true); assert.match(miss.job.reason!, /Possible posting, not confirmed: https:\/\/careers\.contoso/); assert.match(miss.job.job.url, /linkedin/);
+  assert.match(run(() => links([])).job.reason!, /found no matching posting/);
+  const broke = run(() => ({ status: 402, body: 'out of credit' }));
+  assert.equal(broke.job.state, 'queued'); assert.ok(!broke.job.searched); // tried again once the account works
 });

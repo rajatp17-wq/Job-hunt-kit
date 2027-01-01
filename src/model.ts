@@ -1,4 +1,5 @@
 import { num, type Job, type Rules } from './config';
+import { findRequest } from './find';
 import type { Req, Res } from './sources';
 import { excerpt, ground, titleSignal, type Findings } from './ground';
 import { checkLevel, languagePref, levelRule, matchBar } from './level';
@@ -15,6 +16,8 @@ export interface Provider {
   name: string; model: string; effort: string; inPrice: number; outPrice: number; // USD per million tokens
   request(key: string, system: string, user: string): Req;
   parse(body: string): Usage;
+  /** Optional web search for the full posting behind an alert. */
+  find?(key: string, j: Job): Req;
   classify(res: Res): 'auth' | 'credit' | 'fatal' | 'retry';
 }
 
@@ -57,6 +60,7 @@ export function grokModel(model = 'grok-4.20-0309-non-reasoning', effort = ''): 
         input: [{ role: 'system', content: system }, { role: 'user', content: user }],
         text: { format: { type: 'json_schema', name: 'job_fit', schema: SCHEMA } } }),
     }),
+    find: findRequest,
     parse(body) {
       const d = JSON.parse(body), u = d.usage || {};
       const text = (d.output || []).filter((o: any) => o.type === 'message')
@@ -112,7 +116,8 @@ Targets: ${r.titles.join(', ')}. Levels: ${r.seniority.join(', ') || 'any'}. Loc
 Exclusions: ${r.excludeCompanies.concat(r.excludeKeywords).join(', ') || 'none'}.
 Preferences: ${r.guidance || 'none'}`.slice(0, 4000);
   const system = rules + '\n' + who + (r.scoringNotes ? '\nExtra scoring guidance: ' + r.scoringNotes : '') + (VISA[visa] ? '\n' + VISA[visa].replace('AUTH', (r.workAuth || []).join(', ') || 'no country') : '')
-    + (levelRule(j, r)?.action === 'note' ? '\nLevel: the candidate expects this role to be slightly below their experience and accepts that. Answer levelFit honestly, but do not let it lower any other answer.' : '');
+    + (levelRule(j, r)?.action === 'note' ? '\nLevel: the candidate expects this role to be slightly below their experience and accepts that. Say so in levelFit, but do not let it lower any other answer.'
+      + (r.juniorYearsMax ? ` Code rejects a closed range topping out at ${r.juniorYearsMax} years or less, such as "5-7 years", so quote any such range in levelQuote.` : '') : '');
   const head = JSON.stringify({ title: j.title, company: j.company, location: j.location, pay: j.payText || 'unknown', knownMiss: miss || '' });
   const all = j.description || '(no description. Judge only from the title and what you reliably know about the company. Never guess what an unfamiliar company does: leave company "" and answer domainFit adjacent or lower unless the title itself names the field. Answer workOverlap most or lower, and requirements met.)';
   let d = excerpt(all, 7000);
@@ -203,7 +208,7 @@ export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
     : `Scored ${score}, needs ${need}. ${top && FIT[domain][work] >= need ? `Biggest cost: ${top[0]} points, ${top[1]}` : `Weak match: the field is ${FIELD[domain]} and daily work is ${DAILY[work]}`}`;
   return { out, open, points, capped: lacks.length > 0 || reqs < 2 || keptGap, score, chance, gaps: sentences([said, ...extra]),
     factors: `domain ${domain}/4, work ${work}/4, reqs ${reqs}/3, level ${lv}, chance ${chance}${pref ? `, pref ${sc.pref}` : ''}`,
-    reason: open ? `Not judged, because the job came without a description. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need ? `${low}. Model: ${reason}` : reason };
+    reason: open ? `Not judged, because no full posting was found. From the title: ${reason}` : out ? `Excluded: ${out}. Model: ${reason}` : score < need ? `${low}. Model: ${reason}` : reason };
 }
 
 /** Empty when a blurb adds nothing beyond the company name. */
@@ -222,11 +227,11 @@ export const parseCaps = (c: any): Caps => ({
   callsPerDay: num(c.callsPerDay, 'callsPerDay', 0, 800), usdPerDay: num(c.usdPerDay, 'usdPerDay', 0, 20), usdPerMonth: num(c.usdPerMonth, 'usdPerMonth', 0, 200),
 });
 
-export interface Ledger { day: string; month: string; jobs: number; calls: number; usd: number; monthUsd: number; fails: number; tripped: string }
+export interface Ledger { day: string; month: string; jobs: number; calls: number; usd: number; monthUsd: number; fails: number; tripped: string; finds?: number; findUsd?: number; monthFindUsd?: number }
 export const rollLedger = (l: Ledger | null, day: string): Ledger => {
   const month = day.slice(0, 7);
   if (l && l.day === day) return l;
-  return { day, month, jobs: 0, calls: 0, usd: 0, monthUsd: l && l.month === month ? l.monthUsd : 0, fails: 0, tripped: '' };
+  return { day, month, jobs: 0, calls: 0, usd: 0, monthUsd: l && l.month === month ? l.monthUsd : 0, fails: 0, tripped: '', finds: 0, findUsd: 0, monthFindUsd: l && l.month === month ? l.monthFindUsd || 0 : 0 };
 };
 /** Reserves the maximum cost. Returns the cap that blocks, or '' on success. Caller persists before calling. */
 export function reserve(l: Ledger, c: Caps, cost: number, runCalls: number, newJob: boolean): string {

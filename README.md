@@ -53,8 +53,15 @@ Code excludes roles that break an exclusion, are clearly off level, require a mi
 
 Jobs already in the tracker are skipped. Matching ignores bracketed notes and requisition ids and accepts company aliases such as "Acme (Oldname)". A plain title such as "Senior Product Manager" stays distinct from a more specific one. The tracker is checked again after alert leads are matched to full postings, before the briefing and on rescore.
 
+### Finding the full posting
+Most LinkedIn alert jobs carry only a title, company and place. The kit looks for the full posting in two steps, before scoring:
+1. Public Greenhouse, Lever and Ashby boards, for up to 25 companies a run. This is free.
+2. A Grok web search (`src/find.ts`, `grok-4.7` at low effort), which returns links only. Only the title, company and place are sent. The kit opens each link itself and uses the page only when company, title and place all match and the job still looks open. The job then links to that page.
+
+Searches stop at 10 a day, or at half of the daily or monthly spending cap, so scoring always has budget. Each one costs $0.005 per tool call plus tokens; the kit reserves $0.15 and records the actual cost. Each job is searched once.
+
 ### Jobs without a description
-Most LinkedIn alert jobs carry only a title, company and place. When no board posting can be attached, the model rates the title, but the location match bars are skipped and a low score does not drop the job: it is listed as **Worth opening**. It is still dropped when the title itself breaks a rule (level, place, excluded keyword) or names an unrelated or only loosely related field.
+When no posting is found, the model rates the title, but the location match bars are skipped and a low score does not drop the job: it is listed as **Worth opening**. It is still dropped when the title itself breaks a rule (level, place, excluded keyword) or names an unrelated or only loosely related field.
 
 ### Reasons
 Every dropped job whose title matched keeps its `reason` in the Jobs tab: the rule that decided it, or the score, the score it needed and the biggest cost. `points` shows the full sum. Jobs filtered before scoring are judged again when the rules change.

@@ -12,13 +12,14 @@ const itemHtml = (i: Item) => {
     [i.about, i.reason, i.gaps && 'Gaps: ' + i.gaps].filter(Boolean).map((x) => `<br>${h(x)}`).join('') + '</li>';
 };
 
-const DROPPED = 'Dropped, and why', OPEN = 'Worth opening (no description, so not judged)';
+const DROPPED = 'Dropped, and why', OPEN = 'Worth opening (no full posting found, so not judged)';
 const dropText = (i: Item) => `${i.title} at ${i.company}: ${i.reason || 'no reason recorded'}`;
 
 export function summary(b: Briefing) {
   const s = b.stats, f = b.filtered || {};
   const filtered = Object.keys(f).sort((x, y) => f[y] - f[x]).map((k) => `${f[k]} ${k}`).join(', ');
   return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
+    s.searched ? `Searched the web for ${s.searched} posting(s) missing from the alert, and found ${s.located || 0}.` : '',
     b.open?.length ? `${b.open.length} worth opening${b.openMore ? `, ${b.openMore} more in the next emails` : ''}.` : '',
     b.dropped?.length ? `${b.dropped.length + (b.droppedMore || 0)} dropped${b.droppedMore ? `, ${b.droppedMore} of them only in the Jobs tab` : ''}.` : '',
     b.preview && filtered ? `Filtered out: ${filtered}.` : '',

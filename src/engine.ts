@@ -4,6 +4,7 @@ import { clearRescore, showRun, syncTab, trackSwitch, wantsRescore, type Setting
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
 import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { FIND_COST, nearMiss, parseLinks, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
 import { clean, has, norm, payLabel, setRates, yearlyUsd } from './text';
@@ -35,13 +36,15 @@ export interface Rec {
   shadowShown?: boolean; redo?: number; looked?: boolean;
   open?: boolean;    // no description, so the user should judge it
   points?: string;   // how the score was built
+  searched?: boolean; // the web was searched for its posting
+  near?: string;     // what that search left us with when nothing matched
   pre?: number;      // rules version that filtered it out before scoring
 }
 interface Decision { action: 'applied' | 'skip' | 'later'; at: number; until?: number; reason?: string }
 interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
   day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; open?: Item[]; openMore?: number; dropped?: Item[]; droppedMore?: number; filtered?: Record<string, number>;
-  stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number };
+  stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number; searched?: number; located?: number };
   errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[]; next?: string;
 }
 /** One line about an application found in email. */
@@ -65,7 +68,9 @@ export interface Report { state: 'Live' | 'Stopped' | 'Not live'; now: string; n
 
 const MIN = 60e3, DAY = 864e5;
 const MAX_APPS = 25;
-const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 8, PREVIEW_LOOKUPS = 3;
+const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 25, PREVIEW_LOOKUPS = 3;
+/** Web searches for postings: a daily count, and at most half of each spending cap so scoring always has budget. */
+const MAX_FINDS = 10, PREVIEW_FINDS = 3, FIND_BATCH = 4;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
 const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filtered || {}); f[why] = (f[why] || 0) + 1; };
 const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if (d.indexOf(r.ref) < 0) d.push(r.ref); };
@@ -494,6 +499,7 @@ export class Kit {
     if (run.phase === 'lookup') { this.lookup(run, rules, known, jobs, save, timeLeft); if (run.phase === 'lookup') return; }
     // Recheck the tracker now that leads carry their full postings, and again before briefing.
     if (run.phase === 'score') {
+      this.find(run, rules, jobs, save, timeLeft);
       this.dropApplied(run, jobs);
       this.dropTracked(run, s, jobs.filter((r) => r.state === 'queued'));
       this.score(run, rules, jobs, save, timeLeft);
@@ -560,6 +566,60 @@ export class Kit {
     run.phase = 'score'; save();
   }
 
+  /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
+  private find(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
+    const p = this.env.provider, key = this.env.get<string>('apiKey'), caps = this.caps(), now = this.env.now();
+    if (!p.find || !key) return;
+    const leads = jobs.filter((r) => r.state === 'queued' && !r.job.verified && !r.job.description && !r.searched && r.parked !== run.day).sort((a, b) => b.rank - a.rank);
+    while (leads.length && timeLeft()) {
+      const l = this.ledger(), batch: Rec[] = [];
+      if (l.tripped) return;
+      const max = run.preview ? PREVIEW_FINDS - (run.stats.searched || 0) : MAX_FINDS - (l.finds || 0);
+      for (const r of leads.slice(0, Math.min(run.probe ? 1 : FIND_BATCH, max))) {
+        if ((l.findUsd || 0) + FIND_COST > caps.usdPerDay / 2 || (l.monthFindUsd || 0) + FIND_COST > caps.usdPerMonth / 2 || reserve(l, caps, FIND_COST, run.calls, false)) break;
+        run.calls++; l.finds = (l.finds || 0) + 1; l.findUsd = (l.findUsd || 0) + FIND_COST; l.monthFindUsd = (l.monthFindUsd || 0) + FIND_COST; batch.push(r);
+      }
+      if (!batch.length) return;
+      leads.splice(0, batch.length);
+      this.env.set('ledger', l); // persisted before any call
+      const got: { r: Rec; url: string }[] = []; let ok = 0, trip = '';
+      const results = this.env.http(batch.map((r) => p.find!(key, r.job)));
+      batch.forEach((r, i) => {
+        const res = results[i] || { status: 0, body: '' };
+        let actual = FIND_COST, urls: string[] = [];
+        const kind = res.status === 200 ? '' : p.classify(res);
+        if (kind === 'auth' || kind === 'credit') trip = kind;
+        else { r.searched = true; run.stats.searched = (run.stats.searched || 0) + 1; }
+        if (res.status === 200) {
+          ok++;
+          try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; urls = parseLinks(u.text); } catch { /* no usable links */ }
+          r.near = nearMiss(urls);
+        } else if (res.status >= 400 && res.status < 500) actual = 0;
+        r.dirty = true;
+        settle(l, FIND_COST, actual); l.findUsd = Math.max(0, l.findUsd! + actual - FIND_COST); l.monthFindUsd = Math.max(0, l.monthFindUsd! + actual - FIND_COST);
+        run.stats.usd += actual;
+        for (const url of urls) got.push({ r, url });
+      });
+      if (ok) run.probe = false;
+      if (trip) record(l, false, trip);
+      this.env.set('ledger', l);
+      if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
+        const { r, url } = got[i];
+        if (r.job.verified || r.state !== 'queued' || res.status !== 200) return;
+        let j: Job | null = null;
+        try { j = readPosting(r.job, url, res.body, now); } catch { /* unreadable page */ }
+        if (!j) return;
+        run.stats.located = (run.stats.located || 0) + 1; delete r.near;
+        const keys = keysOf(j);
+        if (jobs.some((o) => o !== r && keysOf(o.job).some((k) => keys.indexOf(k) >= 0))) { Object.assign(r, { state: 'rejected', reason: 'duplicate' }); r.job.description = undefined; count(run, 'duplicate'); return; }
+        const v = evaluate(j, rules);
+        this.merge(r, j, rules);
+        if (!v.ok) { count(run, v.why); drop(run, r); }
+      });
+      save();
+    }
+  }
+
   private merge(r: Rec, j: Job, rules: Rules) {
     const known = keysOf(r.job), add = keysOf(j).filter((k) => known.indexOf(k) < 0);
     const old = r.job.pay, nw = j.pay;
@@ -592,7 +652,7 @@ export class Kit {
       if (need.length) this.env.http(need.map((r) => ({ url: r.job.detailUrl! }))).forEach((res, i) => {
         const r = need[i]; r.dirty = true;
         if (res.status === 404) { Object.assign(r, { state: 'rejected', reason: 'closed' }); count(run, 'closed'); return; }
-        try { if (res.status === 200) applyDetail(r.job, res.body); } catch { /* score without details */ }
+        try { if (res.status === 200) { if (r.job.source === 'web') r.job.description = readPosting(r.job, r.job.url, res.body, this.env.now())?.description; else applyDetail(r.job, res.body); } } catch { /* score without details */ }
         delete r.job.detailUrl;
       });
       batch = batch.filter((r) => {
@@ -623,7 +683,7 @@ export class Kit {
             const sc = parseScore(u.text);
             const full = !!r.job.description;
             const { out, open, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss);
-            Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, open: open || undefined,
+            Object.assign(r, { state: 'scored', score, reason: open && r.near ? reason + (/[.!?…]$/.test(reason) ? '' : '.') + r.near : reason, gaps, factors, chance, points, open: open || undefined,
               about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
             if (!r.tier && !r.open) drop(run, r);
             r.job.description = undefined;
@@ -770,6 +830,7 @@ export class Kit {
         Object.assign(r, { state: 'queued', redo: now, looked: false, dirty: true });
         r.rank = prerank(r.job, rules);
         const b = r.job.verified ? boardOf(r.job, known) : null;
+        if (r.job.source === 'web') { r.job.detailUrl = r.job.url; r.looked = true; continue; }
         if (!b) continue;
         if (b.kind === 'greenhouse') { r.job.detailUrl = detailUrl(b.slug, r.job.id.split(':')[1]); r.looked = true; }
         else if (!run.boards.some((x) => boardKey(x) === boardKey(b))) run.boards.push(b);
