@@ -140,8 +140,8 @@ test('budget, breaker, grok adapter', () => {
   const n = rollLedger(l, '2027-01-02'); assert.equal(n.tripped, ''); assert.equal(n.monthUsd, 0.6);
   assert.equal(rollLedger(l, '2027-02-01').monthUsd, 0);
   const q = buildPrompt(J({ description: 'x'.repeat(50000) }), rules);
-  assert.ok(maxCost(grok, q) <= (4000 * 1.25 + 800 * 2.5) / 1e6 + 1e-9);
-  const body = JSON.parse(grok.request('k', 's', 'u').body!); assert.equal(body.max_output_tokens, 800); assert.equal(body.store, false); assert.equal(body.temperature, 0);
+  assert.ok(maxCost(grok, q) <= (4300 * 1.25 + 1300 * 2.5) / 1e6 + 1e-9);
+  const body = JSON.parse(grok.request('k', 's', 'u').body!); assert.equal(body.max_output_tokens, 1300); assert.equal(body.store, false); assert.equal(body.temperature, 0);
   const big = JSON.parse(grokModel('grok-4.7', 'high').request('k', 's', 'u').body!);
   assert.equal(big.model, 'grok-4.7'); assert.equal(big.reasoning.effort, 'high'); assert.equal(big.temperature, 0.7);
   assert.equal(grok.classify({ status: 400, body: 'Incorrect API key provided' }), 'auth');
@@ -238,9 +238,13 @@ test('apps script bundle against stubbed services', () => {
   assert.equal(Object.keys(g.books).length, 1); assert.ok(sent.every((m) => m.to === 'owner@example.com'));
   g.user = 'owner@example.com';
   const jobsTab = tab('Jobs');
-  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points', 'reviewed by', 'model', 'reviewed at']);
+  assert.deepEqual([...jobsTab[0].slice(5)], ['json', 'score', 'reason', 'location', 'link', 'points', 'reviewed by', 'model', 'reviewed at', 'double-check']);
   assert.deepEqual([jobsTab[1][3], jobsTab[1][4], jobsTab[1][11]], ['review', 'Manual review required', 'Waiting for you']);
   jobsTab.forEach((r, i) => { jobsTab[i] = r.slice(0, 6); }); // pre-upgrade layout
+  const keep = jobsTab[1].slice(), rec = JSON.parse(String(keep[5]).slice(1)); Object.assign(rec, { state: 'scored', score: 60, doneAt: 1, pasted: true }); Object.assign(rec.job, { url: 'https://example.com/a', description: 'Own checkout. Requirements: payments.' }); jobsTab[1][5] = '~' + JSON.stringify(rec);
+  let trial = ctx.api('scoringTest', { start: true }); for (let i = 0; i < 20 && !trial.done; i++) trial = ctx.api('scoringTest', {});
+  assert.equal(trial.count, 1); assert.match(trial.url, /#gid=\d+$/); assert.equal(tab('Scoring test')[4][0], 'Job'); assert.equal(ctx.api('state').scoreTest.done, true); assert.equal(ctx.api('setMode', { mode: 'cheap' }).mode, 'cheap'); ctx.api('setMode', { mode: 'balanced' });
+  jobsTab[1] = keep.slice(0, 6);
   assert.match(ctx.api('rescore'), /finished/); assert.equal(jobsTab[0][9], 'link'); assert.match(jobsTab[1][9], /linkedin/);
 
   // The built-in tracker lives in the same file.
@@ -497,7 +501,7 @@ test('rubric and grounded findings', () => {
   const tre = need('treasury', 'Experience with treasury management', 'contradicted', 'No treasury experience');
   const ins = need('insurance underwriting', 'Hands-on insurance underwriting experience', 'contradicted', 'Has not worked in insurance');
 
-  assert.deepEqual(f({}), { out: '', points: '88 = 88 (field: close; daily work: the same)', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
+  assert.deepEqual(f({}), { out: '', near: false, points: '88 = 88 (field: close; daily work: the same)', capped: false, score: 88, chance: 'high', gaps: '', factors: 'domain 3/4, work 4/4, reqs 3/3, level fit, chance high', reason: 'Good overlap' });
   assert.equal(f({ levelFit: 'unknown' }).score, 88);
   const jr = f({ levelFit: 'too_junior', levelQuote: 'asks for 3-5 years' });
   assert.equal(jr.reason, 'Excluded: Too junior ("asks for 3-5 years"). Model: Good overlap');
@@ -513,7 +517,7 @@ test('rubric and grounded findings', () => {
   assert.equal(f({ missingLanguage: 'Portuguese', languageQuote: 'Fluent Portuguese' }).out, '');
   assert.equal(f({ missingLanguage: 'French', languageQuote: 'French is a plus' }).out, '');
 
-  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', points: '74 = 88 (field: close; daily work: the same) -14 missing treasury', capped: true, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
+  assert.deepEqual(f({ gaps: 'No SQL', missingMustHaves: [tre] }), { out: '', points: '74 = 88 (field: close; daily work: the same) -14 missing treasury', capped: true, near: false, score: 74, chance: 'low', gaps: 'No SQL. Missing: treasury.', factors: 'domain 3/4, work 4/4, reqs 1/3, level fit, chance low', reason: 'Good overlap' });
   assert.match(f({ missingMustHaves: [tre, ins] }).out, /Missing treasury/);
   assert.equal(f({ missingMustHaves: [tre, tre] }).out, '');
   assert.match(f({ missingMustHaves: [need('CPA certification', 'Active CPA certification')] }).out, /Missing CPA/);
@@ -585,7 +589,7 @@ test('rubric and grounded findings', () => {
   assert.match(sys, /domainFit, the specific field[\s\S]*workOverlap, how much/); assert.match(sys, /English, Portuguese/); assert.match(sys, /Do not give an overall score/);
   const w = world({ model: (q) => reply(88, { levelFit: 'too_junior', levelQuote: JSON.parse(JSON.parse(q.body!).input[1].content.split('\n')[0]).title }) });
   w.kit.setRules({ seniority: [] }); w.kit.tick();
-  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => !j.tier && j.ver!.startsWith('p8/') && /Model: Fits/.test(j.reason!)));
+  assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => !j.tier && j.ver!.startsWith('p9/') && /Model: Fits/.test(j.reason!)));
 });
 
 test('eval set', () => {
@@ -1305,6 +1309,66 @@ test('adding a key: both jobs are tested, the order can change, and the old prob
   search = { status: 503, body: '' }; assert.equal(w.kit.testSearch(k.id).web, undefined);
   search = { status: 404, body: 'not found' }; assert.equal(w.kit.testSearch(k.id).web, 'no'); assert.equal(w.kit.keyViews()[1].problem, '');
   w.g.rows.splice(1); w.t += 864e5; urls.length = 0; w.kit.tick(); assert.ok(urls.filter((u) => /tools\/search/.test(u)).length <= 1);
+});
+
+const OPUS = 'claude-opus-5-6';
+/** Grok's cheap model scores everything; the answers of Claude's strong model come from `strong`. */
+const team = (strong: () => Res, first: () => Res = () => reply(62, { domainFit: 3 })) => {
+  const used: string[] = [], w = world({ model: (r) => { const m = JSON.parse(r.body!).model as string; used.push(m); return m === OPUS ? strong() : isClaude(r) ? asClaude(90) : /4\.7/.test(m) ? strong() : first(); } });
+  w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t, strong: 'off' }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t, cmp: [9, 10] }]); w.env.set('roles', 1);
+  return { w, used, done: () => w.jobs().filter((j) => j.state === 'scored' && !j.miss) }; // the one with a caveat is judged against a higher line
+};
+
+test('AI mode: cheap models score, a strong one scores the close calls again, and its score counts', () => {
+  const a = team(() => asClaude(85)); a.w.kit.tick();
+  console.log(JSON.stringify(a.done().map((j) => [j.score, j.miss, j.points, j.checked])));const n = a.done().length; assert.ok(n > 0); assert.equal(a.used.filter((m) => m === OPUS).length, n); assert.equal(a.used.filter((m) => /^grok/.test(m)).length, n + 1);
+  for (const j of a.done()) { assert.equal(j.by, 'claude'); assert.equal(j.model, OPUS); assert.equal(j.first!.by, 'grok'); assert.ok(j.score! > j.first!.score); assert.match(j.reason!, /Double-checked with Opus 5\.6\. The first score was \d+\./); assert.equal(j.job.description, undefined); assert.equal(j.recheck, undefined); }
+  const run = a.w.env.get<any>('run'); assert.equal(run.stats.scored, n + 1); assert.equal(run.stats.checked, n); assert.match(a.w.kit.reviewer()(a.done()[0])[3], /^Grok grok-4\.20\S* gave \d+$/); assert.ok(a.w.kit.checkUsed() > 0);
+  // A job far from the line is not asked again, and neither mode below double-checks.
+  const far = team(() => asClaude(85), () => reply(90)); far.w.kit.tick(); assert.equal(far.used.filter((m) => m === OPUS).length, 0);
+  const cheap = team(() => asClaude(85)); cheap.w.kit.setMode('cheap'); cheap.w.kit.tick(); assert.ok(!cheap.used.includes(OPUS) && cheap.done().every((j) => !j.checked));
+  const best = team(() => asClaude(85)); best.w.kit.setMode('strong'); best.w.kit.tick(); assert.ok(best.used.length && best.used.every((m) => m === OPUS)); assert.ok(best.done().every((j) => !j.first && !j.backup));
+  assert.throws(() => best.w.kit.setMode('turbo'), /three modes/);
+});
+
+test('AI mode: without a usable strong model, or past the limit, the first score stands and says so', () => {
+  const no = team(() => ({ status: 404, body: 'not_found_error' })); no.w.kit.tick();
+  assert.ok(no.done().length && no.done().every((j) => j.by === 'grok' && j.checked === 'none' && /not double-checked/.test(j.reason!) && !j.job.description)); assert.equal(no.w.kit.reviewer()(no.done()[0])[3], 'Not double-checked');
+  const v = no.w.kit.keyViews()[1]; assert.equal(v.problem, ''); assert.equal(v.strong!.ok, 'no'); assert.deepEqual(no.w.kit.strongIds(), []);
+  const cap = team(() => asClaude(85)); cap.w.env.set('checkCap', 0); cap.w.kit.tick(); assert.ok(!cap.used.includes(OPUS) && cap.done().length && cap.done().every((j) => j.checked === 'limit'));
+  const down = team(() => ({ status: 503, body: '' })); down.w.kit.tick(); assert.ok(down.done().every((j) => j.by === 'grok' && j.checked === 'none')); assert.equal(down.w.env.get<any>('run').phase, 'done');
+  // Best quality: a refused strong model falls back to the cheap model of the same key.
+  const best = team(() => ({ status: 404, body: 'not_found_error' })); best.w.kit.setMode('strong'); best.w.env.set('keys', best.w.kit.keys().slice(1)); best.w.kit.tick();
+  assert.ok(best.done().length && best.done().every((j) => j.model === 'claude-haiku-5-5')); assert.equal(best.w.kit.keyViews()[0].problem, '');
+});
+
+test('strong models: tested per key, ordered by the user, and an old strong choice moves to double-checks', () => {
+  let ok = false; const a = team(() => (ok ? asClaude(85) : { status: 403, body: 'no access' }));
+  assert.equal(a.w.kit.testStrong('k2').strong!.ok, 'no'); ok = true; assert.equal(a.w.kit.testStrong('k2').strong!.ok, 'yes'); assert.equal(a.w.kit.keyViews()[1].problem, '');
+  const g = a.w.kit.keyViews()[0]; assert.equal(g.strong!.off, true); a.w.kit.setStrong('k1', 'on'); assert.deepEqual(a.w.kit.strongIds(), ['k2', 'k1']); a.w.kit.moveStrong('k1'); assert.deepEqual(a.w.kit.strongIds(), ['k1', 'k2']);
+  assert.equal(a.w.kit.setStrong('k2', 'claude-sonnet-5-6:low').strong!.name, 'Sonnet 5.6'); assert.throws(() => a.w.kit.setStrong('k2', 'gpt-6-luna:medium'), /no longer available/);
+  const old = world(); old.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, model: 'grok-4.7:low' }]); old.kit.migrateModels(); old.kit.migrateModels();
+  assert.deepEqual(old.kit.keyViews().map((k) => [k.modelName, k.strong!.name]), [['Grok 4.20', 'Grok 4.7, short thinking']]);
+  const o = old.kit.addKey.bind(old.kit); assert.throws(() => parseCustom({ url: 'https://api.x.com/v1', model: 'm', strong: 'a b' }), /stronger model/); assert.equal(parseCustom({ url: 'https://api.x.com/v1', model: 'm', strong: 'big' }).strong, 'big'); assert.ok(o);
+});
+
+test('scoring test: old and new questions against the strong model, without touching results', () => {
+  const tab: string[][][] = [], a = team(() => asClaude(85)); a.w.kit.tick(); a.w.env.testTab = (r) => { tab.push(r); };
+  a.w.jobs().filter((j) => j.score !== undefined).forEach((j) => { j.pasted = true; j.job.url = 'https://example.com/' + j.ref; j.job.description = 'Own checkout. Requirements: payments experience.'; a.w.env.saveJobs([j]); });
+  const before = JSON.stringify(a.w.jobs()); assert.ok(a.w.kit.testPrice() > 0); let t = a.w.kit.scoringTest(true); for (let i = 0; i < 20 && !t.done; i++) t = a.w.kit.scoringTest();
+  assert.ok(t.done && t.rows.length === a.done().length + 1 && t.rows.every((r) => r.before !== null && r.after !== null && r.strong !== null)); assert.match(t.text!, /Same decision as the strong model: \d+ of \d+/); assert.equal(tab.length, 1); assert.equal(JSON.stringify(a.w.jobs()), before);
+});
+
+test('requirements one by one, and a bonus only with the user\'s own words', () => {
+  const r = parseRules({ ...RULES, profile: 'PM with 8 years in payments. Launched cards in Europe.', guidance: 'Best fit: payments. Prefer early-stage startups.' });
+  const job = J({ description: 'Requirements\nExperience with lending products\n3 years in payments\nNice to have\nKnowledge of Kubernetes' });
+  const f = (o: object) => applyFindings(parseScore(JSON.stringify({ ...fac(90), reason: 'ok', gaps: '', company: '', violates: '', levelFit: 'fit', ...o })), r, job);
+  const m = (quote: string, match: string, proof = '') => ({ musts: [{ need: 'lending', quote, proof, match }] }), base = f({}).score;
+  assert.equal(f(m('Experience with lending products', 'yes')).score, base); const bad = f(m('Experience with lending products', 'no')); assert.ok(bad.score < base && bad.near === (Math.abs(bad.score - 60) <= 5)); assert.match(bad.gaps, /lending/);
+  const part = f(m('Experience with lending products', 'partly')).score; assert.ok(part < base && part > bad.score);
+  assert.equal(f(m('Knowledge of Kubernetes', 'no')).score, base); assert.equal(f(m('Ten years of rocketry', 'no')).score, base); assert.equal(f(m('3 years in payments', 'no', '8 years in payments')).score, base);
+  assert.equal(f({ preference: 1, preferenceQuote: 'early-stage startups' }).score, base + 5); assert.equal(f({ preference: 1, preferenceQuote: '' }).score, base); assert.equal(f({ preference: 1, preferenceQuote: 'Best fit: payments' }).score, base);
+  assert.ok(buildPrompt(job, r).system.includes('musts: first list')); assert.ok(!buildPrompt(job, r, undefined, [], true).system.includes('musts'));
 });
 
 test('another AI tries before a job waits or goes to manual review', () => {

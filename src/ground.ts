@@ -408,3 +408,9 @@ export function excerpt(text: string, max: number) {
   if (!at || at >= body.length || at + keep <= max) return body.slice(0, max);
   return body.slice(0, max - keep - 3) + '\n…\n' + body.slice(at, at + keep);
 }
+
+/** True when the posting itself states the quoted words as a minimum requirement, not as a wish, a duty of others or legal text. */
+export function isMust(j: Job, quote: string): boolean {
+  const d = parse(j.description || ''), q = find(d.f, quote);
+  return !!q && linesAt(d, q).some((l) => l.sec !== 'boiler' && l.sec !== 'nice' && !soft(clause(l, q)));
+}

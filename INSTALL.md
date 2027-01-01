@@ -32,6 +32,18 @@ The page links to the right place for each company. Put in about $10 and leave a
 | DeepSeek | `deepseek-flash` | Costs are estimates at the peak price. A company in China, and your profile is sent to it with each job. |
 | Other AI | You type it | Any AI that accepts the OpenAI chat format, such as OpenRouter. You need its web address, the model name and, if you know them, its prices. |
 
+**AI mode.** One setting decides how your models share the work. The page shows a rough price next to each option.
+
+| Mode | What happens |
+| --- | --- |
+| Save money | Cheap models score every job. |
+| Balanced (default) | Cheap models score every job. A strong model scores the close calls again, and its score counts. |
+| Best quality | Strong models score every job. Cheap ones are only the last resort. |
+
+A close call is within 5 points of your line, or held back by one requirement. One key covers all models of that company, and both its cheap and its strong model are tested when you add it. If your account cannot use the strong one, the kit uses another company's strong model. If you have none, the first score stands and the job is marked "Not double-checked". Double-checks stop at $10 a month unless you change it under **Change limits**.
+
+**Test how well the AI scores** scores up to 15 recent jobs with the old questions, the new ones and your strong model, and writes them side by side in the **Scoring test** tab. It changes no results.
+
 **Choosing a model.** Each key has its own model list with a rough price per 100 jobs. The default is the cheapest. A new model first scores a sample job, and if it fails, nothing changes. Changing the model does not rescore old jobs. Web searches cost extra: up to a few cents each, or less than a tenth of a cent with DeepSeek.
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.

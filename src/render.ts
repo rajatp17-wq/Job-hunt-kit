@@ -21,6 +21,7 @@ export function summary(b: Briefing) {
   const filtered = Object.keys(f).sort((x, y) => f[y] - f[x]).map((k) => `${f[k]} ${k}`).join(', ');
   return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
     s.searched ? `Searched the web for ${s.searched} posting(s) missing from the alert, and found ${s.located || 0}.` : '',
+    s.checked ? `${s.checked} close call(s) got a second score from a stronger model.` : '',
     b.review?.length ? `${b.review.length + (b.reviewMore || 0)} need your review${b.reviewMore ? `, ${b.reviewMore} of them only in the Manual review tab` : ''}.` : '',
     b.waiting ? `${b.waiting} earlier job(s) still wait for your answer in the Manual review tab.` : '',
     lostLine(b) ? `${lostLine(b)}${b.jobsUrl ? ' Each one and its reason is in the Jobs tab:' : ''}` : '', lostLine(b) && b.jobsUrl || '',

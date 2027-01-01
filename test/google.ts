@@ -13,7 +13,7 @@ export function google(o: { bound?: boolean; owner?: string; http?: (r: any) => 
     const s: Sheet = { d, hidden: false, links: {}, getName: () => name, setName: (n: string) => { name = n; return s; }, hideSheet: () => { s.hidden = true; return s; }, getSheetId: () => id,
       getLastRow: () => { let n = d.length; while (n && !(d[n - 1] || []).some((x) => x !== '' && x !== undefined)) n--; return n; }, getLastColumn: () => Math.max(0, ...d.map((r) => (r || []).length)),
       getMaxRows: () => 1000, getMaxColumns: () => 26, appendRow: (r: any[]) => { d.length = s.getLastRow(); d.push(r.map(cell)); }, deleteRow: (r: number) => { d.splice(r - 1, 1); },
-      setFrozenRows() {}, setColumnWidth() {}, insertRowsAfter() {}, insertColumnsAfter() {}, getDataRange: () => s.getRange(1, 1, Math.max(1, s.getLastRow()), Math.max(1, s.getLastColumn())),
+      clearContents() { d.length = 0; }, setFrozenRows() {}, setColumnWidth() {}, insertRowsAfter() {}, insertColumnsAfter() {}, getDataRange: () => s.getRange(1, 1, Math.max(1, s.getLastRow()), Math.max(1, s.getLastColumn())),
       copyTo: (b: any) => { const c = b.insertSheet('copy'); c.d.push(...d.map((r) => [...r])); return c; },
       getRange: (r: any, c = 1, nr = 1, nc = 1) => {
         const at = (i: number) => (d[r - 1 + i] = d[r - 1 + i] || []), read = () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => d[r - 1 + i]?.[c - 1 + j] ?? ''));

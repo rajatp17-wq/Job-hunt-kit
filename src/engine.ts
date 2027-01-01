@@ -3,7 +3,7 @@ import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, 
 import { applySwitches, clearRescore, nameOf, parsePaste, putCells, showInfo, syncTab, SWITCH_ROWS, wantsRescore, yes, type SettingsTab, type Switch, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
-import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, MODEL_CHOICES, choiceOf, grokModel, maxCost, otherModel, parseCustom, parseScore, per100, providerFor, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Custom, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, MODEL_CHOICES, choiceOf, grokModel, maxCost, otherModel, otherStrong, STRONG, parseCustom, parseScore, per100, providerFor, PROMPT_VERSION, PROVIDERS, record, reserve, rollLedger, settle, type Caps, type Custom, type Ledger, type Provider } from './model';
 import { nearMiss, readPosting } from './find';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
@@ -40,6 +40,7 @@ export interface Env {
     builtin(create: boolean): TrackerMap | null;
   };
   learnTab?: () => LearnTab;
+  testTab?: (rows: string[][]) => void; // writes the Scoring test tab
   reviewTab?: () => ReviewTab;     // where the user answers for jobs without a posting
 }
 
@@ -57,6 +58,7 @@ export interface Rec {
   fetches?: number;  // failed attempts to open its page
   pre?: number;      // rules version that filtered it out before scoring
   by?: string; model?: string; backup?: boolean; // the AI that scored it
+  recheck?: boolean; first?: { by: string; model: string; score: number }; checked?: 'yes' | 'none' | 'limit'; // the double-check of a close call
   close?: string;    // day it was shown as a close call
 }
 /** The Manual review tab. Rows are 0-based and include the heading. */
@@ -65,7 +67,7 @@ interface Decision { action: 'applied' | 'skip' | 'later' | 'interested'; at: nu
 interface RulesLog { v: number; at: number; rules: Rules }
 export interface Briefing {
   day: string; at: number; shadow: boolean; preview?: boolean; picked: Item[]; more: Item[]; unscored: Item[]; rejected?: Item[]; review?: Item[]; reviewMore?: number; waiting?: number; reviewUrl?: string; dropped?: Item[]; droppedMore?: number; close?: Item[]; lost?: Record<string, number>; jobsUrl?: string; notes?: string[]; filtered?: Record<string, number>;
-  stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number; searched?: number; located?: number };
+  stats: { sources: number; found: number; fresh: number; scored: number; queued: number; usd: number; alerts: number; searched?: number; located?: number; checked?: number };
   errors: string[]; cap?: string; modelError?: string; weekly?: unknown; applications?: AppNote[]; next?: string;
 }
 /** One line about an application found in email. */
@@ -90,9 +92,14 @@ interface Run {
 export interface LogRow { id: number; day: string; kind: string; start: string; end: string; result: string; found: number; fresh: number; scored: number; shown: number; waiting: number; usd: number; problem: string }
 /** An AI key. Keys are used in order, and a later one only when the ones before it fail. */
 /** `model` is the id of a choice in MODEL_CHOICES. Without one, the company's default is used, or the older Grok setting. */
-export interface KeyRec { id: string; p: string; key: string; at: number; model?: string; custom?: Custom; ok?: number; web?: 'yes' | 'no'; bad?: string; badAt?: number; cmp?: [number, number] }
+export interface KeyRec { id: string; p: string; key: string; at: number; model?: string; custom?: Custom; ok?: number; web?: 'yes' | 'no'; strong?: string; strongOk?: 'yes' | 'no'; bad?: string; badAt?: number; cmp?: [number, number] }
 interface Call { r: Rec; q: ReturnType<typeof buildPrompt>; cost: number; job: Job }
-export interface KeyView { id: string; p: string; label: string; mask: string; model: string; choice: string; modelName: string; per100: number; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number]; custom?: Custom; search: boolean; web?: 'yes' | 'no' }
+export interface KeyView { id: string; p: string; label: string; mask: string; model: string; choice: string; modelName: string; per100: number; ok?: number; bad?: string; problem: string; estimated?: boolean; cmp?: [number, number]; custom?: Custom; search: boolean; web?: 'yes' | 'no'; strong?: { choice: string; name: string; per100: number; ok?: 'yes' | 'no'; off?: boolean } }
+/** How the models share the work. cheap: cheap ones score every job. balanced: strong ones also double-check close calls. strong: strong ones score every job. */
+export const MODES = ['cheap', 'balanced', 'strong'] as const;
+export type Mode = typeof MODES[number];
+export interface TestRow { ref: string; job: string; url: string; before: number | null; after: number | null; strong: number | null; ok: [boolean, boolean, boolean] }
+export interface ScoreTest { at: number; refs: string[]; rows: TestRow[]; skipped: number; done?: boolean; text?: string; usd: number }
 /** The six tests of every part, run once before the first full run and whenever the user asks. */
 export const CHECKS = ['key', 'alerts', 'pages', 'tracker', 'email', 'timer'] as const;
 export type CheckId = typeof CHECKS[number];
@@ -102,7 +109,7 @@ export interface Report { state: 'Live' | 'Stopped' | 'Not live'; now: string; n
 
 const MIN = 60e3, DAY = 864e5;
 const MAX_APPS = 25;
-const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 25, PREVIEW_LOOKUPS = 3;
+const MAX_TEST = 15, BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 25, PREVIEW_LOOKUPS = 3;
 /** Web searches for postings: a daily count, and at most half of each spending cap so scoring always has budget. */
 const MAX_FINDS = 40, PREVIEW_FINDS = 3, FIND_BATCH = 4;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
@@ -142,6 +149,17 @@ export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, 
   location: r.job.location, url: r.job.url, pay: r.job.payText || undefined, unverified: r.job.verified ? undefined : true,
   reason: r.reason, points: r.points, gaps: r.gaps || undefined, about: r.about || undefined, miss: r.miss, change: r.change });
 
+/** Compares both ways of asking with the strong model, which stands in for the right answer. */
+export function testText(t: ScoreTest, cap = ''): string {
+  const side = (way: 'before' | 'after', at: number) => {
+    const l = t.rows.filter((r) => r[way] !== null && r.strong !== null);
+    return { n: l.length, same: l.filter((r) => r.ok[at] === r.ok[2]).length, gap: l.length ? Math.round(l.reduce((a, r) => a + Math.abs(r[way]! - r.strong!), 0) / l.length) : 0 };
+  };
+  const b = side('before', 0), a = side('after', 1), end = (cap ? ' Stopped early: a spending or call limit was reached.' : '') + (t.skipped ? ` ${t.skipped} job(s) were left out, mostly because their page could not be read.` : '');
+  if (!t.rows.length) return 'No job could be tested.' + end;
+  if (!a.n || !b.n) return `${t.rows.length} jobs scored, but without a strong model there is nothing to compare them with.` + end;
+  return `Same decision as the strong model: ${b.same} of ${b.n} jobs with the old questions, ${a.same} of ${a.n} with the new ones. Average difference in points: ${b.gap} before, ${a.gap} now.` + end;
+}
 export class Kit {
   private dir = DIRECTORY;
   constructor(public env: Env) {}
@@ -238,18 +256,53 @@ export class Kit {
     if (k.p !== 'grok') return PROVIDERS[k.p];
     return s.model && s.model !== this.env.provider.model ? grokModel(s.model, s.reasoningEffort) : this.env.provider;
   }
+  mode(): Mode { return this.env.get<Mode>('mode') || 'balanced'; }
+  setMode(m: string) { if (MODES.indexOf(m as Mode) < 0) throw new Error('Choose one of the three modes'); this.env.set('mode', m); }
+  /** The strong model of a key, or null when its company has none or the user switched it off. */
+  private strongOf(k: KeyRec): Provider | null {
+    if (k.strong === 'off') return null;
+    if (k.custom) return k.custom.strong ? otherStrong(k.custom) : null;
+    const c = choiceOf(k.p, k.strong) || choiceOf(k.p, STRONG[k.p]);
+    return c ? providerFor(k.p, c) : null;
+  }
+  /** Keys whose strong model can be used, in the user's order, else the most capable (dearest) first. A key that was refused the model is left out. */
+  private strongKeys(): KeyRec[] {
+    const own = this.env.get<string[]>('strongOrder') || [], at = (k: KeyRec) => (own.indexOf(k.id) < 0 ? 99 : own.indexOf(k.id));
+    return this.keys().filter((k) => k.strongOk !== 'no' && this.strongOf(k)).sort((a, b) => at(a) - at(b) || per100(this.strongOf(b)!) - per100(this.strongOf(a)!));
+  }
+  strongIds() { return this.strongKeys().map((k) => k.id); }
+  moveStrong(id: string, to = 0) { const l = this.strongIds(), rest = l.filter((x) => x !== id); if (l.indexOf(id) < 0) return; rest.splice(Math.max(0, to), 0, id); this.env.set('strongOrder', rest); }
+  /** Keys in the order they score jobs. In strong mode the strong models go first and cheap ones are the last resort. */
+  private order(): KeyRec[] { const l = this.keys(); if (this.mode() !== 'strong') return l; const s = this.strongKeys(); return s.concat(l.filter((k) => !s.some((x) => x.id === k.id))); }
+  /** The model that scores every job with this key. */
+  private scorer(k: KeyRec): Provider { return (this.mode() === 'strong' && k.strongOk !== 'no' && this.strongOf(k)) || this.ai(k); }
+  /** Records a refusal. In strong mode a refused strong model says nothing about the key, whose cheap model may still work. */
+  private refused(k: KeyRec, bad: string) { this.mark(k.id, bad === 'fatal' && this.mode() === 'strong' && k.strongOk !== 'no' && !!this.strongOf(k) ? { strongOk: 'no' } : { bad, badAt: this.env.now() }); }
+  checkUsed() { return this.ledger().monthCheckUsd || 0; }
+  checkCap() { return this.env.get<number>('checkCap') ?? 10; }
+  /** Once, when the two roles arrive: a key already set to its company's strong model keeps it for double-checks and scores with the cheap one. */
+  migrateModels() {
+    if (this.env.get('roles')) return;
+    this.env.mutex(() => { const l = this.keys(); if (l.length) this.saveKeys(l.map((k) => (!k.custom && this.keyView(k).choice === STRONG[k.p] ? { ...k, model: MODEL_CHOICES[k.p][0].id, strong: STRONG[k.p] } : k))); this.env.set('roles', 1); });
+  }
   /** The first key that works. When none does, the first one, so a retry starts there. */
-  private current(): KeyRec | undefined { const l = this.keys(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
+  private current(): KeyRec | undefined { const l = this.order(); return l.find((k) => !k.bad || k.bad === 'unchecked') || l[0]; }
   keyViews(): KeyView[] { return this.keys().map((k) => this.keyView(k)); }
   private keyView(k: KeyRec): KeyView {
     const p = this.ai(k), c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
-    return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: c?.id || '', modelName: c?.name || p.model + (p.effort ? `, ${p.effort} thinking` : ''), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, cmp: k.cmp, search: !!p.find, web: k.web };
+    return { id: k.id, p: k.p, label: k.custom ? `${LABEL(k.p)} (${k.custom.url.split('/')[2]})` : LABEL(k.p), mask: maskKey(k.key), custom: k.custom, model: p.model, choice: c?.id || '', modelName: c?.name || p.model + (p.effort ? `, ${p.effort} thinking` : ''), per100: per100(p), ok: k.ok, bad: k.bad, problem: k.bad ? KEY_FIX[k.bad] || KEY_FIX.fatal : '', estimated: p.estimated, cmp: k.cmp, search: !!p.find, web: k.web, strong: this.strongView(k) };
+  }
+  private strongView(k: KeyRec): KeyView['strong'] {
+    const p = this.strongOf({ ...k, strong: k.strong === 'off' ? undefined : k.strong });
+    if (!p) return undefined;
+    const c = (MODEL_CHOICES[k.p] || []).find((x) => x.model === p.model && x.effort === p.effort);
+    return { choice: c?.id || '', name: c?.name || p.model, per100: per100(p), ok: k.strongOk, off: k.strong === 'off' };
   }
   keyProblem(): string { const l = this.keys(), k = l[0]; return k?.bad && k.bad !== 'unchecked' && !l.some((x) => !x.bad) ? `${LABEL(k.p)}: ${KEY_FIX[k.bad] || KEY_FIX.fatal}` : ''; }
   private keyLine() { return this.keyViews().map((k, i, l) => `${l.length > 1 ? ROLES[i] + ': ' : ''}${k.label} ${k.mask}, ${k.modelName} ${k.problem ? '- ' + k.problem : k.ok ? `- works. Last used or checked ${this.clock(k.ok)}` : '- saved'}`).join('. ') || 'Missing'; }
   /** Scores one made-up job with a key. Returns '' when it works, else a short code. */
-  private tryKey(k: KeyRec): string {
-    const p = this.ai(k), q = buildPrompt(SAMPLE_JOB, SAMPLE_RULES), cost = maxCost(p, q);
+  private tryKey(k: KeyRec, p = this.ai(k)): string {
+    const q = buildPrompt(SAMPLE_JOB, SAMPLE_RULES), cost = maxCost(p, q);
     const cap = this.env.mutex(() => { const l = this.ledger(), was = l.tripped; l.tripped = ''; const c = reserve(l, this.caps(), cost, 0, false); l.tripped = was; if (!c) this.env.set('ledger', l); return c; });
     if (cap) return 'cap';
     const res = this.env.http([p.request(k.key, q.system, q.user)])[0] || { status: 0, body: '' };
@@ -284,6 +337,30 @@ export class Kit {
     }
     return this.keyViews().find((x) => x.id === id)!;
   }
+  /** Finds out whether a key can use its company's strong model. Free and small accounts often cannot. */
+  testStrong(id: string): KeyView {
+    const k = this.keys().find((x) => x.id === id), p = k && this.strongOf(k);
+    if (!k) throw new Error('That key is no longer saved. Reload the page');
+    if (p) {
+      const bad = this.tryKey(k, p);
+      if (bad === 'cap') throw new Error('Your spending limit is reached, so the strong model cannot be tested now');
+      this.mark(id, { strongOk: !bad ? 'yes' : bad === 'fatal' || bad === 'auth' || (k.custom && bad === 'unchecked') ? 'no' : undefined });
+    }
+    return this.keyViews().find((x) => x.id === id)!;
+  }
+  /** Changes the model a key uses for double-checks, or switches it off. */
+  setStrong(id: string, choice: string): KeyView {
+    const k = this.keys().find((x) => x.id === id), c = k && choiceOf(k.p, choice);
+    if (!k || (!c && choice !== 'off' && choice !== 'on')) throw new Error('That key or model is no longer available. Reload the page');
+    if (!c) this.mark(id, { strong: choice === 'off' ? 'off' : undefined, strongOk: undefined });
+    else {
+      const bad = this.tryKey(k, providerFor(k.p, c));
+      if (bad === 'cap') throw new Error('Your spending limit is reached, so the model cannot be tested now. Nothing was changed');
+      if (bad && bad !== 'credit') throw new Error(`${c.name} did not work with this key, so nothing was changed. Your account may not include it`);
+      this.mark(id, { strong: c.id, strongOk: bad ? undefined : 'yes' });
+    }
+    return this.keyViews().find((x) => x.id === id)!;
+  }
   /** After a key passed its test: paused scoring starts again soon, and the last check no longer shows a key problem. */
   private works(id: string) {
     this.clearTrip(); this.retrySoon();
@@ -304,7 +381,7 @@ export class Kit {
     if (list.some((x) => x.key === k && x.id !== replace)) throw new Error('This key is already saved');
     if (!replace && list.length >= 4) throw new Error('You can save up to 4 keys. Remove one first');
     const was = before?.model;
-    const rec: KeyRec = { model: choiceOf(p, model)?.id || was, custom, id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
+    const rec: KeyRec = { model: choiceOf(p, model)?.id || was, strong: before?.strong, custom, id: replace || 'k' + (Math.max(0, ...list.map((x) => +x.id.slice(1) || 0)) + 1), p, key: k, at: this.env.now() };
     const bad = this.tryKey(rec);
     if (custom && (bad === 'fatal' || bad === 'unchecked')) throw new Error('No usable answer came back, so nothing was saved. Check the address and the model name. The kit can only use AIs that accept the OpenAI chat format');
     if (bad === 'auth' || bad === 'fatal') throw new Error(bad === 'auth' ? `${LABEL(p)} rejected this key, so it was not saved. Copy the whole key again, or create a new one` : `${LABEL(p)} refused the test, so the key was not saved. Check that it can use ${this.ai(rec).model}`);
@@ -335,6 +412,7 @@ export class Kit {
   /** With several keys, checks failed ones and idle backups once a day, so the main key takes over again when it works. */
   private dailyKeys() {
     const l = this.keys();
+    for (const k of l) if (k.strongOk === 'no' && !k.bad) try { this.testStrong(k.id); } catch { /* spending limit */ } // the account may have been upgraded
     for (const k of l) if (k.web === 'no' && !k.bad) try { this.testSearch(k.id); } catch { /* spending limit */ }
     if (l.length > 1) for (const [i, k] of l.entries()) if (k.bad || (i && this.env.now() - (k.ok || 0) > 20 * 60 * MIN)) try { this.checkKey(k.id); } catch { /* spending limit */ }
   }
@@ -342,8 +420,9 @@ export class Kit {
   private recheckKeys() { for (const k of this.keys()) if (k.bad === 'unchecked' && this.env.now() - (k.badAt || 0) >= 60 * MIN) try { this.checkKey(k.id); } catch { /* spending limit */ } }
   /** Records a failure and returns the key that takes over, or null when none is left. */
   private switchKey(run: Run, l: Ledger, k: KeyRec, jobs: Rec[]): KeyRec | null {
-    if (!k.bad) this.mark(k.id, { bad: l.tripped, badAt: this.env.now() });
-    const next = this.keys().find((x) => !x.bad && x.id !== k.id);
+    const model = this.scorer(k).model;
+    if (!k.bad) this.refused(k, l.tripped);
+    const next = this.order().find((x) => !x.bad && (x.id !== k.id || this.scorer(x).model !== model));
     if (!next) return null;
     const why = PAUSED[l.tripped] || 'not working';
     l.tripped = ''; l.fails = 0; this.env.set('ledger', l);
@@ -353,14 +432,14 @@ export class Kit {
   }
 
   /** Tells who decided about a job, with which model and when. For the Jobs tab. */
-  reviewer(): (r: Rec) => [string, string, string] {
+  reviewer(): (r: Rec) => [string, string, string, string] {
     const dec = this.decisions(), zone = this.settings().timeZone, two = (n: number) => (n < 10 ? '0' : '') + n;
     const at = (ms?: number) => { if (!ms) return ''; const t = this.env.local(ms, zone); return `${t.day} ${two(t.hour)}:${two(t.min || 0)}`; };
     return (r) => {
       const d = dec[r.ref];
-      if (d && d.action !== 'later') return ['You', '', at(d.at)];
-      if (r.score !== undefined) { const model = r.model || (r.ver || '').split('/')[2] || ''; return [(r.by ? LABEL(r.by) : /^grok/.test(model) ? 'Grok' : /^claude/.test(model) ? 'Claude' : 'AI') + (r.backup ? ' (backup)' : ''), model, at(r.doneAt)]; }
-      return r.state === 'queued' ? ['', '', ''] : r.state === 'review' ? ['Waiting for you', '', ''] : ['Kit rule, no AI', '', at(r.seen)];
+      if (d && d.action !== 'later') return ['You', '', at(d.at), ''];
+      if (r.score !== undefined) { const model = r.model || (r.ver || '').split('/')[2] || ''; return [(r.by ? LABEL(r.by) : /^grok/.test(model) ? 'Grok' : /^claude/.test(model) ? 'Claude' : 'AI') + (r.backup ? ' (backup)' : ''), model, at(r.doneAt), r.first ? `${LABEL(r.first.by)} ${r.first.model} gave ${r.first.score}` : r.checked ? 'Not double-checked' : '']; }
+      return r.state === 'queued' ? ['', '', '', ''] : r.state === 'review' ? ['Waiting for you', '', '', ''] : ['Kit rule, no AI', '', at(r.seen), ''];
     };
   }
   reviewCount(): number { const dec = this.decisions(); return this.env.loadJobs().filter((r) => r.state === 'review' && !dec[r.ref]).length; }
@@ -749,6 +828,7 @@ export class Kit {
 
   /** Called by the 15-minute trigger. */
   tick(): string {
+    this.migrateModels();
     const off = () => this.stopped() || !this.env.get('live');
     // While runs are off, the timer only reads the Settings tab, so an edit there can turn them on.
     if (off()) { this.syncSettings(); this.recheck(); const ran = this.stopped() ? false : this.finishCheck(); this.checkIn(true); if (off()) return 'off'; if (ran) return 'checked'; }
@@ -1205,13 +1285,13 @@ export class Kit {
   }
 
   private score(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
-    let k = this.current()!, p = k && this.ai(k);
-    const caps = this.caps(), past = examples(this.signals()), main = this.keys()[0]?.id;
+    let k = this.current()!, p = k && this.scorer(k);
+    const caps = this.caps(), past = examples(this.signals()), main = this.order()[0]?.id;
     const limit = run.preview ? 5 : Infinity;
     // Jobs left from earlier runs go first.
     const queue = () => jobs.filter((r) => r.state === 'queued' && (r.job.description || r.job.detailUrl) && r.parked !== run.day).sort((a, b) => Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
     if (!k) { if (jobs.some((r) => r.state === 'queued')) run.modelError = 'auth'; run.phase = 'done'; return; }
-    const takeOver = (l: Ledger) => { const n = k.bad || !this.keys().some((x) => x.id === k.id && !x.bad) || l.tripped ? this.switchKey(run, l, k, jobs) : null; if (n) { k = n; p = this.ai(n); } return !!n; };
+    const takeOver = (l: Ledger) => { const n = k.bad || !this.keys().some((x) => x.id === k.id && !x.bad) || l.tripped ? this.switchKey(run, l, k, jobs) : null; if (n) { k = n; p = this.scorer(n); } return !!n; };
     while (timeLeft()) {
       const l = this.ledger();
       if (run.stats.scored >= limit) break;
@@ -1253,7 +1333,7 @@ export class Kit {
           try {
             const u = p.parse(res.body);
             if (isFinite(u.cost)) actual = u.cost;
-            this.apply(run, r, k, parseScore(u.text), rules, past.length > 0); okCount++;
+            this.apply(run, r, k, p, parseScore(u.text), rules, past.length > 0); okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
         } else {
           const kind = p.classify(res);
@@ -1272,30 +1352,77 @@ export class Kit {
       if (run.cap) break;
       if (retry && !okCount) this.env.sleep(2000 * l.fails);
     }
-    if (run.cap || run.modelError || !queue().length || run.stats.scored >= limit) run.phase = 'done';
+    if ((run.cap || run.modelError || !queue().length || run.stats.scored >= limit) && this.doubleCheck(run, rules, jobs, past, save, timeLeft)) run.phase = 'done';
   }
 
-  private apply(run: Run, r: Rec, k: KeyRec, sc: ReturnType<typeof parseScore>, rules: Rules, learned: boolean) {
-    const full = !!r.job.description, { model } = this.ai(k);
-    const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, learned);
+  private apply(run: Run, r: Rec, k: KeyRec, p: Provider, sc: ReturnType<typeof parseScore>, rules: Rules, learned: boolean, second = false) {
+    const full = !!r.job.description, { model } = p;
+    const { out, near, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, learned);
     Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(), dirty: true,
-      about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${model}`, by: k.p, model, backup: k.id !== this.keys()[0]?.id || undefined });
+      about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${model}`, by: k.p, model });
+    if (second) return;
+    Object.assign(r, { backup: k.id !== this.order()[0]?.id || undefined, first: undefined, checked: undefined });
+    run.stats.scored++;
+    if (near && full && this.mode() === 'balanced') r.recheck = true; else this.settled(run, r);
+  }
+  /** A score that stands. */
+  private settled(run: Run, r: Rec) {
+    delete r.recheck; r.dirty = true;
     if (!r.tier) drop(run, r);
     if (!r.pasted) r.job.description = undefined;
-    run.stats.scored++;
+  }
+  /** Close calls get a second, independent score from a strong model, and that one counts. False when time ran out. */
+  private doubleCheck(run: Run, rules: Rules, jobs: Rec[], past: object[], save: () => void, timeLeft: () => boolean): boolean {
+    const failed: Record<string, string[]> = {}, nameOf = (k: KeyRec, p: Provider) => (MODEL_CHOICES[k.p] || []).find((c) => c.model === p.model && c.effort === p.effort)?.name || p.model;
+    const leave = (r: Rec, how: 'none' | 'limit') => { r.checked = how; r.reason += how === 'limit' ? ' Close call, not double-checked: a spending or call limit was reached.' : ' Close call, not double-checked.'; this.settled(run, r); };
+    for (;;) {
+      const todo = jobs.filter((r) => r.recheck && r.state === 'scored');
+      if (!todo.length) return true;
+      if (this.mode() !== 'balanced') { for (const r of todo) this.settled(run, r); return true; } // switched off in the meantime
+      if (!timeLeft()) return false;
+      const pickFor = (r: Rec) => this.strongKeys().find((k) => !k.bad && (failed[r.ref] || []).indexOf(k.id) < 0 && !(k.p === r.by && this.strongOf(k)!.model === r.model));
+      const k = pickFor(todo[0]);
+      if (!k) { leave(todo[0], 'none'); save(); continue; }
+      const p = this.strongOf(k)!, l = this.ledger(), caps = this.caps(), calls: Call[] = [], was = l.tripped;
+      l.tripped = ''; // it belongs to the model of the first pass
+      for (const r of todo.filter((x) => pickFor(x)?.id === k.id).slice(0, BATCH)) {
+        const q = buildPrompt(r.job, rules, r.miss, past), cost = maxCost(p, q);
+        if ((l.monthCheckUsd || 0) + cost > this.checkCap() || reserve(l, caps, cost, run.calls, false)) { leave(r, 'limit'); continue; }
+        l.monthCheckUsd = (l.monthCheckUsd || 0) + cost; run.calls++; calls.push({ r, q, cost, job: { ...r.job } });
+      }
+      l.tripped = was;
+      if (!calls.length) { save(); continue; }
+      this.env.set('ledger', l); // persisted before any call
+      const results = this.env.http(calls.map((c) => p.request(k.key, c.q.system, c.q.user)));
+      calls.forEach((c, i) => {
+        const res = results[i] || { status: 0, body: '' }, r = c.r;
+        let actual = res.status >= 400 && res.status < 500 ? 0 : c.cost, done = false;
+        if (res.status === 200) try {
+          const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost;
+          const sc = parseScore(u.text), first = { by: r.by!, model: r.model!, score: r.score! };
+          this.apply(run, r, k, p, sc, rules, past.length > 0, true);
+          Object.assign(r, { first, checked: 'yes', reason: `${r.reason} Double-checked with ${nameOf(k, p)}. The first score was ${first.score}.` });
+          run.stats.checked = (run.stats.checked || 0) + 1; this.settled(run, r); done = true;
+        } catch { /* the next strong model tries */ }
+        else { const bad = p.classify(res); if (bad === 'fatal') this.mark(k.id, { strongOk: 'no' }); else if (bad !== 'retry') this.mark(k.id, { bad, badAt: this.env.now() }); }
+        if (!done) (failed[r.ref] = failed[r.ref] || []).push(k.id);
+        settle(l, c.cost, actual); l.monthCheckUsd = Math.max(0, l.monthCheckUsd! + actual - c.cost); run.stats.usd += actual;
+      });
+      this.env.set('ledger', l); save();
+    }
   }
   /** Lets the other working keys score one job that `used` could not. The ledger is the caller's, saved before each call. */
   private rescue(run: Run, c: Call, used: KeyRec, l: Ledger, rules: Rules, past: object[]): boolean {
-    for (const k of this.keys()) {
+    for (const k of this.order()) {
       if (k.bad || k.id === used.id) continue;
-      const p = this.ai(k), cost = maxCost(p, c.q), was = l.tripped;
+      const p = this.scorer(k), cost = maxCost(p, c.q), was = l.tripped;
       l.tripped = ''; const cap = reserve(l, this.caps(), cost, run.calls, false); l.tripped = was;
       if (cap) return false;
       run.calls++; this.env.set('ledger', l);
       const res = this.env.http([p.request(k.key, c.q.system, c.q.user)])[0] || { status: 0, body: '' };
       let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
-      if (res.status === 200) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; this.apply(run, c.r, k, parseScore(u.text), rules, past.length > 0); } catch { /* the next key tries */ }
-      else { const bad = p.classify(res); if (bad !== 'retry') this.mark(k.id, { bad, badAt: this.env.now() }); }
+      if (res.status === 200) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; this.apply(run, c.r, k, p, parseScore(u.text), rules, past.length > 0); } catch { /* the next key tries */ }
+      else { const bad = p.classify(res); if (bad !== 'retry') this.refused(k, bad); }
       settle(l, cost, actual); run.stats.usd += actual;
       if (c.r.state === 'scored') return true;
     }
@@ -1304,9 +1431,9 @@ export class Kit {
 
   /** Once per backup: it scores up to 10 jobs the main AI just scored, so the user can see how often the two agree. Never changes a result. */
   private compare(run: Run, main: KeyRec, done: Call[], rules: Rules, past: object[]) {
-    const b = this.keys().find((x) => x.id !== main.id && x.p !== main.p && !x.bad && (x.cmp?.[1] || 0) < MAX_COMPARE);
+    const b = this.mode() === 'strong' ? undefined : this.keys().find((x) => x.id !== main.id && x.p !== main.p && !x.bad && (x.cmp?.[1] || 0) < MAX_COMPARE);
     if (!b) return;
-    const p = this.ai(b), caps = this.caps(), l = this.ledger(), list: { c: Call; cost: number }[] = [];
+    const p = this.scorer(b), caps = this.caps(), l = this.ledger(), list: { c: Call; cost: number }[] = [];
     for (const c of done.slice(0, MAX_COMPARE - (b.cmp?.[1] || 0))) {
       const cost = maxCost(p, c.q);
       if (reserve(l, caps, cost, run.calls, false)) break;
@@ -1417,9 +1544,9 @@ export class Kit {
   /** Things worth a line in the email that are not problems with this run. */
   private notes(run: Run): string[] {
     const last = this.env.get<number>('lastAlert'), quiet = last ? Math.floor((this.env.now() - last) / DAY) : 0, ask = this.ideas().filter((i) => i.state === 'ask').length;
-    const main = this.keys()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
+    const main = this.order()[0], cur = this.current(), back = main && ` ${LABEL(main.p)} takes over again by itself once it works.`;
     return [run.switched ? `Another AI key stepped in. ${run.switched}${back}`
-      : main && cur && cur.id !== main.id ? `The ${ROLES[this.keys().indexOf(cur)]?.toLowerCase() || 'next'} AI key is in use. ${LABEL(main.p)}: still ${PAUSED[main.bad!] || 'not working'}, so ${LABEL(cur.p)} does the scoring.${back}` : '',
+      : main && cur && cur.id !== main.id ? `The ${ROLES[this.order().findIndex((x) => x.id === cur.id)]?.toLowerCase() || 'next'} AI key is in use. ${LABEL(main.p)}: still ${PAUSED[main.bad!] || 'not working'}, so ${LABEL(cur.p)} does the scoring.${back}` : '',
       quiet >= 7 ? `No LinkedIn job alert has arrived for ${quiet} days. Check your alerts at https://www.linkedin.com/jobs/jam/. Company job pages are still checked.` : '',
       ask ? `The kit learned something from your answers. ${ask} suggestion${ask === 1 ? ' waits' : 's wait'} for your yes or no in the Learning tab.` : ''].filter(Boolean);
   }
@@ -1438,6 +1565,62 @@ export class Kit {
     });
     if (out === 'busy') throw new Error('A run is in progress. Try again in a few minutes.');
     return out;
+  }
+  /** What a scoring test would cost at most. */
+  testPrice(): number { const k = this.current(), s = k && this.judge(k); return k ? Math.ceil((2 * per100(this.ai(k)) + (s ? per100(this.strongOf(s)!) : 0)) * MAX_TEST) / 100 : 0; }
+  /** The strong model that checks another model's work: never that same model. */
+  private judge(k: KeyRec) { const own = this.ai(k).model; return this.strongKeys().find((x) => !x.bad && !(x.p === k.p && this.strongOf(x)!.model === own)); }
+  /** Scores recent jobs three ways, a few per call: the first-pass model with the old and the new questions, and the strong model. Changes no result. */
+  scoringTest(start = false): ScoreTest {
+    const { rules, v } = this.rules(), old = this.env.get<ScoreTest>('scoreTest'), k = this.current(), now = this.env.now();
+    if (!v || !k || k.bad) throw new Error('Add a working AI key first');
+    const jobs = this.env.loadJobs(), strong = this.judge(k), first = this.ai(k);
+    if (start || !old) {
+      const refs = jobs.filter((r) => r.score !== undefined && /^https:/.test(r.job.url)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 60).map((r) => r.ref);
+      if (!refs.length) throw new Error('No scored jobs yet. Run the kit once, then test');
+      const t: ScoreTest = { at: now, refs, rows: [], skipped: 0, usd: 0 };
+      this.env.set('scoreTest', t); return t;
+    }
+    if (old.done) return old;
+    const t = old, next4 = t.refs.splice(0, 4).map((ref) => jobs.find((r) => r.ref === ref)).filter((r): r is Rec => !!r);
+    const pages = this.env.http(next4.map((r) => ({ url: r.job.url }))), past = examples(this.signals()), caps = this.caps();
+    const calls: { row: TestRow; way: 'before' | 'after' | 'strong'; at: number; key: string; p: Provider; q: ReturnType<typeof buildPrompt>; cost: number; job: Job; miss: Rec['miss'] }[] = [];
+    let cap = '';
+    this.env.mutex(() => {
+      const l = this.ledger();
+      next4.forEach((r, i) => {
+        let job: Job | null = r.job.description ? r.job : null;
+        if (!job && pages[i]?.status === 200) try { const x = readPosting(r.job, r.job.url, pages[i].body, now); if (x) job = { ...r.job, description: x.description }; } catch { /* unreadable */ }
+        if (!job || t.rows.length >= MAX_TEST || cap) { t.skipped++; return; }
+        const row: TestRow = { ref: r.ref, job: `${job.company}: ${job.title}`, url: job.url, before: null, after: null, strong: null, ok: [false, false, false] };
+        const ways = [{ way: 'before' as const, at: 0, key: k.key, p: first, q: buildPrompt(job, rules, r.miss, past, true) }, { way: 'after' as const, at: 1, key: k.key, p: first, q: buildPrompt(job, rules, r.miss, past) },
+          ...(strong ? [{ way: 'strong' as const, at: 2, key: strong.key, p: this.strongOf(strong)!, q: buildPrompt(job, rules, r.miss, past) }] : [])];
+        t.rows.push(row);
+        for (const w of ways) { const cost = maxCost(w.p, w.q); cap = cap || reserve(l, caps, cost, 0, false); if (!cap) calls.push({ ...w, row, cost, job: job!, miss: r.miss }); }
+      });
+      this.env.set('ledger', l); // persisted before any call
+    });
+    const out = this.env.http(calls.map((c) => c.p.request(c.key, c.q.system, c.q.user)));
+    let back = 0;
+    calls.forEach((c, i) => {
+      const res = out[i] || { status: 0, body: '' }; let actual = res.status >= 400 && res.status < 500 ? 0 : c.cost;
+      if (res.status === 200) try {
+        const u = c.p.parse(res.body); if (isFinite(u.cost)) actual = u.cost;
+        const f = applyFindings(parseScore(u.text), rules, c.job, c.miss, past.length > 0);
+        c.row[c.way] = f.out ? 0 : f.score; c.row.ok[c.at] = !f.out && !!tierOf(f.score, c.miss, rules);
+      } catch { /* shown as no answer */ }
+      t.usd += actual; back += actual - c.cost;
+    });
+    this.env.mutex(() => { const l = this.ledger(); l.usd = Math.max(0, l.usd + back); l.monthUsd = Math.max(0, l.monthUsd + back); this.env.set('ledger', l); });
+    if (!t.refs.length || t.rows.length >= MAX_TEST || cap) { t.done = true; t.refs = []; t.text = testText(t, cap); this.testTable(t, first.model, strong ? this.strongOf(strong)!.model : ''); }
+    this.env.set('scoreTest', t);
+    return t;
+  }
+  private testTable(t: ScoreTest, first: string, strong: string) {
+    const n = (x: number | null) => (x === null ? 'no answer' : String(x)), y = (x: boolean) => (x ? 'yes' : 'no');
+    this.env.testTab?.([[`Scoring test, ${this.clock(t.at)}`], [t.text || ''], [`Cost $${t.usd.toFixed(3)}. Your results were not changed.`], [],
+      ['Job', `${first}, old questions`, `${first}, new questions`, strong || 'No strong model', 'Match, old', 'Match, new', 'Match, strong', 'Link'],
+      ...t.rows.map((r) => [r.job, n(r.before), n(r.after), strong ? n(r.strong) : '', y(r.ok[0]), y(r.ok[1]), strong ? y(r.ok[2]) : '', r.url])]);
   }
   /** Starts a full run now, continues one in progress, or retries one whose scoring paused. */
   runNow(): string {
@@ -1470,7 +1653,7 @@ export class Kit {
           continue;
         }
         kept.push(r);
-        for (const k of ['score', 'factors', 'chance', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver', 'points', 'pre', 'doneAt', 'fetches'] as const) delete r[k];
+        for (const k of ['score', 'factors', 'chance', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver', 'points', 'pre', 'doneAt', 'fetches', 'recheck', 'first', 'checked'] as const) delete r[k];
         this.requeue(r, run, rules, known, now);
       }
       run.rescore = true;

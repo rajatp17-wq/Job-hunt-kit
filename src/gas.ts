@@ -1,7 +1,7 @@
 import { parseSettings, type Settings } from './config';
 import { CHECKS, Kit, type CheckId, type Env, type Rec, type ReviewTab } from './engine';
 import { LEARN_HEAD, learnRows, NOTHING_YET, REASONS, type LearnTab } from './learn';
-import { MODEL_CHOICES, parseCaps, per100, PROVIDERS } from './model';
+import { MODEL_CHOICES, parseCaps, per100, PROVIDERS, STRONG } from './model';
 import { num, type TrackerMap } from './config';
 import type { Email, Res } from './sources';
 import { escCell, norm, safeUrl } from './text';
@@ -37,7 +37,7 @@ function sheet(name: string, head: string[]) {
   return sh;
 }
 const stateSheet = () => sheet('State', ['key', 'json']);
-const JOB_HEAD = ['ref', 'company', 'role', 'state', 'tier', 'json', 'score', 'reason', 'location', 'link', 'points', 'reviewed by', 'model', 'reviewed at'];
+const JOB_HEAD = ['ref', 'company', 'role', 'state', 'tier', 'json', 'score', 'reason', 'location', 'link', 'points', 'reviewed by', 'model', 'reviewed at', 'double-check'];
 const jobSheet = () => sheet('Jobs', JOB_HEAD);
 const chunks = (s: string) => { const o: string[] = []; for (let i = 0; i < s.length; i += CHUNK) o.push('~' + s.slice(i, i + CHUNK)); return o; };
 const unchunk = (c: any[]) => JSON.parse(c.filter((x) => x !== '').map((x) => String(x).slice(1)).join(''));
@@ -255,6 +255,7 @@ const env: Env = {
   },
   mutex, sleep: (ms) => Utilities.sleep(ms), provider: PROVIDERS.grok, settingsTab, runLog, reviewTab,
   learnTab,
+  testTab: (rows) => { const sh = sheet('Scoring test', ['Scoring test']), n = Math.max(...rows.map((r) => r.length)); sh.clearContents(); sh.getRange(1, 1, rows.length, n).setValues(rows.map((r) => [...r, ...Array(n - r.length).fill('')].map(escCell))); },
   control: {
     daily: (on) => { actions[on ? 'goLive' : 'stop']({}); },
     trackerLink: (link) => linkTracker(link),
@@ -415,6 +416,10 @@ export function doPost(e: any) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/** How the keys share the work, for the page. */
+const team = () => ({ mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
+const testView = (t: any) => t && { at: t.at, done: !!t.done, text: t.text || '', count: t.rows.length, left: t.refs.length };
+const testUrl = () => tabUrl('Scoring test');
 const actions: Record<string, (a: any) => unknown> = {
   report: () => kit.report(),
   runNow: () => {
@@ -425,19 +430,25 @@ const actions: Record<string, (a: any) => unknown> = {
     const fresh = !env.get('settings');
     if (fresh) setup();
     if (!ScriptApp.getProjectTriggers().length || env.get('timerFor') !== BUILD) timer();
-    kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
+    kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
-      keys: kit.keyViews(), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })) })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
+      keys: kit.keyViews(), ...team(), testPrice: kit.testPrice(), scoreTest: testView(env.get('scoreTest')), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: (MODEL_CHOICES[id] || []).map((c) => ({ id: c.id, name: c.name, hint: c.hint, per100: per100(c) })), strong: STRONG[id] })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
-      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
+      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
   },
   paste: (a) => kit.paste(a.text),
   // These answer at once, so the page can show the result. Its next status call updates the sheet.
   addKey: (a) => { const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''), String(a.model || ''), a.custom); return { id: k.id, keys: a.first ? kit.moveKey(k.id) : kit.keyViews() }; },
   testSearch: (a) => { kit.testSearch(String(a.id)); return { id: a.id, keys: kit.keyViews() }; },
   checkKey: (a) => { kit.checkKey(String(a.id)); return { id: a.id, keys: kit.keyViews() }; },
-  setModel: (a) => { kit.setModel(String(a.id), String(a.model)); return { id: a.id, keys: kit.keyViews() }; },
+  setModel: (a) => { kit.setModel(String(a.id), String(a.model)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
+  testStrong: (a) => { kit.testStrong(String(a.id)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
+  setStrong: (a) => { kit.setStrong(String(a.id), String(a.model)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
+  moveStrong: (a) => { kit.moveStrong(String(a.id)); return { id: a.id, keys: kit.keyViews(), ...team() }; },
+  setMode: (a) => { kit.setMode(String(a.mode)); return team(); },
+  saveCheckCap: (a) => { env.set('checkCap', num(Number(a.usd), 'The limit for double-checks', 0, 200)); return 'Limit for double-checks saved'; },
+  scoringTest: (a) => { const t = testView(kit.scoringTest(!!a.start)); return t.done ? { ...t, url: testUrl() } : t; },
   removeKey: (a) => { kit.removeKey(String(a.id)); kit.checkIn(); return 'Key removed'; },
   moveKey: (a) => ({ id: a.id, keys: kit.moveKey(String(a.id), +a.to || 0) }),
   startCheck: () => { if (!ScriptApp.getProjectTriggers().length) timer(); kit.startCheck(); return 'Check started'; },

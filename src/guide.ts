@@ -73,7 +73,7 @@ export const GUIDE: string[] = [
   '- A job that is not in that tab: look up its Ref in the Jobs tab and add a row at the bottom of Manual review with the Ref, the job, the company and the answer.',
   '- Suggestions in the Learning tab: read them out, and write their choice in Your answer (Yes, do it, No, or Undo).',
   '- "Is it running?": read Kit status and Next step in Settings, and the Run log tab. Why a job was dropped is in the Jobs tab, under reason.',
-  '- Adding or replacing an AI key, the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.',
+  '- Adding or replacing an AI key, the AI mode (Save money, Balanced or Best quality), the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.',
   '',
   'IF YOU CANNOT EDIT THE SHEET',
   'Do steps 1, 3 and 4 in the chat, then print one block like this, with a line for each setting you have. The user pastes it on the Job kit page under "Use an AI chat to fill in or change settings".',
