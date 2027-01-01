@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build 77fbb9e
+// Job kit 0.3.0, build 9f10dd8
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -1859,7 +1859,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     links(body2, j) {
       const all = JSON.parse(body2).results || [], name = norm(j.company).split(" ")[0];
       const fit2 = all.filter((r) => has(`${r.title} ${r.summary || r.snippet} ${r.site_name} ${String(r.url).replace(/[^a-z0-9]+/gi, " ")}`, name));
-      return { urls: parseLinks(JSON.stringify({ urls: fit2.map((r) => r.url) })), cost: all.length ? 75e-5 : 0 };
+      return { urls: parseLinks(JSON.stringify({ urls: fit2.map((r) => String(r.url).replace(/#\d+$/, "")) })), cost: all.length ? 75e-5 : 0 };
     }
   };
   function parseLinks(text) {
@@ -6079,7 +6079,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "77fbb9e");
+    env.set("timerFor", "9f10dd8");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6151,7 +6151,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "77fbb9e") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "9f10dd8") timer();
       kit.syncSettings();
       kit.recheck();
       kit.checkIn();
@@ -6170,7 +6170,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "77fbb9e",
+        build: "9f10dd8",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),

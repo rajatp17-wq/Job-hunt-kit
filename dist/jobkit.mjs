@@ -690,7 +690,7 @@ var deepseekFinder = {
   links(body, j) {
     const all = JSON.parse(body).results || [], name = norm(j.company).split(" ")[0];
     const fit = all.filter((r) => has(`${r.title} ${r.summary || r.snippet} ${r.site_name} ${String(r.url).replace(/[^a-z0-9]+/gi, " ")}`, name));
-    return { urls: parseLinks(JSON.stringify({ urls: fit.map((r) => r.url) })), cost: all.length ? 75e-5 : 0 };
+    return { urls: parseLinks(JSON.stringify({ urls: fit.map((r) => String(r.url).replace(/#\d+$/, "")) })), cost: all.length ? 75e-5 : 0 };
   }
 };
 function parseLinks(text) {

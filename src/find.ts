@@ -54,14 +54,15 @@ export const geminiFinder: Finder = { ceiling: 0.08,
       cost: tokens(u.promptTokenCount, (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), 0.3, 2.5) + 0.014 * (g.webSearchQueries || []).length };
   },
 };
-/** DeepSeek sells plain search results, $0.75 per 1,000 searches, so no model is involved. Words in the title cannot act as search operators. */
+/** DeepSeek sells plain search results, $0.75 per 1,000 searches, so no model is involved. Words in the title cannot act as search operators.
+ * Its links end in a result number such as #1, which is not part of the address. */
 export const deepseekFinder: Finder = { ceiling: 0.001,
   request: (key, j) => ({ url: 'https://api.deepseek.com/v1/tools/search', method: 'post', headers: { Authorization: 'Bearer ' + key }, body: JSON.stringify({
     query: `${norm(j.title)} ${norm(j.company)} ${norm(j.location)} job ${SKIP.map((d) => '-site:' + d).join(' ')}`, count: 10 }) }),
   links(body, j) {
     const all: any[] = JSON.parse(body).results || [], name = norm(j.company).split(' ')[0];
     const fit = all.filter((r) => has(`${r.title} ${r.summary || r.snippet} ${r.site_name} ${String(r.url).replace(/[^a-z0-9]+/gi, ' ')}`, name));
-    return { urls: parseLinks(JSON.stringify({ urls: fit.map((r) => r.url) })), cost: all.length ? 0.00075 : 0 };
+    return { urls: parseLinks(JSON.stringify({ urls: fit.map((r) => String(r.url).replace(/#\d+$/, '')) })), cost: all.length ? 0.00075 : 0 };
   },
 };
 

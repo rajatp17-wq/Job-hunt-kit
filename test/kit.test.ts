@@ -1292,13 +1292,13 @@ test('models: each key has its own, the default is the cheapest, and a refusal c
 });
 
 test('adding a key: both jobs are tested, the order can change, and the old problem is gone', () => {
-  const DK = 'sk-' + 'a1'.repeat(16), urls: string[] = []; let search: Res = { status: 200, body: JSON.stringify({ results: [{ title: 'Product Manager at Stripe', url: 'https://stripe.com/jobs/1', summary: '' }] }) };
+  const DK = 'sk-' + 'a1'.repeat(16), urls: string[] = []; let search: Res = { status: 200, body: JSON.stringify({ results: [{ title: 'Product Manager at Stripe', url: 'https://stripe.com/jobs/1#1', summary: '' }] }) };
   const w = world({ model: (r) => { urls.push(r.url); return /tools\/search/.test(r.url) ? search : /deepseek/.test(r.url) ? asChat() : NO_CREDIT; } });
   w.env.set('live', true); w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }]); w.kit.tick();
   assert.match(w.kit.report().problem, /out of credit/); const n = w.jobs().filter((j) => j.state === 'queued').length; assert.ok(n);
   w.t += 6e4; const k = w.kit.addKey('deepseek', DK); assert.equal(k.web, undefined); assert.equal(k.search, true);
   const r = w.kit.report(); assert.equal(r.problem, ''); assert.match(r.soon, new RegExp(`^DeepSeek works\\. It scores the ${n} waiting jobs? within 15 minutes`)); assert.match(w.kit.nextStep(), /DeepSeek works/);
-  const spent = w.kit.ledger().usd; assert.equal(w.kit.testSearch(k.id).web, 'yes'); assert.ok(Math.abs(w.kit.ledger().usd - spent - 0.00075) < 1e-9);
+  const spent = w.kit.ledger().usd; assert.equal(w.kit.testSearch(k.id).web, 'yes'); assert.deepEqual(PROVIDERS.deepseek.find!.links(search.body, J({ company: 'Stripe' })).urls, ['https://stripe.com/jobs/1']); assert.ok(Math.abs(w.kit.ledger().usd - spent - 0.00075) < 1e-9);
   assert.deepEqual(w.kit.moveKey(k.id).map((x) => x.p), ['deepseek', 'grok']); assert.deepEqual(w.kit.moveKey(k.id, 1).map((x) => x.p), ['grok', 'deepseek']);
   w.t += 15 * 6e4; w.kit.tick(); assert.equal(w.jobs().filter((j) => j.state === 'queued' && j.parked !== w.env.get<any>('run').day).length, 0); assert.ok(w.jobs().filter((j) => j.state === 'scored').every((j) => j.by === 'deepseek'));
   // A refused search is remembered, and that key is not asked to search. An outage proves nothing.
