@@ -13,6 +13,7 @@ import { agreement, change, examples, learnRows, lesson, type Idea, type LearnTa
 import { maskKey, SAMPLE_JOB, SAMPLE_LEAD, SAMPLE_RULES, TRIAL } from './start';
 import { type Catalog, entry, listRequest, parseList, parsePrices, planModels, PRICES, type Role, type Swap, useCatalog } from './catalog';
 import type { TrackerMap } from './config';
+import { NEXT } from './todo';
 
 export interface Env {
   now(): number;
@@ -62,7 +63,7 @@ export interface Rec {
   recheck?: boolean; first?: { by: string; model: string; score: number }; checked?: 'yes' | 'none' | 'limit'; // the double-check of a close call
   close?: string;    // day it was shown as a close call
 }
-/** The Manual review tab. Rows are 0-based and include the heading. */
+/** The To do tab. Rows are 0-based and include the heading. */
 export interface ReviewTab { read(): string[][]; add(rows: string[][]): void; result(row: number, text: string): void; remove(row: number): void; url(): string }
 interface Decision { action: 'applied' | 'skip' | 'later' | 'interested'; at: number; until?: number; reason?: string }
 interface RulesLog { v: number; at: number; rules: Rules }
@@ -120,12 +121,14 @@ const MAX_FINDS = 40, PREVIEW_FINDS = 3, FIND_BATCH = 4;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
 const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filtered || {}); f[why] = (f[why] || 0) + 1; };
 const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if (d.indexOf(r.ref) < 0) d.push(r.ref); };
-/** Results in the Manual review tab. Rows that start with CHECK or NOTED are looked at again. */
+/** Results in the To do tab. Rows that start with CHECK or NOTED are looked at again. */
 const CHECK = 'Please check: ', NOTED = 'Noted: ', WAITING = 'Waiting to be scored', MIN_TEXT = 300;
 const MAX_REVIEW = 25, MAX_DROPPED = 25, MAX_CLOSE = 3, CLOSE_BY = 10;
 /** Jobs a backup AI scores next to the main one, to show how often they agree. */
 const MAX_COMPARE = 10;
-const CLOSE = 'Close call: ';
+const CLOSE = 'Close call: ', SHORT = 'Shortlisted: ', BACK = 'Back on ';
+/** A match without an answer leaves the To do tab after this long. */
+const TODO_DAYS = 21;
 /** Why a job was dropped before scoring, in the words of the email. */
 const PLAIN: Record<string, string> = { location: 'in the wrong place', seniority: 'at the wrong level', pay: 'paying too little', 'excluded company': 'at a company you exclude', 'excluded keyword': 'about a topic you exclude',
   'no visa sponsorship': 'without visa sponsorship', 'language in the title': 'needing another language', 'several flexible misses': 'missing several of your preferences', closed: 'already closed' };
@@ -555,7 +558,12 @@ export class Kit {
       return r.state === 'queued' ? ['', '', '', ''] : r.state === 'review' ? ['Waiting for you', '', '', ''] : ['Kit rule, no AI', '', at(r.seen), ''];
     };
   }
-  reviewCount(): number { const dec = this.decisions(); return this.env.loadJobs().filter((r) => r.state === 'review' && !dec[r.ref]).length; }
+  reviewCount(): number { const dec = this.decisions(); return this.env.loadJobs().filter((r) => (r.state === 'review' && !dec[r.ref]) || this.toApply(r, dec)).length; }
+  /** A match the user has seen and not settled. Interested is not settled: they still have to apply. */
+  private toApply(r: Rec, dec: Record<string, Decision>, just: string[] = []): boolean {
+    const d = dec[r.ref], now = this.env.now();
+    return r.state === 'scored' && !!r.tier && (!!r.shown || just.indexOf(r.ref) >= 0) && now - (r.doneAt || r.seen) < TODO_DAYS * DAY && (d ? d.action === 'interested' || (d.action === 'later' && (d.until || 0) <= now) : !this.signals().some((s) => s.ref === r.ref));
+  }
   /** Saves the block of settings an AI chat printed, through the Settings tab so every route takes the same path. */
   paste(text: string): string {
     const v = parsePaste(text), keys = Object.keys(v), tab = this.env.settingsTab;
@@ -691,11 +699,11 @@ export class Kit {
     this.env.mutex(() => this.env.set('signals', old.filter((x) => x.ref !== r.ref).concat(s).slice(-300)));
   }
   /** Reads what the user did with matches in the tracker: moved forward, or marked Skipped. */
-  private trackerSignals(jobs: Rec[]) {
-    const s = this.settings();
-    if (!s.tracker || s.shadow !== false) return;
+  private trackerSignals(jobs: Rec[]): Record<string, string> {
+    const s = this.settings(), settled: Record<string, string> = {};
+    if (!s.tracker || s.shadow !== false) return settled;
     let rows: Row[];
-    try { rows = this.tracker(s, true)!.rows(); } catch { return; }
+    try { rows = this.tracker(s, true)!.rows(); } catch { return settled; }
     const is = (v: string, ...keys: string[]) => keys.some((k) => norm(v) === norm(s.tracker!.statuses[k] || k)), known = this.signals();
     const moved = rows.filter((r) => is(r.status, 'Applied', 'Interviewing', 'Offer', 'Skipped'));
     if (moved.length) for (const r of jobs) {
@@ -703,6 +711,9 @@ export class Kit {
       const row = moved.find((x) => inTracker(r.job, x));
       if (row) this.signal(r, !is(row.status, 'Skipped'));
     }
+    const left = rows.filter((r) => r.status && !is(r.status, 'Shortlisted'));
+    for (const r of jobs) { const row = r.shown && (r.state === 'review' || r.state === 'scored') ? left.find((x) => inTracker(r.job, x)) : undefined; if (row) settled[r.ref] = row.status; }
+    return settled;
   }
   ideas(): Idea[] { return this.env.get<Idea[]>('ideas') || []; }
   /** The weekly lesson: small score changes apply by themselves, anything that hides jobs waits for a yes. */
@@ -1309,13 +1320,14 @@ export class Kit {
       else if (!r.job.verified && (run.preview || age(r, now) > 2 * DAY)) this.review(r, ' The kit could not search the web for it yet, and will when it can.');
     }
   }
-  /** Applies what the user entered in the Manual review tab. True when a pasted description waits for scoring. */
+  /** Applies what the user entered in the To do tab, by hand or through an AI chat. True when a pasted description waits for scoring. */
   private answers(): boolean {
     let t: ReviewTab, rows: string[][];
     try { if (!this.env.reviewTab) return false; t = this.env.reviewTab(); rows = t.read(); } catch { return false; }
     const s = this.settings(), live = s.shadow === false && !!s.tracker;
+    const dec = this.decisions();
     const todo = rows.map((c, i) => ({ i, ref: c[0], answer: clean(c[6], 40), why: clean(c[7], 300), text: String(c[8] || '').trim(), was: String(c[9] || '') }))
-      .filter((x) => x.i && x.ref && (x.answer || x.text) && (!x.was || x.was.indexOf(CHECK) === 0 || (live && x.was.indexOf(NOTED) === 0)));
+      .filter((x) => x.i && x.ref && (x.answer || x.text) && (!x.was || x.was.indexOf(CHECK) === 0 || (x.was.indexOf(NOTED) === 0 && (live || !/^(interested|yes)\b/i.test(x.answer))) || (x.was.indexOf(NEXT) === 0 && dec[x.ref]?.action === 'interested' && !!x.answer && !/^(interested|yes)\b/i.test(x.answer))));
     if (!todo.length) return false;
     const jobs = this.env.loadJobs();
     // Pasting into a selected cell, not an open one, spreads the lines over the rows below.
@@ -1328,7 +1340,9 @@ export class Kit {
         if (!r) out = 'This job is no longer stored';
         else if (/^(interested|yes)\b/i.test(x.answer)) out = this.answer(r, 'interested', x.why);
         else if (/^(not|no)\b/i.test(x.answer)) out = this.answer(r, 'not_for_me', x.why);
-        else if (x.answer) out = CHECK + 'pick Interested or Not for me';
+        else if (/^applied\b/i.test(x.answer)) out = this.answer(r, 'applied', x.why);
+        else if (/^later\b/i.test(x.answer)) out = this.answer(r, 'later', x.why);
+        else if (x.answer) out = CHECK + 'pick Interested, Applied, Not for me or Later';
         else if (split) out = CHECK + 'the pasted text is too short, or was spread over several rows. Clear it, double-click one cell, then paste';
         else { out = this.answer(r, 'description', x.text); score = score || out === WAITING; }
       } catch (e) { out = CHECK + clean((e as Error).message, 150); }
@@ -1337,7 +1351,9 @@ export class Kit {
     }
     return score;
   }
-  private answer(r: Rec, kind: 'interested' | 'not_for_me' | 'description', text: string): string {
+  private answer(r: Rec, kind: 'interested' | 'not_for_me' | 'description' | 'applied' | 'later', text: string): string {
+    if (kind === 'applied') { const { tracker } = this.decide({ action: 'applied', ref: r.ref, reason: text }); return 'Done. You applied' + (tracker === 'added' || tracker === 'updated' ? ', and your tracker says so' : ''); }
+    if (kind === 'later') { const d = this.decide({ action: 'later', ref: r.ref, days: (text.match(/\d+/) || [])[0] }); return BACK + this.clock(this.env.now() + d.returnsInDays! * DAY).slice(0, 10); }
     if (kind !== 'description') { this.signal(r, kind === 'interested', text); r.dirty = true; }
     if (kind === 'not_for_me') {
       const { tracker } = this.decide({ action: 'skip', ref: r.ref, reason: text || 'Not for me' });
@@ -1349,8 +1365,8 @@ export class Kit {
       d[r.ref] = { action: 'interested', at: this.env.now(), reason: text || undefined };
       this.env.set('decisions', d);
       if (!s.tracker || s.shadow !== false) return NOTED + 'it goes to your tracker once Add matches to my tracker is on in Settings';
-      const n = this.write((t) => t.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in manual review.', note: text }], inTracker));
-      return n ? 'Added to your tracker as Shortlisted' : 'Already in your tracker';
+      const n = this.write((t) => t.add([{ job: r.job, fit: r.tier || '', status: 'Shortlisted', notes: 'You marked it Interested in the To do tab.', note: text }], inTracker));
+      return `${NEXT}apply, then pick Applied here. ${n ? 'Added to your tracker as Shortlisted' : 'It is in your tracker'}`;
     });
     if (text.trim().length < MIN_TEXT) throw new Error('the job description is too short');
     const rules = this.rules().rules;
@@ -1363,21 +1379,28 @@ export class Kit {
     Object.assign(r, { state: 'queued', reason: undefined, miss: v.miss, rank: prerank(r.job, rules, v.miss) });
     return WAITING;
   }
-  /** Adds new jobs to the Manual review tab, fills in results, and clears rows settled a week ago. */
-  private syncReview(jobs: Rec[]) {
+  /** Adds new jobs to the To do tab, fills in results, and clears rows settled a week ago. `just` are the matches of this run. */
+  private syncReview(jobs: Rec[], just: string[] = [], settled: Record<string, string> = {}) {
     if (!this.env.reviewTab) return;
-    const day = this.today().day, need = jobs.filter((r) => r.state === 'review' || (r.close === day && r.state === 'scored' && !r.tier)), t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old: number[] = [];
+    const day = this.today().day, t = this.env.reviewTab(), rows = t.read(), dec = this.decisions(), now = this.env.now(), old: number[] = [], match = (r: Rec) => !settled[r.ref] && this.toApply(r, dec, just);
+    const need = jobs.filter((r) => r.state === 'review' || (r.close === day && r.state === 'scored' && !r.tier) || match(r));
     rows.forEach((c, i) => {
       const r = i ? jobs.find((j) => j.ref === c[0]) : undefined, was = String(c[9] || '');
       if (!r) return;
+      const mine = String(c[5]).indexOf(SHORT) === 0;
+      if (settled[r.ref] && (mine || was.indexOf(NEXT) === 0) && (!was || was.indexOf(NEXT) === 0)) { t.result(i, `Done. Your tracker says ${settled[r.ref]}`); return; }
+      if (was.indexOf(BACK) === 0) { const d = dec[r.ref]; if (!d || d.action !== 'later' || (d.until || 0) <= now) old.push(i); return; }
+      if (mine && !was && !c[6] && !c[8]) { if (!match(r)) old.push(i); return; }
+      if (was.indexOf(NEXT) === 0) { if (now - (dec[r.ref]?.at || r.seen) > TODO_DAYS * DAY) old.push(i); return; }
+      if (r.state === 'scored' && match(r) && (was === WAITING || (!was && !c[6] && !c[8]))) { old.push(i); return; } // scored after a pasted description, so it comes back as a match
       if (r.close && r.state === 'scored' && !was && !c[6] && !c[8]) { if (now - (r.doneAt || r.seen) > 7 * DAY) old.push(i); return; }
       if (was === WAITING || (!was && !c[6] && !c[8])) {
         if (r.state === 'scored') t.result(i, r.tier ? `Scored ${r.score}: ${r.tier}` : clip(`Dropped: ${r.reason || 'below your bar'}`, 400));
         else if (r.state === 'rejected') t.result(i, clip(`Dropped: ${r.reason}`, 400));
       } else if (was && was.indexOf(CHECK) && was.indexOf(NOTED) && now - (dec[r.ref]?.at || r.doneAt || r.seen) > 7 * DAY) old.push(i);
     });
-    const add = need.filter((r) => !dec[r.ref] && !rows.some((c) => c[0] === r.ref));
-    if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, (r.state === 'scored' ? CLOSE : '') + (r.reason || ''), '', '', '', '']));
+    const add = need.filter((r) => (!dec[r.ref] || (dec[r.ref].action === 'later' && (dec[r.ref].until || 0) <= now)) && !rows.some((c, i) => c[0] === r.ref && old.indexOf(i) < 0));
+    if (add.length) t.add(add.map((r) => [r.ref, r.job.title, r.job.company, r.job.location, r.job.url, (r.state !== 'scored' ? '' : r.tier ? `${SHORT}${r.tier}, ${r.score}. ` : CLOSE) + (r.reason || ''), '', '', '', '', this.clock(r.doneAt || r.seen).slice(0, 10)]));
     old.reverse().forEach((i) => t.remove(i));
   }
 
@@ -1615,9 +1638,9 @@ export class Kit {
     } catch (e) { b.errors.push('Tracker write failed: ' + clean((e as Error).message, 150)); }
     const shadow = this.settings().shadow !== false;
     for (const i of b.close || []) { const r = jobs.find((x) => x.ref === i.ref)!; r.close = run.day; r.dirty = true; }
-    this.trackerSignals(jobs); this.learn(); this.lessons();
+    const settled = this.trackerSignals(jobs); this.learn(); this.lessons();
     b.notes = this.notes(run); this.env.set('modelNews', null);
-    try { this.syncReview(jobs); if (b.review?.length || b.waiting || b.close?.length) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('Manual review tab: ' + clean((e as Error).message, 150)); }
+    try { this.syncReview(jobs, run.preview ? [] : refs, settled); if (b.review?.length || b.waiting || b.close?.length) b.reviewUrl = this.env.reviewTab?.().url(); } catch (e) { b.errors.push('To do tab: ' + clean((e as Error).message, 150)); }
     const dec = this.decisions(), seen = refs.concat(jobs.filter((r) => r.state === 'review' && !r.shown && !dec[r.ref]).map((r) => r.ref), (b.review || []).map((i) => i.ref));
     for (const r of jobs) if (seen.indexOf(r.ref) >= 0) { r.shown = run.day; r.shadowShown = shadow; r.dirty = true; }
     this.env.mutex(() => { const d = this.decisions(); let ch = false; for (const k of seen) if (d[k]?.action === 'later') { delete d[k]; ch = true; } if (ch) this.env.set('decisions', d); });
@@ -1811,7 +1834,7 @@ export class Kit {
       case 'applied': case 'skip': case 'later': return this.decide(req);
       case 'review': {
         const kind = req.answer;
-        if (['interested', 'not_for_me', 'description'].indexOf(kind) < 0) throw new Error('answer is interested, not_for_me or description');
+        if (['interested', 'not_for_me', 'description', 'applied', 'later'].indexOf(kind) < 0) throw new Error('answer is interested, applied, not_for_me, later or description');
         const out = this.leased(() => {
           const r = this.env.loadJobs().find((j) => j.ref === String(req.ref || ''));
           if (!r) throw new Error('Unknown job ' + clean(req.ref, 20));

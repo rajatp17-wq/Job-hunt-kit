@@ -62,7 +62,7 @@ To stop automatic updates, turn off **Keep the models the kit picks up to date**
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
 
-**Primary and secondary.** You can save up to four keys and choose the order with **Make primary**. When the primary fails, the secondary takes over in the same run, for everything: scoring jobs and searching the web for postings. It also steps in for a single job that the primary cannot find or score, before that job goes to **Manual review**. Each key is tested on both when you add it, and the page shows what it can do. **Other AI** keys can only score, so another key does the searching. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the primary takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the secondary, so the page can show how often the two agree.
+**Primary and secondary.** You can save up to four keys and choose the order with **Make primary**. When the primary fails, the secondary takes over in the same run, for everything: scoring jobs and searching the web for postings. It also steps in for a single job that the primary cannot find or score, before that job goes to the **To do** tab. Each key is tested on both when you add it, and the page shows what it can do. **Other AI** keys can only score, so another key does the searching. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the primary takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the secondary, so the page can show how often the two agree.
 
 ## Where things are
 | Place | What it is for |
@@ -70,7 +70,7 @@ Never put a key in the sheet or in a chat. A key typed into the sheet is removed
 | **Settings** tab | What you are looking for. Edit column B, or ask your AI chat. Changes apply within 15 minutes, and **Status** names any mistake. |
 | **Job kit** page (the menu) | AI keys, the spending limit, checks, and turning daily runs on or off. |
 | **Applications** tab | Your tracker, unless you link your own. |
-| **Manual review** tab | Jobs that need your answer. |
+| **To do** tab | Everything that waits for you: matches to apply for or skip, jobs to review, and close calls. |
 | **Learning** tab | What the kit learned from your answers. |
 | **Jobs** and **Run log** tabs | Every job with its reason, points and reviewer, and every run. |
 
@@ -78,7 +78,8 @@ Keep the sheet private. It holds your profile and job history.
 
 ## Every day
 - **The email** lists the jobs that fit, those that need your answer, and up to three close calls. Other dropped jobs are only counted, with a link to the **Jobs** tab.
-- **Manual review** holds jobs whose full posting could not be found. Pick **Interested** to add the job to your tracker or **Not for me** to close it, and a reason if you like. Or double-click the cell and paste the job description, and the kit scores it. **Result** shows what happened within about 15 minutes.
+- **To do** holds every job that waits for you: matches, jobs whose full posting could not be found, and close calls. Pick **Interested** to keep it and add it to your tracker, **Applied** once you have applied, **Not for me** to close it with a reason if you like, or **Later** to see it again in 2 days (or the number of days you type as the reason). For a job without a posting you can also double-click the cell and paste the job description, and the kit scores it. **Result** shows what happened within about 15 minutes. Matches without an answer leave the tab after 21 days.
+- **Daily follow-up in your AI chat.** On the Job kit page, pick the AI tool that should message you, such as Claude Duet, Grok or ChatGPT, and paste the message it gives you there once. Every day, 30 minutes after the run, that tool reads the **To do** tab, sends you a task list and writes your answers back to the sheet. If it cannot edit sheets, you answer in the tab.
 - **Learning.** Your answers go to the AI as examples in the next run. Once a week the kit looks for patterns. Small score changes apply by themselves and can be undone in the **Learning** tab. Anything that would hide jobs waits for your yes.
 - **Is it running?** The page and the **Kit status** and **Next step** rows say when the next run is and what needs you. **Run now** starts one straight away.
 

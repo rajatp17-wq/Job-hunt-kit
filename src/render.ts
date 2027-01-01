@@ -22,8 +22,8 @@ export function summary(b: Briefing) {
   return [`${s.sources} sources checked, ${s.alerts} alert emails${s.alerts ? '' : ' (waiting for alerts)'}, ${s.found} matching titles, ${s.fresh} new, ${s.scored} scored, cost $${s.usd.toFixed(3)}.`,
     s.searched ? `Searched the web for ${s.searched} posting(s) missing from the alert, and found ${s.located || 0}.` : '',
     s.checked ? `${s.checked} close call(s) got a second score from a stronger model.` : '',
-    b.review?.length ? `${b.review.length + (b.reviewMore || 0)} need your review${b.reviewMore ? `, ${b.reviewMore} of them only in the Manual review tab` : ''}.` : '',
-    b.waiting ? `${b.waiting} earlier job(s) still wait for your answer in the Manual review tab.` : '',
+    b.review?.length ? `${b.review.length + (b.reviewMore || 0)} need your review${b.reviewMore ? `, ${b.reviewMore} of them only in the To do tab` : ''}.` : '',
+    b.waiting ? `${b.waiting} earlier job(s) still wait for your answer in the To do tab.` : '',
     lostLine(b) ? `${lostLine(b)}${b.jobsUrl ? ' Each one and its reason is in the Jobs tab:' : ''}` : '', lostLine(b) && b.jobsUrl || '',
     b.preview && filtered ? `Filtered out: ${filtered}.` : '',
     b.shadow ? 'Shadow mode: your tracker was not changed.' : '', b.more.length ? `${b.more.length} more matches available on request.` : '',
@@ -47,7 +47,7 @@ export function renderMail(subject: string, lines: string[], b?: Briefing): Mail
 }
 export function renderBriefing(b: Briefing): Mail {
   const n = (b.review?.length || 0) + (b.reviewMore || 0), some = b.picked.length || n;
-  const ask = n || b.waiting ? [`${n || b.waiting} job(s) need your answer. In the Manual review tab, pick Interested or Not for me, or paste the job description and the kit scores it.`, b.reviewUrl || ''].filter(Boolean) : [];
+  const ask = n || b.waiting ? [`${n || b.waiting} job(s) need your answer. In the To do tab, pick Interested or Not for me, or paste the job description and the kit scores it.`, b.reviewUrl || ''].filter(Boolean) : [];
   return renderMail(some ? `Job kit: ${[b.picked.length && `${b.picked.length} role(s)`, n && `${n} to review`].filter(Boolean).join(', ')} for ${b.day}` : `Job kit: no new roles for ${b.day}`,
-    (some || b.cap ? [] : ['The kit ran and found no new roles that fit.']).concat(ask, b.close?.length ? [`${b.close.length} close call${b.close.length === 1 ? ' is' : 's are'} listed below. Pick Interested in the Manual review tab to rescue one. Your answers teach the kit.`] : [], b.notes || []), b);
+    (some || b.cap ? [] : ['The kit ran and found no new roles that fit.']).concat(ask, b.close?.length ? [`${b.close.length} close call${b.close.length === 1 ? ' is' : 's are'} listed below. Pick Interested in the To do tab to rescue one. Your answers teach the kit.`] : [], b.notes || []), b);
 }

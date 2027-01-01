@@ -56,7 +56,7 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 `startCheck` in `src/engine.ts` tests the key, LinkedIn alerts, company pages, the tracker, a test email and the timer, and scores a few real jobs. Only the key, the email and the timer must pass before daily runs start. The rest are warnings, because someone may have no alerts yet.
 
 ## Learning
-`src/learn.ts` turns answers in Manual review, CLI decisions and tracker statuses into examples for the prompt. Once a week it looks for patterns. Score changes of up to 5 points apply by themselves and can be undone. Anything that hides jobs is only suggested, and never suggested when it would have hidden a job the user liked. It needs no extra AI calls.
+`src/learn.ts` turns answers in the To do tab, CLI decisions and tracker statuses into examples for the prompt. Once a week it looks for patterns. Score changes of up to 5 points apply by themselves and can be undone. Anything that hides jobs is only suggested, and never suggested when it would have hidden a job the user liked. It needs no extra AI calls.
 
 ## Scoring
 In one call the model answers narrow questions and points at the posting. It does not give an overall score. `src/model.ts` turns those answers into a fit score, a separate chance of success, and a tier.
@@ -89,8 +89,10 @@ Most LinkedIn alert jobs carry only a title, company and place. The kit looks fo
 
 If the first AI finds no matching page, the next key that can search tries on the same day, and only then does the job go to manual review. Searches stop at 40 a day, or at half of the daily or monthly spending cap, so scoring always has budget. The kit reserves a ceiling for each search and records the actual cost. Each job is searched on at most two days, plus once by any AI added later.
 
-### Manual review
-A job that passes the code rules but has no posting is never scored or dropped on its title. It gets the state `review` and goes to the **Manual review** tab and the daily email. The one exception is a title that states a dealbreaker itself, such as "5-7 years" (with `juniorYearsMax`) or "Mandarin required". Code rejects those and quotes the words.
+### The To do tab and the daily follow-up
+`src/todo.ts` names the tab, `syncReview` in `src/engine.ts` fills it, and `src/follow.ts` holds the AI tools and the message a user pastes into one of them. The tool only reads the sheet and writes **Your answer** and **Your reason**. The kit does the rest, so no tool needs special access.
+
+A job that passes the code rules but has no posting is never scored or dropped on its title. It gets the state `review` and goes to the **To do** tab and the daily email. The one exception is a title that states a dealbreaker itself, such as "5-7 years" (with `juniorYearsMax`) or "Mandarin required". Code rejects those and quotes the words.
 
 The user answers in the tab, and the kit applies it within 15 minutes while it is live:
 - **Interested** adds the job to the tracker as Shortlisted. With **Add matches to my tracker** off it is noted, and added once that is on.

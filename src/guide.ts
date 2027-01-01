@@ -1,4 +1,5 @@
 import { fieldHelp } from './sheetcfg';
+import { followPrompt } from './follow';
 
 const MAIN = 'https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/';
 /** What a new user starts from: the tabs as an Excel file, and the two script files, because an Excel file cannot carry a script. */
@@ -7,7 +8,7 @@ export const chatPrompt = (url: string) => `Help me set up Job kit. Open this Go
 
 /** Instructions for an AI chat that sets the kit up with the user. Lives in the repo as AI-SETUP.md, and the Job kit page can copy it. */
 export const GUIDE: string[] = [
-  'Guide for AI (version 5)',
+  'Guide for AI (version 6)',
   'You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user\'s own account. Do everything you can yourself and ask the user only for what you cannot find or do.',
   '',
   'RULES',
@@ -30,7 +31,7 @@ export const GUIDE: string[] = [
   `The file starts as an Excel file: ${XLSX} . You make the Google Sheet from it. Do not hand this to the user unless both ways below fail.`,
   '- You can create files in Drive and edit cells in a Google Sheet: upload the Excel file now as a Google Sheet, and fill it in at step 5.',
   '- You can create files in Drive but not edit cells: keep the Excel file, and do steps 3 and 4 first. At step 5, fill in column B of the Settings tab in the Excel file itself, change nothing else, and upload it as a Google Sheet already filled in.',
-  '- Either way, the file must be converted to a Google Sheet, not kept as .xlsx. Name it "Job kit, " and their first name. Open it again to check that the tabs Settings, Applications, Manual review and Learning are there, and give the user the link.',
+  '- Either way, the file must be converted to a Google Sheet, not kept as .xlsx. Name it "Job kit, " and their first name. Open it again to check that the tabs Settings, Applications, To do and Learning are there, and give the user the link.',
   '- You can do neither: ask the user to download that file, open https://sheets.new , choose File > Import > Upload, pick the file, choose Replace spreadsheet, and send you the link.',
   '- If they cannot download it, a blank Google Sheet works too: do step 6a and 6b first, and the script adds the tabs itself. Then carry on with step 3.',
   '- Do not share the sheet with anyone. It will hold their profile and job history.',
@@ -75,10 +76,17 @@ export const GUIDE: string[] = [
   '- Status: if it says "Not applied", correct the setting it names.',
   'When the key, the email and the timer pass, daily runs start by themselves and the first full run begins. Tell the user when the next run is (Kit status) and that a test email is in their inbox.',
   '',
+  'STEP 8. OFFER THE DAILY FOLLOW-UP',
+  'Ask: "Which AI tool should message you every day about your matches and open jobs?" Offer yourself first if you can run on a daily schedule and read their sheet.',
+  '- You: set up a daily schedule for 30 minutes after Daily run time, and save the whole message below with it, with the real link, time and time zone filled in.',
+  '- Another tool: the user picks it on the Job kit page under "Daily follow-up in your AI chat" and copies the message from there.',
+  '- None: the daily email still lists everything.',
+  'DAILY MESSAGE', ...followPrompt('(link to the To do tab)', '(time)', '(time zone)').split('\n').filter(Boolean).map((l) => (/^[A-Z ]+$/.test(l) ? (l.charAt(0) + l.slice(1).toLowerCase()).replace(' i ', ' I ') + ':' : l)), 'END OF MESSAGE',
+  '',
   'LATER, WHEN THE USER ASKS',
   '- Change a setting: show the exact change, get a yes, then edit column B. It applies within 15 minutes.',
-  '- "I want this job" or "not for me, too junior": in the Manual review tab, find the job\'s row and set Your answer to Interested or Not for me, and Your reason to one of: Too junior, Too senior, Wrong field, Wrong place, Pay too low, Not this company, or their own words. The kit learns from these.',
-  '- A job that is not in that tab: look up its Ref in the Jobs tab and add a row at the bottom of Manual review with the Ref, the job, the company and the answer.',
+  '- "I want this job" or "not for me, too junior": in the To do tab, find the job\'s row and set Your answer to Interested, Applied, Not for me or Later, and Your reason to one of: Too junior, Too senior, Wrong field, Wrong place, Pay too low, Not this company, or their own words. The kit learns from these.',
+  '- A job that is not in that tab: look up its Ref in the Jobs tab and add a row at the bottom of To do with the Ref, the job, the company and the answer.',
   '- Suggestions in the Learning tab: read them out, and write their choice in Your answer (Yes, do it, No, or Undo).',
   '- "Is it running?": read Kit status and Next step in Settings, and the Run log tab. Why a job was dropped is in the Jobs tab, under reason.',
   '- Adding or replacing an AI key, the AI mode (Save money, Balanced or Best quality), the spending limit, and turning daily runs on or off are on the Job kit page. Only the user can do those.',
@@ -92,6 +100,8 @@ export const GUIDE: string[] = [
 export const guideMarkdown = () => GUIDE.map((l, i) => {
   if (!i) return '# Set up Job kit with an AI chat\n\nGenerated from `src/guide.ts`. The **Job kit** page can copy the same text for a chat that cannot open links.\n';
   if (l === 'JOB KIT SETTINGS') return '```\n' + l;
+  if (l === 'DAILY MESSAGE') return '```';
+  if (l === 'END OF MESSAGE') return '```';
   if (l === 'END') return 'END\n```';
   return /^(STEP \d|[A-Z][A-Z ,]{4,}$)/.test(l) ? '## ' + l : l;
 }).join('\n') + '\n';

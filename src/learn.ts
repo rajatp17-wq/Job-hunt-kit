@@ -105,7 +105,7 @@ export function change(i: Idea, r: Rules, on: boolean): Partial<Rules> {
 // ---- the tab ----
 export const LEARN_HEAD = ['What I noticed', 'What I suggest', 'Tested on your past answers', 'Your answer', 'Result', 'Ref'];
 const SHOW = { ask: '', on: 'On. Choose Undo to reverse it', undone: 'Undone', no: 'Left as it is' };
-export const NOTHING_YET = 'The kit learns from your answers in the Manual review tab and your tracker. Nothing to show yet.';
+export const NOTHING_YET = 'The kit learns from your answers in the To do tab and your tracker. Nothing to show yet.';
 /** How often the kit and the user agreed this month and last. */
 export function agreement(all: Signal[], month: (at: number) => string, now: number): string {
   const day = month(now), [y, m] = day.split('-').map(Number), last = m === 1 ? `${y - 1}-12` : `${y}-${m < 11 ? '0' : ''}${m - 1}`;

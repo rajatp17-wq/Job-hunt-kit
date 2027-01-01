@@ -7,7 +7,9 @@ import type { Email, Res } from './sources';
 import { escCell, norm, safeUrl } from './text';
 import { COLUMNS, copyRows, guessMap, headerRow, STATUSES, Tracker, type Grid } from './tracker';
 import { PAGE } from './page';
-import { ANSWERS, CHOICES, REVIEW_HEAD, WIDTHS } from './template';
+import { CHOICES, WIDTHS } from './template';
+import { ANSWERS, OLD_TODO, TODO, TODO_HEAD } from './todo';
+import { followPrompt, followTime, TOOLS } from './follow';
 import { blankTab, type SettingsTab } from './sheetcfg';
 import { chatPrompt, GUIDE } from './guide';
 
@@ -58,7 +60,7 @@ function mutex<T>(fn: () => T): T {
 }
 
 /** Puts a tab at the front group, in the order a user reads them. */
-const ORDER = ['Settings', 'Applications', 'Manual review', 'Learning', 'Run log'];
+const ORDER = ['Settings', 'Applications', TODO, 'Learning', 'Run log'];
 const place = (ss: any, name: string) => ORDER.slice(0, ORDER.indexOf(name)).filter((n) => ss.getSheetByName(n)).length;
 const list = (v: string[], strict = false) => { const r = SpreadsheetApp.newDataValidation().requireValueInList(v, true); return (strict ? r : r.setAllowInvalid(true)).build(); };
 
@@ -140,11 +142,15 @@ const learnTab = (): LearnTab => {
   };
 };
 function reviewSheet(ss: any) {
-  const n = REVIEW_HEAD.length;
-  let sh = ss.getSheetByName('Manual review');
+  const n = TODO_HEAD.length;
+  let sh = ss.getSheetByName(TODO);
+  if (!sh && ss.getSheetByName(OLD_TODO)) {
+    sh = ss.getSheetByName(OLD_TODO); sh.setName(TODO);
+    sh.getRange(1, 1, 1, n).setValues([TODO_HEAD]).setFontWeight('bold').setWrap(true); sh.getRange('G2:G').setDataValidation(list(ANSWERS, true));
+  }
   if (!sh) {
-    sh = ss.insertSheet('Manual review', place(ss, 'Manual review'));
-    sh.getRange(1, 1, 1, n).setValues([REVIEW_HEAD]).setFontWeight('bold').setWrap(true);
+    sh = ss.insertSheet(TODO, place(ss, TODO));
+    sh.getRange(1, 1, 1, n).setValues([TODO_HEAD]).setFontWeight('bold').setWrap(true);
     sh.setFrozenRows(1);
     WIDTHS.review.forEach((w, i) => sh.setColumnWidth(i + 1, w));
     sh.getRange('F2:F').setWrap(true); sh.getRange('J2:J').setWrap(true);
@@ -153,10 +159,10 @@ function reviewSheet(ss: any) {
   }
   return sh;
 }
-/** The tab where the user answers for jobs without a posting, and for close calls. */
+/** The tab with every job that waits for the user: matches, jobs without a posting, and close calls. */
 function reviewTab(): ReviewTab {
   stateSheet();
-  const n = REVIEW_HEAD.length, sh = reviewSheet(book);
+  const n = TODO_HEAD.length, sh = reviewSheet(book);
   // Sheets made before the reason list existed get it here. Other words are allowed too.
   if (!props().getProperty('reasonList')) { sh.getRange('H2:H').setDataValidation(list(REASONS)); props().setProperty('reasonList', '1'); }
   return {
@@ -166,7 +172,7 @@ function reviewTab(): ReviewTab {
       if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need + 50);
       sh.getRange(at, 1, rows.length, n).setValues(rows.map((r) => r.map(escCell)));
     },
-    result: (row, text) => { sh.getRange(row + 1, n).setValue(escCell(text)); },
+    result: (row, text) => { sh.getRange(row + 1, TODO_HEAD.indexOf('Result') + 1).setValue(escCell(text)); },
     remove: (row) => { sh.deleteRow(row + 1); },
     url: () => `https://docs.google.com/spreadsheets/d/${book.getId()}/edit#gid=${sh.getSheetId()}`,
   };
@@ -418,6 +424,8 @@ export function doPost(e: any) {
 /** How the keys share the work, for the page. */
 const team = () => ({ news: kit.modelView(), autoModels: kit.autoModels(), mode: kit.mode(), strongOrder: kit.strongIds(), checkCap: kit.checkCap(), checkUsed: kit.checkUsed() });
 const testView = (t: any) => t && { at: t.at, done: !!t.done, text: t.text || '', count: t.rows.length, left: t.refs.length };
+/** The daily follow-up in an AI chat: the tools, the one picked, and the message to paste there. */
+const followView = () => { const s = kit.settings(), id = env.get<string>('follow') || '', time = followTime(s.hour); return { tool: id, time, tools: TOOLS, text: id ? followPrompt(tabUrl(TODO), time, s.timeZone, id) : '' }; };
 const testUrl = () => tabUrl('Scoring test');
 const actions: Record<string, (a: any) => unknown> = {
   report: () => kit.report(),
@@ -429,14 +437,15 @@ const actions: Record<string, (a: any) => unknown> = {
     const fresh = !env.get('settings');
     if (fresh) setup();
     if (!ScriptApp.getProjectTriggers().length || env.get('timerFor') !== BUILD) timer();
-    kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); dropGuideTab(book);
+    kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); dropGuideTab(book); reviewSheet(book);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
       keys: kit.keyViews(), ...team(), testPrice: kit.testPrice(), scoreTest: testView(env.get('scoreTest')), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: choicesFor(id).map((c) => ({ id: c.id, name: c.name, model: c.model, hint: c.hint, per100: per100(c), levels: (c.levels || []).map((l) => ({ id: l, per100: per100({ ...c, effort: l }) })) })), auto: !!STRONG[id] })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
-      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()), guide: GUIDE.join('\n') };
+      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl(TODO), follow: followView(), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()), guide: GUIDE.join('\n') };
   },
   paste: (a) => kit.paste(a.text),
+  setFollow: (a) => { if (!TOOLS.some((t) => t.id === a.tool)) throw new Error('Unknown AI tool'); env.set('follow', a.tool); return followView(); },
   // These answer at once, so the page can show the result. Its next status call updates the sheet.
   addKey: (a) => { const k = kit.addKey(String(a.p || 'grok'), String(a.key || ''), String(a.replace || ''), String(a.model || ''), a.custom); return { id: k.id, keys: a.first ? kit.moveKey(k.id) : kit.keyViews() }; },
   testSearch: (a) => { kit.testSearch(String(a.id)); return { id: a.id, keys: kit.keyViews() }; },
