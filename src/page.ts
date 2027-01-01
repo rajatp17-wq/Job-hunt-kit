@@ -10,18 +10,23 @@ input,textarea,select{font:inherit;padding:5px;box-sizing:border-box;max-width:1
 <button onclick="var k=$('key');call('saveKey',{key:k.value});k.value=''">Save key</button></section>
 <section><h2>2. Search preferences</h2><p id="pref" hidden><a id="prefLink" target="_blank">Edit preferences in your Settings sheet</a><br><small id="prefErr" style="color:#b3261e"></small></p>
 <details id="adv"><summary>Advanced: raw config</summary><textarea id="cfg" aria-label="Config JSON"></textarea><button onclick="call('saveConfig',{json:$('cfg').value},function(r){fill=true;say(r)})">Save config</button></details></section>
-<section><h2>3. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
+<section><h2>3. Scoring model</h2>
+<label>Model <select id="model"><option value="grok-4.20-0309-non-reasoning">grok-4.20-0309-non-reasoning</option><option value="grok-4.6">grok-4.6</option><option value="grok-4.7">grok-4.7</option></select></label>
+<label>Reasoning effort <select id="effort"><option value="">model default</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
+<button onclick="call('saveSettings',{model:$('model').value,reasoningEffort:$('effort').value})">Save scoring model</button>
+<p><small>The daily default stays grok-4.20 until you save a different model. After saving, use Rescore only when you want recent jobs scored again.</small></p></section>
+<section><h2>4. Schedule</h2><label>Hour <input id="hour" class="n" type="number" min="0" max="23"></label><label>Time zone <input id="tz"></label>
 <label>Email <select id="notify"><option value="email">on</option><option value="none">off</option></select></label>
 <label><input id="trash" type="checkbox"> Include Trash</label><br>
 <input id="fwd" class="w" placeholder="Addresses that forward alerts to you (comma separated)">
 <input id="ws" class="w" placeholder="Agent workspace link (optional)">
 <button onclick="call('saveSettings',{hour:+$('hour').value,timeZone:$('tz').value,notify:$('notify').value,includeTrash:$('trash').checked,forwarders:$('fwd').value.split(',').map(function(x){return x.trim()}).filter(Boolean),workspaceUrl:$('ws').value.trim()})">Save schedule</button></section>
-<section><h2>4. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
+<section><h2>5. Tracker</h2><p id="trk"></p><input id="turl" class="w" placeholder="Existing tracker link (leave empty to create one later)">
 <input id="ttab" placeholder="Tab name"><textarea id="tmap" style="height:60px" placeholder='Optional mapping: {"columns":{"role":"Job"},"statuses":{"Shortlisted":"To apply"}}'></textarea>
 <button onclick="mapT()">Use this tracker</button><button id="sh" onclick="toggleShadow()"></button></section>
-<section><h2>5. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
-<section><h2>6. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
-<section><h2>7. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
+<section><h2>6. Spending caps</h2><div id="caps"></div><button onclick="saveCaps()">Save caps</button></section>
+<section><h2>7. Agent sync (optional)</h2><button onclick="if(confirm('Create a new sync token? Any old token stops working.'))call('newToken',{},function(t){say('Sync token, shown once. Store it as the JOBKIT_TOKEN secret: '+t)})">Create sync token</button></section>
+<section><h2>8. Try it</h2><button onclick="call('preview',{},function(h){$('pv').innerHTML=h;say('Preview ready')})">Preview (up to 5 jobs)</button>
 <button onclick="call('testEmail')">Send test email</button><button onclick="call('goLive')"><b>Go live</b></button>
 <button onclick="if(confirm('Rescore recent jobs that were not shown or were shown in shadow mode? This uses your daily budget.'))call('rescore')">Rescore recent jobs</button><div id="pv"></div></section>
 <script>
@@ -34,7 +39,7 @@ $('stop').hidden=!!s.stopped;$('resume').hidden=!s.stopped;
 if(s.dataUrl){var a=document.createElement('a');a.href=s.dataUrl;a.target='_blank';a.textContent=' Open data sheet';$('status').appendChild(a)}
 $('pref').hidden=!s.settingsUrl;if(s.settingsUrl)$('prefLink').href=s.settingsUrl;$('prefErr').textContent=s.settingsError?'Sheet edits not applied: '+s.settingsError:'';
 if(first||fill){$('adv').open=!s.rulesVersion;$('adv').firstChild.textContent=s.rulesVersion?'Advanced: raw config':'Paste your config';$('cfg').value=JSON.stringify({rules:s.rules},null,1);fill=false}
-$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
+$('model').value=c.model||'grok-4.20-0309-non-reasoning';$('effort').value=c.reasoningEffort||'';$('hour').value=c.hour;$('tz').value=s.fresh?(Intl.DateTimeFormat().resolvedOptions().timeZone||c.timeZone):c.timeZone;$('notify').value=c.notify;$('trash').checked=c.includeTrash;$('fwd').value=c.forwarders.join(', ');$('ws').value=c.workspaceUrl;
 $('trk').textContent=(c.tracker?'Tracker tab: '+c.tracker.tab+'. ':'No tracker yet. ')+(c.shadow?'Shadow mode is on, so nothing is written.':'Writing to your tracker.');
 $('sh').textContent=c.shadow?'Turn off shadow mode':'Turn on shadow mode';
 $('caps').innerHTML='';Object.keys(s.caps).forEach(function(k){var l=document.createElement('label'),i=document.createElement('input');i.className='n';i.type='number';i.step='any';i.value=s.caps[k];i.dataset.k=k;l.appendChild(document.createTextNode(k+' '));l.appendChild(i);$('caps').appendChild(l)})}).api('state')}

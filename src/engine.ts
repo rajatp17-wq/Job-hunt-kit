@@ -1,9 +1,9 @@
 import { appliedQuery, asJob, parseApplied, plan, rowTitle, sameApplied, type Applied, type Row } from './applied';
-import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, type Board, type Job, type Rules, type Settings } from './config';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, DIRECTORY, parseRules, parseSettings, type Board, type Job, type Rules, type Settings } from './config';
 import { clearRescore, showRun, syncTab, trackSwitch, wantsRescore, type SettingsTab, type TabState } from './sheetcfg';
 import { BUILTIN, refresh, type Cache } from './defaults';
 import { tune, evaluate, inTracker, keysOf, leadMatch, prerank, sameJob, select, tierOf, titleMatches, type Tier } from './match';
-import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
+import { applyFindings, blurb, buildPrompt, CAPS_EARLY, CAPS_LATER, grokModel, maxCost, parseScore, PROMPT_VERSION, record, reserve, rollLedger, settle, type Caps, type Ledger, type Provider } from './model';
 import { renderBriefing, renderMail, type Mail } from './render';
 import { applyDetail, boardKey, boardOf, detailUrl, feedUrl, guessBoards, gmailQuery, isAlert, parseFeed, parseLinkedIn, type Email, type Http } from './sources';
 import { clean, has, norm, payLabel, setRates, yearlyUsd } from './text';
@@ -29,8 +29,8 @@ export interface Env {
 
 export interface Rec {
   ref: string; job: Job; seen: number; state: 'queued' | 'scored' | 'rejected' | 'expired'; rank: number;
-  miss?: string; score?: number; tier?: Tier | null; reason?: string; gaps?: string; about?: string;
-  tries?: number; shown?: string; change?: string; ver?: string; parked?: string; dirty?: boolean;
+  miss?: string; score?: number; tier?: Tier | null; reason?: string; gaps?: string; about?: string; chance?: string;
+  tries?: number; factors?: string; shown?: string; change?: string; ver?: string; parked?: string; dirty?: boolean;
   shadowShown?: boolean; redo?: number; looked?: boolean;
 }
 interface Decision { action: 'applied' | 'skip' | 'later'; at: number; until?: number; reason?: string }
@@ -43,7 +43,7 @@ export interface Briefing {
 /** One line about an application found in email. */
 export interface AppNote { result: 'added' | 'updated' | 'would add' | 'would update' | 'check'; company: string; title: string; day: string; via: string; why?: string; subject?: string }
 interface AppState { since: number; cursor: number; seen: string[]; done: Applied[]; notes: AppNote[]; backup?: string }
-export interface Item { ref: string; tier?: string; score?: number; title: string; company: string; location: string; url: string; pay?: string; unverified?: boolean; reason?: string; gaps?: string; about?: string; miss?: string; change?: string }
+export interface Item { ref: string; tier?: string; score?: number; chance?: string; title: string; company: string; location: string; url: string; pay?: string; unverified?: boolean; reason?: string; gaps?: string; about?: string; miss?: string; change?: string }
 interface Run {
   day: string; started: number; phase: 'alerts' | 'scan' | 'lookup' | 'score' | 'done'; boards: Board[]; cursor: number; calls: number; v: number;
   stats: Briefing['stats']; errors: string[]; cap?: string; modelError?: string; preview?: boolean; notified?: boolean; doneAt?: number; crashes?: number;
@@ -63,7 +63,7 @@ const FIX: Record<string, string> = {
   outage: 'The model API failed on three attempts in a row. Scoring resumes tomorrow.',
 };
 
-export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, score: r.score, title: r.job.title, company: r.job.company,
+export const item = (r: Rec): Item => ({ ref: r.ref, tier: r.tier || undefined, score: r.score, chance: r.chance, title: r.job.title, company: r.job.company,
   location: r.job.location, url: r.job.url, pay: r.job.payText || undefined, unverified: r.job.verified ? undefined : true,
   reason: r.reason, gaps: r.gaps || undefined, about: r.about || undefined, miss: r.miss, change: r.change });
 
@@ -99,7 +99,9 @@ export class Kit {
       const st = this.env.get<TabState>('tabState');
       this.syncing = true;
       try {
-        const t = tab(), next = syncTab(t, st, this.rules(), (p) => this.setRules(p));
+        const t = tab(), next = syncTab(t, st, this.rules(), (p) => this.setRules(p), { settings: this.settings() }, (p) => {
+          const s = parseSettings(p, this.settings()); this.env.set('settings', s); return s;
+        });
         if (next !== st) this.env.set('tabState', next);
         const want = trackSwitch(t, this.tracking());
         if (want === null) return next.error || 'Track applications from email: use yes or no';
@@ -470,7 +472,7 @@ export class Kit {
   }
 
   private score(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean) {
-    const p = this.env.provider, caps = this.caps(), key = this.env.get<string>('apiKey');
+    const chosen = this.settings().model, p = chosen && chosen !== this.env.provider.model ? grokModel(chosen, this.settings().reasoningEffort) : this.env.provider, caps = this.caps(), key = this.env.get<string>('apiKey');
     const limit = run.preview ? 5 : Infinity;
     const queue = () => jobs.filter((r) => r.state === 'queued' && r.parked !== run.day).sort((a, b) => b.rank - a.rank);
     if (!key && queue().length) { run.modelError = 'auth'; run.phase = 'done'; return; }
@@ -515,8 +517,8 @@ export class Kit {
             if (isFinite(u.cost)) actual = u.cost;
             const sc = parseScore(u.text);
             const full = !!r.job.description;
-            const { out, score, gaps, reason } = applyFindings(sc, rules, r.job);
-            Object.assign(r, { state: 'scored', score, reason, gaps,
+            const { out, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job);
+            Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance,
               about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}` });
             r.job.description = undefined;
             run.stats.scored++; okCount++;
@@ -629,7 +631,7 @@ export class Kit {
           continue;
         }
         kept.push(r);
-        for (const k of ['score', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver'] as const) delete r[k];
+        for (const k of ['score', 'factors', 'chance', 'tier', 'reason', 'gaps', 'about', 'miss', 'shown', 'shadowShown', 'parked', 'tries', 'ver'] as const) delete r[k];
         Object.assign(r, { state: 'queued', redo: now, looked: false, dirty: true });
         r.rank = prerank(r.job, rules);
         const b = r.job.verified ? boardOf(r.job, known) : null;

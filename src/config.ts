@@ -36,13 +36,23 @@ export interface Rules {
   seniorityWords: string[];    // "word=level"
   languages: string[];         // working languages; empty = infer from profile
   maxPerCompany: number;       // per briefing; 0 = no limit
+  juniorYearsMax: number;      // exclude closed ranges topping out at this; 0 = off
+  flexibleLeveling: boolean;   // ignore years when the posting will relevel
+  openYearsNeedSenior: boolean; // keep an open minimum below juniorYearsMax only if the role looks senior
+  levelRules: string[];        // "place=India|title=senior product manager|action=below"
+  specialistGap: 'exclude' | 'keep'; // one gap in an otherwise close match
+  languagePreference: 'required' | 'strong'; // strong also excludes a strong preference the candidate lacks
+  homePlaces: string[];        // inside these, the location match bars are not applied; empty with relaxedMatchPlaces empty = off
+  relaxedMatchPlaces: string[]; // close domain is enough even if day-to-day work is only a partial overlap
 }
 
-/** Settings only the owner changes on the settings page. */
+/** Settings only the owner changes, on the settings page or the Settings tab. */
 export interface Settings {
   hour: number; timeZone: string; shadow: boolean; notify: 'email' | 'none'; workspaceUrl: string;
   forwarders: string[]; includeTrash: boolean; agentSync: boolean; sharedDefaults: boolean;
   tracker: TrackerMap | null;
+  model: string;               // scoring model id
+  reasoningEffort: '' | 'low' | 'medium' | 'high' | 'xhigh'; // empty = the model's own default, sent explicitly
 }
 export interface TrackerMap { sheetId: string; tab: string; columns: Record<string, string>; statuses: Record<string, string> }
 
@@ -51,10 +61,12 @@ export const DEFAULT_RULES: Rules = {
   locations: [], flexibleLocations: [], remote: 'any', remoteFrom: [], excludeCompanies: [], excludeKeywords: [],
   minPay: null, workAuth: null, boards: [], useDirectory: true, boardsPerDay: 20,
   strongScore: 80, okayScore: 60, scoringNotes: '', maxStrong: 10, minBriefing: 5, maxWorthALook: 2, locationAliases: [], seniorityWords: [], languages: [], maxPerCompany: 2,
+  juniorYearsMax: 0, flexibleLeveling: true, openYearsNeedSenior: false, levelRules: [], specialistGap: 'exclude', languagePreference: 'required', homePlaces: [], relaxedMatchPlaces: [],
 };
 export const DEFAULT_SETTINGS: Settings = {
   hour: 8, timeZone: 'UTC', shadow: true, notify: 'email', workspaceUrl: '', forwarders: [], includeTrash: false,
   agentSync: false, sharedDefaults: true, tracker: null,
+  model: 'grok-4.20-0309-non-reasoning', reasoningEffort: '',
 };
 
 const b = (kind: BoardKind, slug: string, company: string, tags: string): Board => ({ kind, slug, company, tags: tags.split(' ') });
@@ -87,7 +99,27 @@ export const DIRECTORY: Board[] = [
   b('ashby', 'linear', 'Linear', 'devtools saas'),
 ];
 
-export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5], maxPerCompany: [0, 20] };
+export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5], maxPerCompany: [0, 20], juniorYearsMax: [0, 30] };
+export const MODELS = ['grok-4.20-0309-non-reasoning', 'grok-4.6', 'grok-4.7'];
+const LEVEL_ACTIONS = ['below', 'above', 'far below', 'far above', 'exclude', 'accept'];
+/** "place=India|title=senior product manager|action=below". Kept here so config does not import the matcher. */
+function checkLevelRules(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > 30) fail('levelRules must be a list');
+  return (v as unknown[]).map((x) => {
+    const s = str(x, 'levelRules', 300);
+    let place = false, keyed = false;
+    for (const part of s.split('|').map((p) => p.trim()).filter(Boolean)) {
+      const i = part.indexOf('='), k = i > 0 ? part.slice(0, i).trim().toLowerCase() : '', val = i > 0 ? part.slice(i + 1).trim() : '';
+      if (k === 'place' || k === 'company' || k === 'title' || k === 'not') { if (!val) fail('levelRules ' + k); if (k !== 'not') place = true; }
+      else if (k === 'level') { const n = +val; if (!Number.isInteger(n) || n < -2 || n > 2) fail('levelRules level is -2 to 2'); keyed = true; }
+      else if (k === 'years') { const n = +val; if (!(n >= 0 && n <= 30)) fail('levelRules years must be 0-30'); keyed = true; }
+      else if (k === 'action' && LEVEL_ACTIONS.indexOf(val.toLowerCase()) >= 0) keyed = true;
+      else fail(`levelRules: "${part.slice(0, 40)}" should look like place=India or action=below`);
+    }
+    if (!place || !keyed) fail('levelRules: each rule needs place, company or title, and level, years or action');
+    return s;
+  });
+}
 export const pair = (s: string) => { const [a, b, c] = s.split('=').map((x) => x.trim().toLowerCase()); return a && b && c === undefined ? [a, b] : null; };
 
 const fail = (m: string): never => { throw new Error('Invalid config: ' + m); };
@@ -126,6 +158,9 @@ export function parseRules(input: any, base: Rules = DEFAULT_RULES): Rules {
     else if (k === 'remote') r.remote = oneOf(v, k, ['any', 'from', 'none']);
     else if (LIMITS[k]) r[k] = Math.round(num(v, k, LIMITS[k][0], LIMITS[k][1]));
     else if (k === 'scoringNotes') r[k] = str(v, k, 1000);
+    else if (k === 'levelRules') r.levelRules = checkLevelRules(v);
+    else if (k === 'specialistGap') r.specialistGap = oneOf(v, k, ['exclude', 'keep']);
+    else if (k === 'languagePreference') r.languagePreference = oneOf(v, k, ['required', 'strong']);
     else if (Array.isArray(d)) r[k] = list(v, k);
     else if (typeof d === 'boolean') r[k] = bool(v, k);
     else r[k] = str(v, k, 2500);
@@ -148,6 +183,8 @@ export function parseSettings(input: any, base: Settings): Settings {
     else if (k === 'workspaceUrl') s.workspaceUrl = v && !/^https:\/\/[^\s"'<>]+$/.test(v) ? fail(k) : str(v, k, 500);
     else if (k === 'forwarders') s.forwarders = list(v, k, 5).map((e) => (/^[\w.+-]+@[\w.-]+\.\w+$/.test(e) ? e.toLowerCase() : fail('forwarder email')));
     else if (k === 'includeTrash' || k === 'agentSync' || k === 'sharedDefaults') s[k] = bool(v, k);
+    else if (k === 'model') s.model = oneOf(v, k, MODELS);
+    else if (k === 'reasoningEffort') s.reasoningEffort = v === '' ? '' : oneOf(v, k, ['low', 'medium', 'high', 'xhigh']);
     else fail('unknown setting ' + k);
   }
   return s;

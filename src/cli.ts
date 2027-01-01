@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { DIRECTORY, parseRules, parseSettings, DEFAULT_SETTINGS } from './config';
+import { compare } from './compare';
 import { evalRules, filtered, outcome, passes, type EvalCase, type EvalSet } from './eval';
 import { buildPrompt, grok, PROMPT_VERSION } from './model';
 import { evaluate, tune } from './match';
@@ -26,6 +27,8 @@ const HELP = `jobkit <command>
   smoke [slug]               fetch one public board
   eval [--config <path>] [--cases <file>] [--offline]
                              score the eval set live (needs XAI_API_KEY); --config uses a private candidate
+  compare --cases <file> --config <file> [--models grok-4.6,grok-4.7] [--effort high] [--dry-run|--run]
+                             dry-run estimates cost; --run scores labeled postings and writes results beside the private data
 Needs JOBKIT_URL and JOBKIT_TOKEN in the environment.`;
 
 async function sync(body: object) {
@@ -63,7 +66,7 @@ async function runEval(a: string[]) {
   tune(r.locationAliases, r.seniorityWords);
   const graded = (c: EvalCase) => !!c.expect?.length && (!cfg || custom);
   let usd = 0, ok = 0, total = 0, errors = 0;
-  const lines: string[] = [];
+  const lines: string[] = [], scores: Record<string, number | null> = {};
   for (const c of set.cases) {
     let o;
     try {
@@ -78,10 +81,11 @@ async function runEval(a: string[]) {
       o = outcome(c, r, reply);
     } catch (e) {
       if (/^fatal:/.test((e as Error).message)) throw e;
-      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '' };
+      errors++; o = { got: 'error', score: null, reason: (e as Error).message, gaps: '', factors: '' };
     }
-    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
-    if (graded(c)) { const pass = passes(c, o.got); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${tail}`); }
+    const got = `${o.got.split(' (')[0]}${o.score === null ? '' : ` (${o.score})`}`, tail = `${o.factors ? `\n     ${o.factors}` : ''}\n     ${o.reason}${o.gaps ? `\n     Gaps: ${o.gaps}` : ''}`;
+    scores[c.name] = o.score;
+    if (graded(c)) { const pass = passes(c, o.got, o.score, c.below ? scores[c.below] : null); total++; if (pass) ok++; lines.push(`${pass ? 'PASS' : 'FAIL'} ${c.name}: ${got}, expected ${c.expect.join(' or ')}${c.below ? `, below ${c.below}` : ''}${tail}`); }
     else lines.push(`${c.name} [${c.job.title}, ${c.job.company}]: ${got}${tail}`);
   }
   if (ok < total || errors) process.exitCode = 1;
@@ -111,6 +115,7 @@ async function main([cmd, ...a]: string[]) {
     case 'set-rules': return sync({ action: 'set_rules', version: Number(a[0]), patch: json(a[1]), confirmed });
     case 'revert-rules': return sync({ action: 'revert_rules', confirmed });
     case 'eval': return runEval(a);
+    case 'compare': return compare(a);
     case 'smoke': {
       const b = DIRECTORY.find((x) => x.slug === (a[0] || 'xendit'));
       if (!b) throw new Error('Unknown board');
