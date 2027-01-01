@@ -1,4 +1,5 @@
 import { DEFAULT_RULES, LEVELS, pair, type Job, type Rules } from './config';
+import { checkLevel } from './level';
 import { has, linkKey, norm, yearlyUsd } from './text';
 
 const ALIAS: Record<string, string> = { bangalore: 'bengaluru', gurgaon: 'gurugram', bombay: 'mumbai', 'new delhi': 'delhi', uk: 'united kingdom', england: 'united kingdom', 'united states of america': 'united states', usa: 'united states', us: 'united states', uae: 'united arab emirates', holland: 'netherlands', nyc: 'new york', 'czech republic': 'czechia' };
@@ -47,6 +48,8 @@ function expand(place: string): string[] {
   return base.reduce<string[]>((a, x) => a.concat([x], cities(x)), []);
 }
 const inAny = (l: string, ps: string[]) => { const c = loc(l); return places(ps).some((p) => expand(p).some((x) => word(c, x))); };
+/** True when the job location is one of these cities, countries or regions. */
+export const inPlaces = (location: string, ps: string[]) => !!location && ps.length > 0 && inAny(location, ps);
 
 // ---- work authorisation ----
 const countryOf = (p: string) => { const c = canon(p); return Object.keys(REGIONS).find((k) => cities(k).indexOf(c) >= 0) || c; };
@@ -156,6 +159,10 @@ export function evaluate(j: Job, r: Rules): Verdict {
     }
   }
   if (j.description && r.workAuth && refusesVisa(j.description) && visaFor(j, r) === 'needed') return no('no visa sponsorship');
+  if (j.description || r.levelRules.length) {
+    const lv = checkLevel(j, r);
+    if (lv.out) return no(lv.out);
+  }
   if (misses.length > 1) return no('several flexible misses');
   return { ok: true, miss: misses[0] };
 }
