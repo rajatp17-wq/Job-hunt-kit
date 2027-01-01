@@ -369,7 +369,7 @@ ${j.description || ""}`;
       const y = closed || open;
       return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "", rule: (rule == null ? void 0 : rule.years) !== void 0 ? rule.raw : void 0 };
     }
-    if (noted) return { out: "", off: 0, note: LEVEL_NOTE, noted };
+    if (noted) return { out: "", off: 0, note: LEVEL_NOTE, noted, rule: rule.raw };
     if ((rule == null ? void 0 : rule.action) === "accept") return { out: "", off: 0, note: flex && (closed || open) ? "Level is flexible" : "" };
     if ((rule == null ? void 0 : rule.action) === "exclude") return { out: "Excluded by a level rule", off: -2, note: "", rule: rule.raw };
     const forced = (rule == null ? void 0 : rule.action) === "below" || (rule == null ? void 0 : rule.level) === -1 ? -1 : (rule == null ? void 0 : rule.action) === "far below" || (rule == null ? void 0 : rule.level) !== void 0 && rule.level <= -2 ? -2 : (rule == null ? void 0 : rule.action) === "above" || (rule == null ? void 0 : rule.level) === 1 ? 1 : (rule == null ? void 0 : rule.action) === "far above" || (rule == null ? void 0 : rule.level) === 2 ? 2 : 0;
@@ -1397,7 +1397,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     ["juniorYearsMax", "Junior year limit", "Exclude only when the posting body states a closed range that tops out at this many years. Open minimums such as 6+ and years in the title alone do not count. 0 turns the rule off."],
     ["flexibleLeveling", "Flexible leveling", "yes or no. When yes, ignore years if the posting will set the title or grade from experience. Pay set from experience does not count."],
     ["openYearsNeedSenior", "Open minimums need a senior role", "yes or no. When yes, an open minimum below the year limit stays only if the title, pay or scope looks senior."],
-    ["levelRules", "Level rules", 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: note (say the level is slightly below, at no cost), below, above, far below, far above, exclude, accept.'],
+    ["levelRules", "Level rules", 'Like "place=India|title=senior product manager|not=lead, group|action=below". Separate rules with semicolons. Actions: note (slightly below: 4 points off, never dropped for that alone), below, above, far below, far above, exclude, accept.'],
     ["specialistGap", "One specialist gap", "exclude, or keep to rank a single gap lower when the rest of the match is close."],
     ["languagePreference", "Language preference", "required excludes only a required language. strong also excludes a strong preference you lack. A mild preference does not exclude."],
     ["homePlaces", "Home places", "Places where the location match bars are not applied. Separate with commas. Blank, together with a blank relaxed-match list, turns the location bars off."],
@@ -2287,6 +2287,7 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
   var cited = (j, quote) => !quote || !j.description || norm(j.title + " " + j.description).indexOf(norm(quote)) >= 0;
   var FIELD = ["unrelated", "only loosely related", "adjacent", "close", "your own field"];
   var DAILY = ["different", "general overlap only", "some overlap", "mostly the same", "the same"];
+  var NOTE_COST = 4;
   function applyFindings(sc, r, j, miss) {
     const full = !!j.description;
     let domain = sc.domain, work = sc.work;
@@ -2334,10 +2335,13 @@ Preferences: ${r.guidance || "none"}`.slice(0, 4e3);
       const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b2) => norm(b2.company) === norm(j.company)) || domain === 4 && !!blurb(sc.about, j.company);
       cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), "no description to confirm the fit");
     }
+    const bound = miss ? r.strongScore : r.okayScore, noteCost = code.noted ? x >= bound ? Math.min(NOTE_COST, x - bound) : NOTE_COST : 0;
+    x -= noteCost;
+    costs.push([noteCost, `slightly below your level, by your level rule "${code.rule}"`]);
     const extra2 = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : "", full ? "" : "No full description found", code.note];
     const reason = dropVisa(sc.reason) || "Matches your search.";
     const chance = out || keptGap || reqs < 2 || lv === "slightly_off" || /^too_/.test(lv) || lang ? "low" : reqs < 3 || !full || domain < 3 || work < 3 ? "medium" : "high";
-    const score = Math.max(0, Math.min(100, x)), need2 = miss ? r.strongScore : r.okayScore;
+    const score = Math.max(0, Math.min(100, x)), need2 = bound;
     const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : "unknown, no description"})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? "-" : "+"}${Math.abs(n)} ${t}`).join(";")}`;
     const open = !full && !out && score < need2;
     const top = costs.filter((c) => c[0] > 0).sort((a, b2) => b2[0] - a[0])[0];

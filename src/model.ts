@@ -161,6 +161,7 @@ const FIELD = ['unrelated', 'only loosely related', 'adjacent', 'close', 'your o
 
 /** Applies the model's grounded findings. Returns the combined score, chance, reason, gaps and any exclusion.
  * `open` marks a job without a description that nothing in its title rules out: the user should look, not the code. */
+const NOTE_COST = 4;
 export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
   const full = !!j.description;
   let domain = sc.domain, work = sc.work;
@@ -197,10 +198,13 @@ export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
     const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b) => norm(b.company) === norm(j.company)) || (domain === 4 && !!blurb(sc.about, j.company));
     cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), 'no description to confirm the fit');
   }
+  // An expected lower level costs a little, but never takes a job below the bar by itself.
+  const bound = miss ? r.strongScore : r.okayScore, noteCost = code.noted ? (x >= bound ? Math.min(NOTE_COST, x - bound) : NOTE_COST) : 0;
+  x -= noteCost; costs.push([noteCost, `slightly below your level, by your level rule "${code.rule}"`]);
   const extra = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ''), 90)}` : '', full ? '' : 'No full description found', code.note];
   const reason = dropVisa(sc.reason) || 'Matches your search.';
   const chance = out || keptGap || reqs < 2 || lv === 'slightly_off' || /^too_/.test(lv) || lang ? 'low' : reqs < 3 || !full || domain < 3 || work < 3 ? 'medium' : 'high';
-  const score = Math.max(0, Math.min(100, x)), need = miss ? r.strongScore : r.okayScore;
+  const score = Math.max(0, Math.min(100, x)), need = bound;
   const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : 'unknown, no description'})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? '-' : '+'}${Math.abs(n)} ${t}`).join(';')}`;
   const open = !full && !out && score < need;
   const top = costs.filter((c) => c[0] > 0).sort((a, b) => b[0] - a[0])[0];

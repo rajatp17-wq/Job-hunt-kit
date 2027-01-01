@@ -1039,13 +1039,16 @@ test('run visibility: progress, crashes and the Run log tab', () => {
   c.env.loadJobs = load; assert.equal(c.kit.tick(), 'done'); assert.equal(c.kit.report().problem, '');
 });
 
-test('a noted level costs nothing, but a closed range below the limit still rejects', () => {
+test('a noted level costs a little but never drops a job, and a closed range below the limit still rejects', () => {
   const rule = (action: string) => parseRules({ ...RULES, seniority: ['senior', 'lead'], juniorYearsMax: 9, flexibleLeveling: true, locations: ['India'], homePlaces: ['India'],
     levelRules: [`place=India|title=senior product manager|action=${action}`] });
   const note = rule('note'), job = (description: string) => J({ title: 'Senior Product Manager', location: 'Bengaluru', description });
   const score = (r: typeof note, levelFit = 'slightly_below') => applyFindings(parseScore(JSON.stringify({ domainFit: 'core', workOverlap: 'same', requirements: 'met', preference: 'none', reason: 'Match', gaps: '',
     company: '', violates: '', levelFit, levelQuote: 'Payments experience', missingLanguage: '', missingMustHaves: [] })), r, job('Requirements\nPayments experience'));
-  assert.equal(score(note).score - score(note, 'fit').score, 0);
+  assert.equal(score(note).score, score(note, 'fit').score); assert.match(score(note).points, /-4 slightly below your level/);
+  const bar = (okayScore: number) => applyFindings(parseScore(JSON.stringify({ domainFit: 'core', workOverlap: 'same', requirements: 'met', preference: 'none', reason: 'Match', gaps: '', company: '', violates: '', levelFit: 'fit', missingLanguage: '', missingMustHaves: [],
+    domainQuote: 'Payments experience', workQuote: 'Payments experience' })), { ...note, okayScore, strongScore: 100 }, job('Requirements\nPayments experience')).score;
+  const top = bar(50) + 4; assert.equal(bar(top - 2), top - 2); assert.equal(bar(top), top); assert.equal(bar(top + 1), top - 4);
   assert.ok(score(note).score > score(rule('below')).score);
   assert.match(score(note).gaps, /slightly below your experience/);
   assert.match(buildPrompt(job('x'), note).system, /slightly below their experience/);

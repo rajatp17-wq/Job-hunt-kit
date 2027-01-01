@@ -87,7 +87,7 @@ export function yearsAsked(title: string, text: string): Years[] {
 }
 
 export const LEVEL_NOTE = 'Likely slightly below your experience';
-/** `noted` means the user accepts a slightly lower level here, so it is mentioned but costs nothing. */
+/** `noted` means the user accepts a slightly lower level here, so it is mentioned and costs a few points, but never drops a job alone. */
 export interface LevelCheck { out: string; off: number; note: string; rule?: string; noted?: boolean }
 
 /** Code checks for years and configured title levels. `off` below 0 means the role looks junior. */
@@ -107,7 +107,7 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
     const y = closed || open!;
     return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: '', rule: rule?.years !== undefined ? rule.raw : undefined };
   }
-  if (noted) return { out: '', off: 0, note: LEVEL_NOTE, noted };
+  if (noted) return { out: '', off: 0, note: LEVEL_NOTE, noted, rule: rule!.raw };
   if (rule?.action === 'accept') return { out: '', off: 0, note: flex && (closed || open) ? 'Level is flexible' : '' };
   if (rule?.action === 'exclude') return { out: 'Excluded by a level rule', off: -2, note: '', rule: rule.raw };
 

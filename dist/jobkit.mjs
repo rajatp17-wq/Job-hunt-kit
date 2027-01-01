@@ -538,7 +538,7 @@ ${j.description || ""}`;
     const y = closed || open;
     return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: "", rule: rule?.years !== void 0 ? rule.raw : void 0 };
   }
-  if (noted) return { out: "", off: 0, note: LEVEL_NOTE, noted };
+  if (noted) return { out: "", off: 0, note: LEVEL_NOTE, noted, rule: rule.raw };
   if (rule?.action === "accept") return { out: "", off: 0, note: flex && (closed || open) ? "Level is flexible" : "" };
   if (rule?.action === "exclude") return { out: "Excluded by a level rule", off: -2, note: "", rule: rule.raw };
   const forced = rule?.action === "below" || rule?.level === -1 ? -1 : rule?.action === "far below" || rule?.level !== void 0 && rule.level <= -2 ? -2 : rule?.action === "above" || rule?.level === 1 ? 1 : rule?.action === "far above" || rule?.level === 2 ? 2 : 0;
@@ -1163,6 +1163,7 @@ var REQ_COST = [24, 14, 3, 0];
 var cited = (j, quote) => !quote || !j.description || norm(j.title + " " + j.description).indexOf(norm(quote)) >= 0;
 var FIELD = ["unrelated", "only loosely related", "adjacent", "close", "your own field"];
 var DAILY = ["different", "general overlap only", "some overlap", "mostly the same", "the same"];
+var NOTE_COST = 4;
 function applyFindings(sc, r, j, miss) {
   const full = !!j.description;
   let domain = sc.domain, work = sc.work;
@@ -1210,10 +1211,13 @@ function applyFindings(sc, r, j, miss) {
     const signal = pref > 0 || r.keywords.some((k) => has(head, k)) || titleSignal(j.title, r) || r.boards.some((b2) => norm(b2.company) === norm(j.company)) || domain === 4 && !!blurb(sc.about, j.company);
     cap(signal ? Math.min(76, r.strongScore - 1) : Math.min(55, r.okayScore - 1), "no description to confirm the fit");
   }
+  const bound = miss ? r.strongScore : r.okayScore, noteCost = code.noted ? x >= bound ? Math.min(NOTE_COST, x - bound) : NOTE_COST : 0;
+  x -= noteCost;
+  costs.push([noteCost, `slightly below your level, by your level rule "${code.rule}"`]);
   const extra2 = [lacks.length === 1 && !has(said, lacks[0]) ? `Missing: ${lacks[0]}` : reqs < 2 && why && !said ? `Missing: ${clip(why.replace(/^[-•*·–\s]+/, ""), 90)}` : "", full ? "" : "No full description found", code.note];
   const reason = dropVisa(sc.reason) || "Matches your search.";
   const chance = out || keptGap || reqs < 2 || lv === "slightly_off" || /^too_/.test(lv) || lang ? "low" : reqs < 3 || !full || domain < 3 || work < 3 ? "medium" : "high";
-  const score = Math.max(0, Math.min(100, x)), need2 = miss ? r.strongScore : r.okayScore;
+  const score = Math.max(0, Math.min(100, x)), need2 = bound;
   const points = `${score} = ${FIT[domain][work]} (field: ${FIELD[domain]}; daily work: ${full ? DAILY[work] : "unknown, no description"})${costs.filter((c) => c[0]).map(([n, t]) => ` ${n > 0 ? "-" : "+"}${Math.abs(n)} ${t}`).join(";")}`;
   const open = !full && !out && score < need2;
   const top = costs.filter((c) => c[0] > 0).sort((a, b2) => b2[0] - a[0])[0];
