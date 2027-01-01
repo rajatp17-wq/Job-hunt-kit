@@ -1037,3 +1037,24 @@ test('run visibility: progress, crashes and the Run log tab', () => {
   assert.throws(() => c.kit.tick()); assert.match(c.kit.report().problem, /boom/); assert.match(c.kit.report().log[0].result, /retry/);
   c.env.loadJobs = load; assert.equal(c.kit.tick(), 'done'); assert.equal(c.kit.report().problem, '');
 });
+
+test('a noted level costs nothing, but a closed range below the limit still rejects', () => {
+  const rule = (action: string) => parseRules({ ...RULES, seniority: ['senior', 'lead'], juniorYearsMax: 9, flexibleLeveling: true, locations: ['India'], homePlaces: ['India'],
+    levelRules: [`place=India|title=senior product manager|action=${action}`] });
+  const note = rule('note'), job = (description: string) => J({ title: 'Senior Product Manager', location: 'Bengaluru', description });
+  const score = (r: typeof note, levelFit = 'slightly_below') => applyFindings(parseScore(JSON.stringify({ domainFit: 'core', workOverlap: 'same', requirements: 'met', preference: 'none', reason: 'Match', gaps: '',
+    company: '', violates: '', levelFit, levelQuote: 'Payments experience', missingLanguage: '', missingMustHaves: [] })), r, job('Requirements\nPayments experience'));
+  assert.equal(score(note).score - score(note, 'fit').score, 0);
+  assert.ok(score(note).score > score(rule('below')).score);
+  assert.match(score(note).gaps, /slightly below your experience/);
+  assert.match(buildPrompt(job('x'), note).system, /slightly below their experience/);
+  assert.doesNotMatch(buildPrompt(job('x'), rule('below')).system, /slightly below their experience/);
+  const why = (r: typeof note, d: string) => evaluate(job(d), r).why || '';
+  assert.match(why(note, 'Requirements\n5-7 years of product experience'), /5-7 years/);
+  assert.equal(why(note, 'Requirements\n5+ years of product experience'), '');
+  assert.equal(why(note, 'Requirements\n8-12 years of product experience'), '');
+  const pay = '\nCompensation is determined based on your experience.', grade = '\nThe final title and grade will be determined based on your experience.';
+  for (const r of [note, rule('accept')]) assert.match(why(r, 'Requirements\n5-7 years of product experience' + pay), /5-7 years/);
+  assert.match(why(note, 'Requirements\n5-7 years of product experience' + grade), /5-7 years/);
+  assert.equal(why(rule('below'), 'Requirements\n5-7 years of product experience' + grade), '');
+});

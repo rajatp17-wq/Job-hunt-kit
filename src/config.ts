@@ -101,7 +101,7 @@ export const DIRECTORY: Board[] = [
 
 export const LIMITS: Record<string, [number, number]> = { boardsPerDay: [0, 300], strongScore: [50, 100], okayScore: [30, 95], maxStrong: [1, 20], minBriefing: [0, 15], maxWorthALook: [0, 5], maxPerCompany: [0, 20], juniorYearsMax: [0, 30] };
 export const MODELS = ['grok-4.20-0309-non-reasoning', 'grok-4.6', 'grok-4.7'];
-const LEVEL_ACTIONS = ['below', 'above', 'far below', 'far above', 'exclude', 'accept'];
+const LEVEL_ACTIONS = ['note', 'below', 'above', 'far below', 'far above', 'exclude', 'accept'];
 /** "place=India|title=senior product manager|action=below". Kept here so config does not import the matcher. */
 function checkLevelRules(v: unknown): string[] {
   if (!Array.isArray(v) || v.length > 30) fail('levelRules must be a list');

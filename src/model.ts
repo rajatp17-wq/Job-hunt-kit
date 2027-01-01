@@ -1,7 +1,7 @@
 import { num, type Job, type Rules } from './config';
 import type { Req, Res } from './sources';
 import { excerpt, ground, titleSignal, type Findings } from './ground';
-import { checkLevel, languagePref, matchBar } from './level';
+import { checkLevel, languagePref, levelRule, matchBar } from './level';
 import { dropVisa, visaFor, type Visa } from './match';
 import { clean, clip, has, norm } from './text';
 
@@ -111,7 +111,8 @@ missingMustHaves: usually []. At most 2, each a few words naming the skill, take
 Targets: ${r.titles.join(', ')}. Levels: ${r.seniority.join(', ') || 'any'}. Locations: ${r.locations.join(', ') || 'any'}.
 Exclusions: ${r.excludeCompanies.concat(r.excludeKeywords).join(', ') || 'none'}.
 Preferences: ${r.guidance || 'none'}`.slice(0, 4000);
-  const system = rules + '\n' + who + (r.scoringNotes ? '\nExtra scoring guidance: ' + r.scoringNotes : '') + (VISA[visa] ? '\n' + VISA[visa].replace('AUTH', (r.workAuth || []).join(', ') || 'no country') : '');
+  const system = rules + '\n' + who + (r.scoringNotes ? '\nExtra scoring guidance: ' + r.scoringNotes : '') + (VISA[visa] ? '\n' + VISA[visa].replace('AUTH', (r.workAuth || []).join(', ') || 'no country') : '')
+    + (levelRule(j, r)?.action === 'note' ? '\nLevel: the candidate expects this role to be slightly below their experience and accepts that. Answer levelFit honestly, but do not let it lower any other answer.' : '');
   const head = JSON.stringify({ title: j.title, company: j.company, location: j.location, pay: j.payText || 'unknown', knownMiss: miss || '' });
   const all = j.description || '(no description. Judge only from the title and what you reliably know about the company. Never guess what an unfamiliar company does: leave company "" and answer domainFit adjacent or lower unless the title itself names the field. Answer workOverlap most or lower, and requirements met.)';
   let d = excerpt(all, 7000);
@@ -165,6 +166,7 @@ export function applyFindings(sc: Score, r: Rules, j: Job, miss?: string) {
   const lacks = grounded.lacks, floor = grounded.floor, support = grounded.support, why = grounded.why, said = grounded.gaps;
   const code = checkLevel(j, r);
   if (code.out) { out = code.out; lv = code.off < 0 ? 'too_junior' : 'too_senior'; }
+  else if (code.noted && lv === 'slightly_off') lv = 'fit';
   else if (code.off && lv === 'fit') lv = 'slightly_off';
   const lang = r.languagePreference === 'strong' ? languagePref(j, r) : null;
   if (!out && lang?.strength === 'strong') out = `Strong preference for ${lang.language} ("${clip(lang.quote, 90)}")`;

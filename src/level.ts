@@ -6,7 +6,7 @@ export interface LevelRule {
   place?: string[]; company?: string[]; title?: string[]; not?: string[];
   level?: number; years?: number; action?: string; raw?: string;
 }
-const ACTIONS = ['below', 'above', 'far below', 'far above', 'exclude', 'accept'];
+const ACTIONS = ['note', 'below', 'above', 'far below', 'far above', 'exclude', 'accept'];
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 const words = (s: string) => ' ' + norm(s.replace(/\bsr\.?(?=\s)/gi, 'senior')) + ' ';
 const hasPhrase = (hay: string, p: string) => words(hay).indexOf(words(p)) >= 0;
@@ -52,11 +52,11 @@ export function levelRule(j: Job, r: Rules): LevelRule | undefined {
 }
 
 const SENIOR = /\b(senior|sr|lead|staff|principal|head|director|chief|vp|group)\b/i;
-/** Posting says title, grade or pay will be set from the candidate's experience. */
+/** Posting says the title or grade will be set from the candidate's experience. Pay alone varies in most postings, so it does not count. */
 export const flexibleLevel = (text: string) =>
   /\b(open to|consider(?:s|ing)?|welcom(?:e|es|ing)) (?:candidates |applicants |people )?(?:with |at |across )?(?:a range of |varying |various |different )?(?:levels of experience|experience levels|seniority levels)\b/i.test(text)
   || /\b(?:re-?level(?:ed|led|ing)?|calibrated) (?:and re-?level(?:ed|led)? )?accordingly based on\b/i.test(text)
-  || /\b(?:title|grade|level|compensation).{0,40}\b(?:calibrated|determined|based on).{0,40}\b(?:experience|qualifications|expertise)\b/i.test(text);
+  || /\b(?:title|grade|(?<!\b(?:salary|pay|compensation) )level)\b.{0,40}\b(?:calibrated|determined|based on).{0,40}\b(?:experience|qualifications|expertise)\b/i.test(text);
 
 const seniorPay = (j: Job, r: Rules) => {
   const want = r.minPay && yearlyUsd(r.minPay.amount, r.minPay.currency, r.minPay.period);
@@ -86,7 +86,9 @@ export function yearsAsked(title: string, text: string): Years[] {
   return all.filter((y) => (y.hi || y.lo) * 2 > top);
 }
 
-export interface LevelCheck { out: string; off: number; note: string; rule?: string }
+export const LEVEL_NOTE = 'Likely slightly below your experience';
+/** `noted` means the user accepts a slightly lower level here, so it is mentioned but costs nothing. */
+export interface LevelCheck { out: string; off: number; note: string; rule?: string; noted?: boolean }
 
 /** Code checks for years and configured title levels. `off` below 0 means the role looks junior. */
 export function checkLevel(j: Job, r: Rules): LevelCheck {
@@ -99,10 +101,13 @@ export function checkLevel(j: Job, r: Rules): LevelCheck {
   const closed = max > 0 ? years.find((y) => !y.open && y.hi <= max) : undefined;
   const open = max > 0 && r.openYearsNeedSenior ? years.find((y) => y.open && y.lo < max) : undefined;
   const flex = r.flexibleLeveling && flexibleLevel(text);
-  if ((closed || (open && !senior)) && !flex) {
+  const noted = rule?.action === 'note';
+  // A range that tops out below the limit is a clear no where the user already expects a lower level.
+  if ((closed || (open && !senior)) && (!flex || (noted && closed))) {
     const y = closed || open!;
     return { out: `Asks for ${y.text}, at or below the ${max}-year limit`, off: -2, note: '', rule: rule?.years !== undefined ? rule.raw : undefined };
   }
+  if (noted) return { out: '', off: 0, note: LEVEL_NOTE, noted };
   if (rule?.action === 'accept') return { out: '', off: 0, note: flex && (closed || open) ? 'Level is flexible' : '' };
   if (rule?.action === 'exclude') return { out: 'Excluded by a level rule', off: -2, note: '', rule: rule.raw };
 
