@@ -36,7 +36,7 @@ The page links to the right place for each company. Put in about $10 and leave a
 
 Never put a key in the sheet or in a chat. A key typed into the sheet is removed and not used.
 
-**Primary and secondary.** You can save up to four keys and choose the order with **Make primary**. When the primary fails, the secondary takes over in the same run, for everything: scoring jobs and searching the web for postings. Each key is tested on both when you add it, and the page shows what it can do. **Other AI** keys can only score, so another key does the searching. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the primary takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the secondary, so the page can show how often the two agree.
+**Primary and secondary.** You can save up to four keys and choose the order with **Make primary**. When the primary fails, the secondary takes over in the same run, for everything: scoring jobs and searching the web for postings. It also steps in for a single job that the primary cannot find or score, before that job goes to **Manual review**. Each key is tested on both when you add it, and the page shows what it can do. **Other AI** keys can only score, so another key does the searching. The email says so, and the **Jobs** tab names the AI and model that reviewed each job. Failed keys are checked again every day, so the primary takes over by itself once it works. One spending limit covers all of them. The first 10 jobs are also scored by the secondary, so the page can show how often the two agree.
 
 ## Where things are
 | Place | What it is for |

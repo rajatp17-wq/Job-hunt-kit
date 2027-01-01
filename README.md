@@ -41,7 +41,7 @@ The Google Sheet is the source of truth for rules. `pull-prefs`, `diff-prefs` an
 ## AI keys
 `PROVIDERS` in `src/model.ts` holds Grok, Claude, OpenAI, Gemini and DeepSeek, plus `other` for any address in the OpenAI chat format. Add another by implementing `Provider`. All get the same prompt and the same answer format, and code turns the answer into the score.
 - Saving a key scores one made-up job with it. A rejected key is not saved. One without credit is, because it needs no replacing.
-- Keys are tried in order. A failed key is marked, the next one takes over in the same run, and jobs that were parked come back. Failed keys and idle backups are checked once a day.
+- Keys are tried in order. A failed key is marked, the next one takes over in the same run, and jobs that were parked come back. A single job that one AI cannot score after three tries goes to the next one, and the order stays. Failed keys and idle backups are checked once a day.
 - Grok reports its charge. The others report tokens, so their cost is worked out from the list prices in the code. Update those when prices change. Every call reserves its highest possible cost before it is made, and one set of limits covers all keys.
 - While the primary works, each other key from another company also scores 10 jobs that the primary just scored. The page shows how often the verdicts matched. This never changes a result.
 - Each job keeps the AI, the model and the time (`reviewed by`, `model` and `reviewed at` in the Jobs tab).
@@ -82,7 +82,7 @@ Most LinkedIn alert jobs carry only a title, company and place. The kit looks fo
 1. Public Greenhouse, Lever and Ashby boards, for up to 25 companies a run. This is free.
 2. A web search with the first key that can do it (`src/find.ts`, one fixed cheap model per company, or DeepSeek's plain search API). It returns links only. Only the title, company and place are sent. The kit opens each link itself and uses the page only when company, title and place all match and the job still looks open. The job then links to that page.
 
-Searches stop at 20 a day, or at half of the daily or monthly spending cap, so scoring always has budget. Each one costs $0.005 per tool call plus tokens; the kit reserves $0.15 and records the actual cost. Each job is searched at most twice, on different days.
+If the first AI finds no matching page, the next key that can search tries on the same day, and only then does the job go to manual review. Searches stop at 40 a day, or at half of the daily or monthly spending cap, so scoring always has budget. The kit reserves a ceiling for each search and records the actual cost. Each job is searched on at most two days, plus once by any AI added later.
 
 ### Manual review
 A job that passes the code rules but has no posting is never scored or dropped on its title. It gets the state `review` and goes to the **Manual review** tab and the daily email. The one exception is a title that states a dealbreaker itself, such as "5-7 years" (with `juniorYearsMax`) or "Mandarin required". Code rejects those and quotes the words.

@@ -52,7 +52,7 @@ export interface Rec {
   doneAt?: number;   // when it was scored or sent to manual review
   pasted?: boolean;  // the user supplied the description, so it is kept
   points?: string;   // how the score was built
-  finds?: number; findDay?: string; // web searches for its posting
+  finds?: number; findDay?: string; asked?: string[]; // days its posting was searched for, and the AIs that searched since the last of them
   near?: string;     // what that search left us with when nothing matched
   fetches?: number;  // failed attempts to open its page
   pre?: number;      // rules version that filtered it out before scoring
@@ -104,7 +104,7 @@ const MIN = 60e3, DAY = 864e5;
 const MAX_APPS = 25;
 const BATCH = 8, SLICE = 4 * MIN, MAX_QUEUE = 400, MAX_LOOKUPS = 25, PREVIEW_LOOKUPS = 3;
 /** Web searches for postings: a daily count, and at most half of each spending cap so scoring always has budget. */
-const MAX_FINDS = 20, PREVIEW_FINDS = 3, FIND_BATCH = 4;
+const MAX_FINDS = 40, PREVIEW_FINDS = 3, FIND_BATCH = 4;
 const withDefaults = (l: RulesLog): RulesLog => ({ ...l, rules: { ...DEFAULT_RULES, ...l.rules } });
 const count = (run: Run, why = 'other') => { const f = (run.filtered = run.filtered || {}); f[why] = (f[why] || 0) + 1; };
 const drop = (run: Run, r: Rec) => { const d = (run.drops = run.drops || []); if (d.indexOf(r.ref) < 0) d.push(r.ref); };
@@ -1012,22 +1012,26 @@ export class Kit {
   /** Searches the web for postings that company boards did not have. A page counts only when company, title and place match. */
   private find(run: Run, rules: Rules, jobs: Rec[], save: () => void, timeLeft: () => boolean): boolean {
     const caps = this.caps(), now = this.env.now(), dec = this.decisions();
-    let k = this.finders(run)[0];
-    if (!k) return true;
-    // Jobs never searched go first, oldest first. Jobs still waiting for a manual answer get one more try on a later day.
-    const leads = jobs.filter((r) => !r.job.verified && !r.job.description && r.findDay !== run.day && r.parked !== run.day && (r.state === 'queued' || (r.state === 'review' && !run.preview && !dec[r.ref] && (r.finds || 0) < 2)))
-      .sort((a, b) => (a.finds || 0) - (b.finds || 0) || Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
-    while (leads.length) {
+    const today = (r: Rec) => r.findDay === run.day, asked = (r: Rec) => (today(r) || (r.state === 'review' && (r.finds || 0) > 1) ? r.asked || [] : []);
+    // A job that one AI could not find goes to the next one on the same day. A job waiting for a manual answer is searched again on a
+    // second day, and once more by every AI added later.
+    const key = (r: Rec) => this.finders(run).find((x) => asked(r).indexOf(x.p) < 0);
+    const mark = (r: Rec, p: string) => { if (!today(r)) { r.asked = asked(r); r.finds = (r.finds || 0) + 1; r.findDay = run.day; run.stats.searched = (run.stats.searched || 0) + 1; } r.asked = (r.asked || []).concat(p); };
+    const open = (r: Rec) => !r.job.verified && !r.job.description && r.parked !== run.day && (r.state === 'queued' || (r.state === 'review' && !run.preview && !dec[r.ref] && age(r, now) < 30 * DAY)) && (!run.preview || today(r) || (run.stats.searched || 0) < PREVIEW_FINDS);
+    for (;;) {
+      // Jobs never searched go first, oldest first.
+      const leads = jobs.filter((r) => open(r) && key(r)).sort((a, b) => Number(today(a)) - Number(today(b)) || (a.finds || 0) - (b.finds || 0) || Number(b.seen < run.started) - Number(a.seen < run.started) || b.rank - a.rank);
+      if (!leads.length) return true;
       if (!timeLeft()) return false;
+      const k = key(leads[0])!;
       const l = this.ledger(), batch: Rec[] = [], f = this.ai(k).find!, p = this.ai(k), FIND_COST = f.ceiling;
       if (l.tripped) return true;
-      const max = run.preview ? PREVIEW_FINDS - (run.stats.searched || 0) : MAX_FINDS - (l.finds || 0);
-      for (const r of leads.slice(0, Math.min(run.probe ? 1 : FIND_BATCH, max))) {
+      const max = Math.min(run.probe ? 1 : run.preview ? PREVIEW_FINDS : FIND_BATCH, MAX_FINDS - (l.finds || 0));
+      for (const r of leads.filter((x) => key(x)!.id === k.id).slice(0, Math.max(0, max))) {
         if ((l.findUsd || 0) + FIND_COST > caps.usdPerDay / 2 || (l.monthFindUsd || 0) + FIND_COST > caps.usdPerMonth / 2 || reserve(l, caps, FIND_COST, run.calls, false)) break;
         run.calls++; l.finds = (l.finds || 0) + 1; l.findUsd = (l.findUsd || 0) + FIND_COST; l.monthFindUsd = (l.monthFindUsd || 0) + FIND_COST; batch.push(r);
       }
       if (!batch.length) return true;
-      leads.splice(0, batch.length);
       this.env.set('ledger', l); // persisted before any call
       const got: { r: Rec; url: string }[] = []; let ok = 0, trip = '';
       const results = this.env.http(batch.map((r) => f.request(k.key, r.job))), failed: Rec[] = [];
@@ -1038,9 +1042,9 @@ export class Kit {
         if (kind === 'auth' || kind === 'credit') trip = kind;
         if (kind) failed.push(r);
         if (res.status === 200) {
-          ok++; r.finds = (r.finds || 0) + 1; r.findDay = run.day; run.stats.searched = (run.stats.searched || 0) + 1;
+          ok++; mark(r, k.p);
           try { const u = f.links(res.body, r.job); if (isFinite(u.cost)) actual = u.cost; urls = u.urls; } catch { /* no usable links */ }
-          r.near = nearMiss(urls);
+          if (urls.length || !/^ Possible/.test(r.near || '')) r.near = nearMiss(urls);
         } else if (res.status >= 400 && res.status < 500) { actual = 0; l.finds = Math.max(0, l.finds! - 1); }
         r.dirty = true;
         settle(l, FIND_COST, actual); l.findUsd = Math.max(0, l.findUsd! + actual - FIND_COST); l.monthFindUsd = Math.max(0, l.monthFindUsd! + actual - FIND_COST);
@@ -1048,7 +1052,6 @@ export class Kit {
         for (const url of urls) got.push({ r, url });
       });
       if (ok) run.probe = false;
-      const used = k;
       if (trip) {
         const main = this.current()?.id === k.id;
         this.mark(k.id, { bad: trip, badAt: now });
@@ -1056,10 +1059,8 @@ export class Kit {
         if (this.keys().some((x) => !x.bad)) { if (main) this.switchKey(run, { ...l, tripped: trip }, { ...k, bad: trip }, jobs); } else record(l, false, trip);
       } else if (failed.length && !ok) run.noFind = (run.noFind || []).concat(k.id); // this key scores, but its search does not work now
       const next = this.finders(run)[0];
-      if (failed.length && next && next.id !== used.id) {
-        if (!trip) run.switched = [run.switched, `The web search of ${LABEL(used.p)} did not answer, so ${LABEL(next.p)} searched.`].filter(Boolean).join(' ');
-        leads.unshift(...failed); k = next;
-      } else if (!trip) for (const r of failed) { r.finds = (r.finds || 0) + 1; r.findDay = run.day; r.near = ' The web search failed.'; run.stats.searched = (run.stats.searched || 0) + 1; }
+      if (!trip && !ok && next) run.switched = [run.switched, `The web search of ${LABEL(k.p)} did not answer, so ${LABEL(next.p)} searched.`].filter(Boolean).join(' ');
+      if (!trip) for (const r of failed) { mark(r, k.p); r.near = r.near || ' The web search failed.'; }
       this.env.set('ledger', l);
       if (got.length) this.env.http(got.map((g) => ({ url: g.url }))).forEach((res, i) => {
         const { r, url } = got[i];
@@ -1076,9 +1077,7 @@ export class Kit {
         if (!v.ok) { count(run, v.why); drop(run, r); }
       });
       save();
-      if (!next) return true;
     }
-    return true;
   }
   /** Keys that can search the web for a posting, in the user's order. */
   private finders(run?: Run) { return this.keys().filter((x) => (!x.bad || x.bad === 'unchecked') && x.web !== 'no' && this.ai(x).find && (run?.noFind || []).indexOf(x.id) < 0); }
@@ -1113,7 +1112,7 @@ export class Kit {
     for (const r of jobs) {
       if (r.state !== 'queued' || r.job.description || r.job.detailUrl) continue;
       if (blind && !r.job.verified && !r.finds) { this.review(r, ' Searching the web for it needs a working key from Grok, Claude, OpenAI, Gemini or DeepSeek.'); continue; }
-      if (r.job.verified ? age(r, now) > 3 * DAY : r.finds) this.review(r, r.job.verified ? ' Its page could not be read.' : r.near || '');
+      if (r.job.verified ? age(r, now) > 3 * DAY : r.finds) this.review(r, r.job.verified ? ' Its page could not be read.' : (r.near || '') + ((r.asked || []).length > 1 ? ` Searched with ${r.asked!.map(LABEL).join(' and ')}.` : ''));
       else if (!r.job.verified && (run.preview || age(r, now) > 2 * DAY)) this.review(r, ' The kit could not search the web for it yet, and will when it can.');
     }
   }
@@ -1254,23 +1253,17 @@ export class Kit {
           try {
             const u = p.parse(res.body);
             if (isFinite(u.cost)) actual = u.cost;
-            const sc = parseScore(u.text);
-            const full = !!r.job.description;
-            const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, past.length > 0);
-            Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(),
-              about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${p.model}`, by: k.p, model: p.model, backup: k.id !== main || undefined });
-            if (!r.tier) drop(run, r);
-            if (!r.pasted) r.job.description = undefined;
-            run.stats.scored++; okCount++;
+            this.apply(run, r, k, parseScore(u.text), rules, past.length > 0); okCount++;
           } catch { r.tries = (r.tries || 0) + 1; retry = true; }
         } else {
           const kind = p.classify(res);
           if (res.status >= 400 && res.status < 500) actual = 0;
           if (kind === 'retry') { r.tries = (r.tries || 0) + 1; retry = true; } else trip = kind;
         }
-        if (r.state === 'queued' && (r.tries || 0) > 2) { r.tries = 0; r.parked = run.day; } // 1 try + 2 retries
         settle(l, c.cost, actual); run.stats.usd += actual;
       });
+      // After 1 try and 2 retries, the next AI scores the job. It waits a day only when none of them can.
+      for (const c of calls) if (c.r.state === 'queued' && (c.r.tries || 0) > 2 && !this.rescue(run, c, k, l, rules, past)) { c.r.tries = 0; c.r.parked = run.day; }
       if (okCount) { run.probe = false; if (k.bad || this.env.now() - (k.ok || 0) > 60 * MIN) { k = { ...k, ok: this.env.now(), bad: undefined }; this.mark(k.id, { ok: k.ok, bad: undefined, badAt: undefined }); } }
       record(l, okCount > 0, trip); // one strike per parallel batch
       this.env.set('ledger', l); save();
@@ -1280,6 +1273,33 @@ export class Kit {
       if (retry && !okCount) this.env.sleep(2000 * l.fails);
     }
     if (run.cap || run.modelError || !queue().length || run.stats.scored >= limit) run.phase = 'done';
+  }
+
+  private apply(run: Run, r: Rec, k: KeyRec, sc: ReturnType<typeof parseScore>, rules: Rules, learned: boolean) {
+    const full = !!r.job.description, { model } = this.ai(k);
+    const { out, points, score, gaps, reason, factors, chance } = applyFindings(sc, rules, r.job, r.miss, learned);
+    Object.assign(r, { state: 'scored', score, reason, gaps, factors, chance, points, doneAt: this.env.now(), dirty: true,
+      about: full ? blurb(sc.about, r.job.company) : '', tier: out ? null : tierOf(score, r.miss, rules), tries: 0, ver: `${PROMPT_VERSION}/r${run.v}/${model}`, by: k.p, model, backup: k.id !== this.keys()[0]?.id || undefined });
+    if (!r.tier) drop(run, r);
+    if (!r.pasted) r.job.description = undefined;
+    run.stats.scored++;
+  }
+  /** Lets the other working keys score one job that `used` could not. The ledger is the caller's, saved before each call. */
+  private rescue(run: Run, c: Call, used: KeyRec, l: Ledger, rules: Rules, past: object[]): boolean {
+    for (const k of this.keys()) {
+      if (k.bad || k.id === used.id) continue;
+      const p = this.ai(k), cost = maxCost(p, c.q), was = l.tripped;
+      l.tripped = ''; const cap = reserve(l, this.caps(), cost, run.calls, false); l.tripped = was;
+      if (cap) return false;
+      run.calls++; this.env.set('ledger', l);
+      const res = this.env.http([p.request(k.key, c.q.system, c.q.user)])[0] || { status: 0, body: '' };
+      let actual = res.status >= 400 && res.status < 500 ? 0 : cost;
+      if (res.status === 200) try { const u = p.parse(res.body); if (isFinite(u.cost)) actual = u.cost; this.apply(run, c.r, k, parseScore(u.text), rules, past.length > 0); } catch { /* the next key tries */ }
+      else { const bad = p.classify(res); if (bad !== 'retry') this.mark(k.id, { bad, badAt: this.env.now() }); }
+      settle(l, cost, actual); run.stats.usd += actual;
+      if (c.r.state === 'scored') return true;
+    }
+    return false;
   }
 
   /** Once per backup: it scores up to 10 jobs the main AI just scored, so the user can see how often the two agree. Never changes a result. */

@@ -1307,6 +1307,30 @@ test('adding a key: both jobs are tested, the order can change, and the old prob
   w.g.rows.splice(1); w.t += 864e5; urls.length = 0; w.kit.tick(); assert.ok(urls.filter((u) => /tools\/search/.test(u)).length <= 1);
 });
 
+test('another AI tries before a job waits or goes to manual review', () => {
+  const two = (w: ReturnType<typeof world>) => w.env.set('keys', [{ id: 'k1', p: 'grok', key: XK, at: 1, ok: w.t }, { id: 'k2', p: 'claude', key: CK, at: 1, ok: w.t, cmp: [9, 10] }]);
+  const page = posting({ hiringOrganization: { name: 'Contoso Travel' }, title: 'Product Lead', jobLocation: { address: { addressLocality: 'Porto', addressCountry: 'PT' } } });
+  const found = JSON.stringify({ urls: ['https://careers.contoso.example/1'] }), none = JSON.stringify({ urls: [] });
+  const grokSays = (text: string): Res => ({ status: 200, body: JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text }] }], usage: { cost_in_usd_ticks: 4e8 } }) });
+  const claudeSays = (text: string): Res => ({ status: 200, body: JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1000, output_tokens: 100, server_tool_use: { web_search_requests: 1 } } }) });
+  const start = (claudeFinds: string, solo = false) => {
+    const asked: string[] = [], w = world({ model: (r) => { const c = isClaude(r); if (!JSON.parse(r.body!).tools) return c ? asClaude() : reply(); asked.push(c ? 'claude' : 'grok'); return c ? claudeSays(claudeFinds) : grokSays(none); }, feed: (r) => (/careers\.contoso/.test(r.url) ? { status: 200, body: page } : undefined) });
+    two(w); if (solo) w.env.set('keys', w.kit.keys().slice(0, 1)); w.g.rows.splice(1); w.kit.tick();
+    return { w, asked, job: () => w.jobs().find((j) => j.job.company === 'Contoso Travel')! };
+  };
+  const hit = start(found); assert.deepEqual(hit.asked, ['grok', 'claude']); assert.equal(hit.job().state, 'scored'); assert.equal(hit.job().finds, 1); assert.equal(hit.w.sent.filter((m) => /Searched the web for 1 posting.* found 1/.test(m.text)).length, 1);
+  const miss = start(none); assert.equal(miss.job().state, 'review'); assert.match(miss.job().reason!, /no matching posting\. Searched with Grok and Claude\./);
+  for (let i = 0; i < 4; i++) { miss.w.t += 864e5; miss.w.kit.tick(); } assert.equal(miss.asked.length, 4); // two days, both keys
+  // With one key the job waits for an answer. A key added later gets its own try.
+  const solo = start(found, true); assert.equal(solo.job().state, 'review');
+  for (let i = 0; i < 3; i++) { solo.w.t += 864e5; solo.w.kit.tick(); } assert.deepEqual(solo.asked, ['grok', 'grok']);
+  two(solo.w); solo.w.t += 864e5; solo.w.kit.tick(); assert.deepEqual(solo.asked, ['grok', 'grok', 'claude']); assert.equal(solo.job().state, 'scored');
+  // One job that the primary cannot answer for is scored by the secondary. The primary keeps the others.
+  const w = world({ model: (r) => (isClaude(r) ? asClaude() : /Globex/.test(r.body!) ? { status: 200, body: JSON.stringify({ output: [] }) } : reply()) }); two(w); w.kit.tick();
+  const by = (n: string) => w.jobs().filter((j) => j.state === 'scored' && (j.job.company === 'Globex') === (n === 'Globex')).map((j) => j.by);
+  assert.ok(by('Globex').length && by('Globex').every((b) => b === 'claude')); assert.ok(by('').length && by('').every((b) => b === 'grok')); assert.ok(!w.jobs().some((j) => j.parked)); assert.equal(w.kit.keyViews()[0].problem, '');
+});
+
 test('another AI: DeepSeek and any address in the OpenAI chat format', () => {
   for (const bad of ['http://api.x.com/v1', 'https://localhost/v1', 'https://10.0.0.1/v1', 'https://a@b.com/v1', 'https://api.x.com/v1?k=1']) assert.throws(() => parseCustom({ url: bad, model: 'm' }), /address/);
   assert.throws(() => parseCustom({ url: 'https://api.x.com/v1', model: 'm', inPrice: '1' }), /both prices/);
