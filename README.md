@@ -13,7 +13,7 @@ Or follow [INSTALL.md](INSTALL.md).
 - `src/` shared TypeScript core, Apps Script adapter (`gas.ts`, `page.ts`) and CLI
 - `dist/` prebuilt Apps Script bundle and CLI
 - `template/Job kit.xlsx` a copy of the master sheet's tabs, built from `src/template.ts`
-- `AI-SETUP.md` instructions for an AI chat that sets the kit up, built from `src/guide.ts`. The same text is the sheet's **Guide for AI** tab
+- `AI-SETUP.md` instructions for an AI chat that sets the kit up, built from `src/guide.ts`. The Job kit page can copy the same text
 - `skills/`, `AGENTS.md` instructions for a connected agent
 
 Develop: `npm install && npm test && npm run typecheck`. Live checks: `npm run smoke` and `npm run eval`. `test/google.ts` is a small in-memory stand-in for Google Sheets and Apps Script.

@@ -1,4 +1,4 @@
-// Job kit 0.3.0, build 102f709
+// Job kit 0.3.0, build a0a1265
 "use strict";
 var Kit = (() => {
   var __defProp = Object.defineProperty;
@@ -1622,7 +1622,7 @@ ${bare(body2.slice(0, 3e3)).replace(/<?https?:\/\/\S+>?/g, "").replace(/\*+/g, "
     ...defaults(INFO_ROWS),
     _rescore: "FALSE",
     _status: FIRST,
-    _next: "Ask an AI chat to set this up with the Guide for AI tab, or fill in this tab yourself. Then choose Job kit > Open Job kit in the menu above, approve access and paste your AI key"
+    _next: "Fill in this tab, or let an AI chat do it with you. For both, choose Job kit > Open Job kit in the menu above and approve access. The page has the message for the chat and the place for your AI key"
   });
   function syncTab(tab, st, cur, apply, setCur = { settings: DEFAULT_SETTINGS }, applySettings, sw = {}) {
     var _a, _b, _c, _d, _e;
@@ -6198,8 +6198,9 @@ else if(running()&&ready){t='Testing every part';p='Daily runs start by themselv
 else{t=ready?'Almost there':'Let us set this up';p=ready||/typed into this sheet/.test(S.nextStep)?S.nextStep:S.rulesVersion?'Add your AI key below. Then every part is tested, and daily runs start by themselves.':'Two steps: say what you are looking for, then add your AI key.'}
 return el('div',{className:'hero'},[el('h2',{text:t}),el('p',{text:p}),S.waiting?el('p',{},[S.waiting+' job'+(S.waiting===1?' needs':'s need')+' your answer. ',link('Open Manual review',S.reviewUrl)]):null,bad?el('p',{className:'bad',text:bad}):null])}
 function fold(id,name,kids){var d=el('details',{open:!!open[id]},[el('summary',{text:name}),el('div',{},kids)]);d.addEventListener('toggle',function(){open[id]=d.open});d.addEventListener('input',function(){typed=true});return d}
+function copy(t,done){var a=el('textarea',{value:t});document.body.appendChild(a);a.select();var ok=document.execCommand('copy');a.remove();say(ok?done:'Could not copy. Select the text instead.',!ok)}
 function chat(){var t=el('textarea',{'aria-label':'Settings from an AI chat',placeholder:'Job titles: …'});
-return [el('div',{className:'box',style:'margin-top:0',text:S.prompt}),btn('Copy message',function(){var a=el('textarea',{value:S.prompt});document.body.appendChild(a);a.select();var ok=document.execCommand('copy');a.remove();say(ok?'Copied. Paste it into your AI chat.':'Could not copy. Select the text instead.',!ok)}),el('p',{className:'n',style:'margin:14px 0 0',text:'If the chat cannot edit your sheet, it gives you a block of text. Paste all of it here.'}),t,el('div',{className:'acts'},[btn('Save these answers',function(){typed=false;act('paste',{text:t.value})},'p')])]}
+return [el('div',{className:'box',style:'margin-top:0',text:S.prompt}),el('div',{className:'acts',style:'margin-top:0'},[btn('Copy message',function(){copy(S.prompt,'Copied. Paste it into your AI chat.')},'p'),btn('Copy the full guide',function(){copy(S.prompt+'\\n\\n'+S.guide,'The message and the whole guide are copied. Paste them into your AI chat.')})]),el('p',{className:'n',text:'Use the full guide if the chat cannot open links.'}),el('p',{className:'n',style:'margin:14px 0 0',text:'If the chat cannot edit your sheet, it gives you a block of text. Paste all of it here.'}),t,el('div',{className:'acts'},[btn('Save these answers',function(){typed=false;act('paste',{text:t.value})},'p')])]}
 function more(){var N={jobsPerDay:'Jobs a day',callsPerRun:'AI calls a run',callsPerDay:'AI calls a day',usdPerDay:'US dollars a day',usdPerMonth:'US dollars a month'},caps=el('div',{className:'two'},Object.keys(S.caps).map(function(k){return el('label',{},[N[k]||k,el('input',{type:'number',step:'any',value:S.caps[k],'data-c':k})])})),am=el('input',{type:'checkbox',checked:S.autoModels}),tr=el('input',{type:'checkbox',checked:S.includeTrash}),ws=el('input',{value:S.workspaceUrl});am.addEventListener('change',function(){act('setAutoModels',{on:am.checked})});
 return [caps,el('div',{className:'acts',style:'margin-top:0'},[btn('Save limits',function(){var o={};[].forEach.call(caps.querySelectorAll('input'),function(i){o[i.getAttribute('data-c')]=+i.value});typed=false;act('saveCaps',o)}),btn('Score recent jobs again',function(){act('rescore')})]),el('label',{className:'c'},[am,'Keep the models the kit picks up to date']),el('label',{className:'c'},[tr,'Also read job alerts in Trash']),el('label',{},['Agent workspace link',ws]),el('div',{className:'acts',style:'margin-top:0'},[btn('Save',function(){typed=false;act('saveSettings',{includeTrash:tr.checked,workspaceUrl:ws.value.trim()})}),btn('Create agent sync token',function(){api('newToken',{},function(t){say('Shown once. Store it as the JOBKIT_TOKEN secret: '+t,true)})})]),el('p',{className:'n',text:'The link and the token are only for the optional agent connection. A new token stops the old one from working.'})]}
 function draw(){if(!S||typed)return;if(!S.keys.length&&S.rulesVersion&&!form)form={};
@@ -6219,9 +6220,9 @@ setInterval(function(){if(S&&!document.hidden&&!busy)load()},20000);load();
   var MASTER = "";
   var RAW = "https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/AI-SETUP.md";
   var chatPrompt = (url) => `Help me set up Job kit. Open this Google Sheet: ${url}
-Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet, follow ${RAW} instead and give me the block to paste.`;
+Read the setup guide at ${RAW} and follow it step by step. If you cannot open the guide, ask me to paste it. If you cannot edit the sheet, give me the block to paste.`;
   var GUIDE = [
-    "Guide for AI (version 2)",
+    "Guide for AI (version 3)",
     "You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user's own account. Do everything you can yourself and ask the user only for what you cannot find or do.",
     "",
     "RULES",
@@ -6404,13 +6405,9 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     stateSheet();
     return tabOn(book.getSheetByName("Settings") || newSettings(book));
   };
-  function guideTab(ss, at) {
-    let sh = ss.getSheetByName("Guide for AI");
-    if (sh && sh.getLastRow() === GUIDE.length && sh.getRange(1, 1).getValues()[0][0] === GUIDE[0]) return;
-    if (sh) sh.clear();
-    else sh = ss.insertSheet("Guide for AI", at);
-    sh.setColumnWidth(1, 900);
-    sh.getRange(1, 1, GUIDE.length, 1).setNumberFormat("@").setWrap(true).setValues(GUIDE.map((x) => [x]));
+  function dropGuideTab(ss) {
+    const sh = ss.getSheetByName("Guide for AI");
+    if (sh && /^Guide for AI \(version \d+\)$/.test(String(sh.getRange(1, 1).getValues()[0][0]))) ss.deleteSheet(sh);
   }
   function runLog(rows) {
     stateSheet();
@@ -6770,7 +6767,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
   var clearTriggers = () => ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   var timer = () => {
     clearTriggers();
-    env.set("timerFor", "102f709");
+    env.set("timerFor", "a0a1265");
     ScriptApp.newTrigger("tick").timeBased().everyMinutes(env.get("liveAt") ? 15 : 5).create();
   };
   function setup() {
@@ -6806,7 +6803,6 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
     appsTab(ss);
     reviewSheet(ss);
     learnSheet(ss);
-    guideTab(ss, ss.getSheets().length);
     if (spare) ss.deleteSheet(spare);
   }
   function openKit() {
@@ -6845,12 +6841,12 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
       var _a;
       const fresh = !env.get("settings");
       if (fresh) setup();
-      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "102f709") timer();
+      if (!ScriptApp.getProjectTriggers().length || env.get("timerFor") !== "a0a1265") timer();
       kit.migrateModels();
       kit.syncSettings();
       kit.recheck();
       kit.checkIn();
-      guideTab(book, book.getSheets().length);
+      dropGuideTab(book);
       const s = kit.settings();
       return {
         ...kit.sync({ action: "status" }),
@@ -6868,7 +6864,7 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         check: kit.checkView(),
         alertAt: env.get("lastAlert"),
         alertLook: env.get("alertLook"),
-        build: "102f709",
+        build: "a0a1265",
         now: Date.now(),
         tracker: { name: !s.tracker ? "" : isBuiltin(s.tracker) ? "Applications tab" : "Your own tracker", url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : "", line: kit.trackerLine(), on: s.shadow === false, bad: !!((_a = env.get("trackerState")) == null ? void 0 : _a.bad) },
         waiting: kit.reviewCount(),
@@ -6878,7 +6874,8 @@ Read its "Guide for AI" tab and follow it. If you cannot open or edit the sheet,
         testUrl: book.getSheetByName("Scoring test") ? tabUrl("Scoring test") : "",
         reviewUrl: tabUrl("Manual review"),
         jobsUrl: tabUrl("Jobs"),
-        prompt: chatPrompt(fileUrl())
+        prompt: chatPrompt(fileUrl()),
+        guide: GUIDE.join("\n")
       };
     },
     paste: (a) => kit.paste(a.text),

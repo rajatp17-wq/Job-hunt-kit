@@ -1,7 +1,7 @@
 import { LEARN_HEAD, NOTHING_YET, REASONS } from './learn';
 import { blankTab } from './sheetcfg';
 import { COLUMNS, STATUSES } from './tracker';
-import { guideMarkdown, GUIDE } from './guide';
+import { guideMarkdown } from './guide';
 
 export { guideMarkdown };
 export const REVIEW_HEAD = ['Ref', 'Job', 'Company', 'Location', 'Link', 'Why it needs you', 'Your answer', 'Your reason (optional)', 'Or paste the job description (double-click the cell first)', 'Result'];
@@ -15,6 +15,5 @@ export const tabs = () => {
     { name: 'Applications', rows: [apps], widths: apps.map(() => 140), freeze: 1, bold: top, lists: [[`${status}2:${status}1000`, STATUSES]] },
     { name: 'Manual review', rows: [REVIEW_HEAD], widths: WIDTHS.review, freeze: 1, bold: top, lists: [['G2:G1000', ANSWERS], ['H2:H1000', REASONS]] },
     { name: 'Learning', rows: [[NOTHING_YET], LEARN_HEAD], widths: WIDTHS.learn, freeze: 2, bold: (i: number) => i < 2, lists: [['D3:D1000', CHOICES.map((c) => c.replace(',', ''))]] },
-    { name: 'Guide for AI', rows: GUIDE.map((l) => [l]), widths: [900], freeze: 0, bold: top },
   ];
 };

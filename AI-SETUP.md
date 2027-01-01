@@ -1,6 +1,6 @@
 # Set up Job kit with an AI chat
 
-Generated from `src/guide.ts`. In a kit spreadsheet, the same text is in the **Guide for AI** tab.
+Generated from `src/guide.ts`. The **Job kit** page can copy the same text for a chat that cannot open links.
 
 You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user's own account. Do everything you can yourself and ask the user only for what you cannot find or do.
 

@@ -268,7 +268,8 @@ test('a copied spreadsheet: tabs without permission, the key check, then it star
   const { ctx, book } = g, cell = (k: string) => g.cellOf(book, k);
   ctx.onOpen();
   assert.deepEqual(g.menus, ['openKit']); assert.equal(Object.keys(g.store).length, 0);
-  assert.deepEqual(book.getSheets().map((s: any) => s.getName()), ['Settings', 'Applications', 'Manual review', 'Learning', 'Guide for AI']);
+  assert.deepEqual(book.getSheets().map((s: any) => s.getName()), ['Settings', 'Applications', 'Manual review', 'Learning']);
+  const mine = book.insertSheet('Guide for AI'); mine.getRange(1, 1).setValue('My own notes'); ctx.api('state'); assert.ok(book.getSheetByName('Guide for AI')); mine.getRange(1, 1).setValue('Guide for AI (version 2)'); assert.match(ctx.api('state').guide, /STEP 6/); assert.equal(book.getSheetByName('Guide for AI'), null);
   // An AI chat fills in the sheet before the user has approved anything.
   cell('titles').v = 'product manager, product lead'; cell('locations').v = 'Europe'; cell('minPay').v = '90000 EUR per year'; cell('hour').v = '7:00'; cell('timeZone').v = 'Europe/Lisbon';
   ctx.onOpen(); assert.equal(cell('titles').v, 'product manager, product lead');

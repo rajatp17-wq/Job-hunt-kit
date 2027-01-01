@@ -199,7 +199,7 @@ const defaults = (rows: [string, string, string, string][]) => rows.reduce((o: R
 const FIRST = 'Waiting for your answers. Fill in Job titles to start';
 /** A new sheet's tab, which can be filled in before the kit has any permission. */
 export const blankTab = () => layout({ ...shown(DEFAULT_RULES, DEFAULT_SETTINGS), ...defaults(SWITCH_ROWS), ...defaults(INFO_ROWS), _rescore: 'FALSE', _status: FIRST,
-  _next: 'Ask an AI chat to set this up with the Guide for AI tab, or fill in this tab yourself. Then choose Job kit > Open Job kit in the menu above, approve access and paste your AI key' });
+  _next: 'Fill in this tab, or let an AI chat do it with you. For both, choose Job kit > Open Job kit in the menu above and approve access. The page has the message for the chat and the place for your AI key' });
 
 /** Applies pending edits field by field, then rewrites the tab from the current rules. Before any rules exist, it waits for job titles. */
 export function syncTab(tab: SettingsTab, st: TabState | null, cur: Cur, apply: (patch: Partial<Rules>) => Cur, setCur: SetCur = { settings: DEFAULT_SETTINGS }, applySettings?: (patch: Partial<Settings>) => Settings, sw: Record<string, string> = {}): TabState {

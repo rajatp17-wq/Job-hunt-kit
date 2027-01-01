@@ -3,11 +3,11 @@ import { fieldHelp } from './sheetcfg';
 /** The public master file that holds the tabs and the script. Empty until the maintainer publishes one, see INSTALL.md. */
 export const MASTER: string = '';
 const RAW = 'https://raw.githubusercontent.com/rajatp17-wq/Job-hunt-kit/main/AI-SETUP.md';
-export const chatPrompt = (url: string) => `Help me set up Job kit. Open this Google Sheet: ${url}\nRead its "Guide for AI" tab and follow it. If you cannot open or edit the sheet, follow ${RAW} instead and give me the block to paste.`;
+export const chatPrompt = (url: string) => `Help me set up Job kit. Open this Google Sheet: ${url}\nRead the setup guide at ${RAW} and follow it step by step. If you cannot open the guide, ask me to paste it. If you cannot edit the sheet, give me the block to paste.`;
 
-/** Instructions for an AI chat that sets the kit up with the user. Lives in the sheet as a tab, and in the repo as AI-SETUP.md. */
+/** Instructions for an AI chat that sets the kit up with the user. Lives in the repo as AI-SETUP.md, and the Job kit page can copy it. */
 export const GUIDE: string[] = [
-  'Guide for AI (version 2)',
+  'Guide for AI (version 3)',
   'You are setting up Job kit for a user. It finds jobs every day, scores them with AI and emails the best ones. It is one Google Sheet with a script inside, in the user\'s own account. Do everything you can yourself and ask the user only for what you cannot find or do.',
   '',
   'RULES',
@@ -82,7 +82,7 @@ export const GUIDE: string[] = [
   'WHAT EACH SETTING ACCEPTS', ...fieldHelp(),
 ];
 export const guideMarkdown = () => GUIDE.map((l, i) => {
-  if (!i) return '# Set up Job kit with an AI chat\n\nGenerated from `src/guide.ts`. In a kit spreadsheet, the same text is in the **Guide for AI** tab.\n';
+  if (!i) return '# Set up Job kit with an AI chat\n\nGenerated from `src/guide.ts`. The **Job kit** page can copy the same text for a chat that cannot open links.\n';
   if (l === 'JOB KIT SETTINGS') return '```\n' + l;
   if (l === 'END') return 'END\n```';
   return /^(STEP \d|[A-Z][A-Z ,]{4,}$)/.test(l) ? '## ' + l : l;

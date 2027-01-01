@@ -84,13 +84,10 @@ const tabOn = (sh: any): SettingsTab => ({
   },
 });
 const settingsTab = () => { stateSheet(); return tabOn(book.getSheetByName('Settings') || newSettings(book)); };
-/** Writes the instructions an AI chat follows. Rewritten only when they change. */
-function guideTab(ss: any, at: number) {
-  let sh = ss.getSheetByName('Guide for AI');
-  if (sh && sh.getLastRow() === GUIDE.length && sh.getRange(1, 1).getValues()[0][0] === GUIDE[0]) return;
-  if (sh) sh.clear(); else sh = ss.insertSheet('Guide for AI', at);
-  sh.setColumnWidth(1, 900);
-  sh.getRange(1, 1, GUIDE.length, 1).setNumberFormat('@').setWrap(true).setValues(GUIDE.map((x) => [x]));
+/** The guide moved to AI-SETUP.md and the Job kit page. Removes the tab that older kits made, and nothing else with that name. */
+function dropGuideTab(ss: any) {
+  const sh = ss.getSheetByName('Guide for AI');
+  if (sh && /^Guide for AI \(version \d+\)$/.test(String(sh.getRange(1, 1).getValues()[0][0]))) ss.deleteSheet(sh);
 }
 
 /** Rewrites the Run log tab: status lines on top, then one row per run, newest first. */
@@ -395,7 +392,7 @@ export function onOpen() {
   if (ss.getSheetByName('State')) return;
   const all = ss.getSheets(), spare = all.length === 1 && !all[0].getLastRow() ? all[0] : null;
   if (!ss.getSheetByName('Settings')) tabOn(newSettings(ss)).write(blankTab());
-  appsTab(ss); reviewSheet(ss); learnSheet(ss); guideTab(ss, ss.getSheets().length);
+  appsTab(ss); reviewSheet(ss); learnSheet(ss);
   if (spare) ss.deleteSheet(spare);
 }
 export function openKit() {
@@ -430,12 +427,12 @@ const actions: Record<string, (a: any) => unknown> = {
     const fresh = !env.get('settings');
     if (fresh) setup();
     if (!ScriptApp.getProjectTriggers().length || env.get('timerFor') !== BUILD) timer();
-    kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); guideTab(book, book.getSheets().length);
+    kit.migrateModels(); kit.syncSettings(); kit.recheck(); kit.checkIn(); dropGuideTab(book);
     const s = kit.settings();
     return { ...(kit.sync({ action: 'status' }) as object), owner: owner(), started: !!env.get('liveAt'), hour: s.hour, timeZone: s.timeZone, includeTrash: s.includeTrash, workspaceUrl: s.workspaceUrl,
       keys: kit.keyViews(), ...team(), testPrice: kit.testPrice(), scoreTest: testView(env.get('scoreTest')), providers: Object.keys(PROVIDERS).map((id) => ({ id, label: PROVIDERS[id].label, url: PROVIDERS[id].keyUrl, like: PROVIDERS[id].keyLike.source, pay: PROVIDERS[id].pay, search: !!PROVIDERS[id].find, models: choicesFor(id).map((c) => ({ id: c.id, name: c.name, model: c.model, hint: c.hint, per100: per100(c), levels: (c.levels || []).map((l) => ({ id: l, per100: per100({ ...c, effort: l }) })) })), auto: !!STRONG[id] })), check: kit.checkView(), alertAt: env.get('lastAlert'), alertLook: env.get('alertLook'), build: BUILD, now: Date.now(),
       tracker: { name: !s.tracker ? '' : isBuiltin(s.tracker) ? 'Applications tab' : 'Your own tracker', url: s.tracker ? `https://docs.google.com/spreadsheets/d/${s.tracker.sheetId}/edit` : '', line: kit.trackerLine(), on: s.shadow === false, bad: !!env.get<any>('trackerState')?.bad },
-      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()) };
+      waiting: kit.reviewCount(), nextStep: kit.nextStep(), report: kit.report(), settingsUrl: tabUrl('Settings'), testUrl: book.getSheetByName('Scoring test') ? tabUrl('Scoring test') : '', reviewUrl: tabUrl('Manual review'), jobsUrl: tabUrl('Jobs'), prompt: chatPrompt(fileUrl()), guide: GUIDE.join('\n') };
   },
   paste: (a) => kit.paste(a.text),
   // These answer at once, so the page can show the result. Its next status call updates the sheet.
